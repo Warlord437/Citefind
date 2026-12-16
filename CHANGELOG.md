@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `local-agent demo`: indexes eight bundled sample files into a separate demo
+  index, asks example questions and reports how many found the right file.
+  `--query` asks your own question, `--serve` opens the web UI on the samples.
+- Project landing page in `docs/index.html`, ready for GitHub Pages.
+- Logo, README banner and a social preview image in `assets/`.
+
+### Changed
+- README: one-minute trial, comparison with other tools, privacy notes and a
+  roadmap.
+
 ## [1.2.0] - 2026-12-17
 
 Open-source readiness release: easier install, no Docker requirement, safer

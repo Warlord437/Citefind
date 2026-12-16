@@ -30,3 +30,40 @@ def test_reset_requires_yes_without_tty(config_file, docs, capsys, monkeypatch):
 
     _, catalog = create_storage(get_config())
     assert catalog.get_file_stats()["total_files"] == 0
+
+
+def test_demo_uses_its_own_index(config_file, docs, tmp_path, capsys, monkeypatch):
+    from search.config import get_config
+    from search.storage import close_storage, create_storage
+
+    # The demo sets these in the process; register them so they are restored.
+    for var in ("LA_STORE_PATH", "LA_QDRANT_MODE"):
+        monkeypatch.setenv(var, "x")
+        monkeypatch.delenv(var)
+
+    # Index the user's own docs first, then run the demo.
+    assert main(["index", str(docs)]) == 0
+    user_store = get_config()["paths"]["store"]
+    capsys.readouterr()
+
+    assert main(["demo"]) == 0
+    out = capsys.readouterr().out
+    assert "8 sample files" in out
+    assert "questions found the right file first" in out
+    demo_docs = tmp_path / "home" / "demo" / "docs"
+    assert (demo_docs / "sourdough-recipe.md").exists()
+    assert (tmp_path / "home" / "demo" / "store").exists()
+
+    assert main(["demo", "--query", "sourdough starter"]) == 0
+    assert "sourdough-recipe.md" in capsys.readouterr().out
+
+    # The user's own index still has only their files.
+    import os
+
+    for var in ("LA_STORE_PATH", "LA_QDRANT_MODE"):
+        os.environ.pop(var, None)
+    close_storage()
+    config = get_config()
+    assert config["paths"]["store"] == user_store
+    _, catalog = create_storage(config)
+    assert catalog.get_file_stats()["total_files"] == 3
