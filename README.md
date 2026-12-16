@@ -1,18 +1,99 @@
-# Local-Agent: search your own files by meaning
+<p align="center">
+  <img src="assets/banner.svg" alt="Local-Agent: search your own files by meaning, not just keywords. Private, runs offline on your computer, free and open source." width="100%">
+</p>
 
-Local-Agent indexes the documents on your computer and lets you search them by
-what they are about, not just by exact words. It combines semantic search
-(sentence embeddings) with classic keyword search (SQLite FTS5 / BM25), so a
-query like `tax receipts from the move` can find the right PDF even if it never
-uses those words, while exact names and numbers still match.
+<p align="center">
+  <a href="https://github.com/Warlord437/Context-Based-File-Search/actions/workflows/ci.yml"><img src="https://github.com/Warlord437/Context-Based-File-Search/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <img src="https://img.shields.io/badge/python-3.10%2B-blue" alt="Python 3.10+">
+  <img src="https://img.shields.io/badge/license-MIT-green" alt="License: MIT">
+  <img src="https://img.shields.io/badge/runs-100%25%20local-6d5efc" alt="Runs 100% local">
+</p>
 
-Everything runs locally. Your files and the index never leave your machine.
+<p align="center">
+  <a href="#try-it-in-a-minute">Try it</a> ·
+  <a href="#why-local-agent">Why</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#usage">Usage</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="CONTRIBUTING.md">Contribute</a>
+</p>
 
-[![CI](https://github.com/Warlord437/Context-Based-File-Search/actions/workflows/ci.yml/badge.svg)](https://github.com/Warlord437/Context-Based-File-Search/actions/workflows/ci.yml)
-![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)
-![License: MIT](https://img.shields.io/badge/license-MIT-green)
+You know the file is somewhere on your laptop. You remember what it was about,
+not what you called it. Local-Agent reads your documents and lets you ask for
+them the way you would ask a person: `when is my rent due`, `what did the
+doctor say about my blood pressure`, `notes from the offsite`.
+
+It combines semantic search (sentence embeddings) with classic keyword search
+(SQLite FTS5 / BM25), so it finds files by meaning while exact names, numbers
+and phrases still match. It runs entirely on your computer, with no account and
+no cloud service.
 
 ![Search results showing local PDF files with match scores and Open buttons](assets/search-results-local-files.png)
+
+## Try it in a minute
+
+You need Python 3.10 or newer.
+
+```bash
+git clone https://github.com/Warlord437/Context-Based-File-Search.git
+cd Context-Based-File-Search
+python3 -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install -e .
+local-agent demo
+```
+
+`local-agent demo` copies eight short sample files (a lease, a doctor's visit,
+a trip plan, a budget, a recipe and so on) into `~/.local-agent/demo`, indexes
+them into a separate demo index, and asks questions that mostly avoid the
+files' own words:
+
+| The demo asks | The file it should find |
+| --- | --- |
+| when is my rent due and what if I pay late | `apartment-lease.md` |
+| what did the doctor tell me about my blood pressure | `cardiology-visit.txt` |
+| temples and cherry blossoms vacation | `japan-trip-itinerary.md` |
+| are we overspending on ads this quarter | `q3-marketing-budget.txt` |
+| how to bake bread at home | `sourdough-recipe.md` |
+| who is responsible for the database work | `team-offsite-notes.html` |
+| how much will covering my car cost next year | `car-insurance-renewal.txt` |
+
+It prints the best match and its score for each question, then tells you how
+many found the right file first. Your own index is never touched.
+
+```bash
+local-agent demo --query "plants are turning yellow"   # ask the samples your own question
+local-agent demo --serve                                # open the web UI on the samples
+```
+
+The first run downloads the embedding model (`all-MiniLM-L6-v2`, about 90 MB)
+from Hugging Face. After that everything works offline.
+
+## Why Local-Agent
+
+| | Finds files by meaning | Exact words and names | Your files stay on your computer | Works offline | Free and open source |
+| --- | :---: | :---: | :---: | :---: | :---: |
+| **Local-Agent** | yes | yes | yes | yes | yes |
+| Spotlight / Windows Search | limited [1] | yes | yes | yes | built in, closed |
+| grep / ripgrep | no | yes | yes | yes | yes |
+| Cloud AI assistants with file upload | yes | partly | no | no | usually not |
+
+[1] Recent macOS versions and Windows on Copilot+ PCs add some natural-language
+search, tied to that system and its own indexing rules.
+
+Local-Agent is a good fit when you have years of PDFs, notes and Word files,
+you search them by topic more than by file name, and you would rather not
+upload them anywhere.
+
+### Privacy
+
+- Your files, their text and the index stay in folders on your computer
+  (`~/.local-agent` by default). Nothing is sent anywhere and there is no
+  telemetry.
+- The only download is the embedding model on first run. The web UI also loads
+  its fonts and the 3D graph library from public CDNs; the command line does
+  not.
+- The web UI listens on `127.0.0.1` only, has no login, and refuses requests
+  for other host names. See [SECURITY.md](SECURITY.md).
 
 ## Features
 
@@ -31,28 +112,16 @@ Everything runs locally. Your files and the index never leave your machine.
 
 ## Quick start
 
-You need Python 3.10 or newer.
+Install as in [Try it in a minute](#try-it-in-a-minute), or run `./install.sh`,
+which sets up its own virtual environment and links a `local-agent` command into
+`~/.local/bin`.
 
-```bash
-git clone https://github.com/Warlord437/Context-Based-File-Search.git
-cd Context-Based-File-Search
-python3 -m venv .venv
-source .venv/bin/activate          # Windows: .venv\Scripts\activate
-pip install -e .
-```
-
-Or run `./install.sh`, which does the same in its own virtual environment and
-links a `local-agent` command into `~/.local/bin`.
-
-Then index a folder and search it:
+Then index your own folders and search them:
 
 ```bash
 local-agent index ~/Documents
 local-agent find "quarterly budget review"
 ```
-
-The first run downloads the embedding model (`all-MiniLM-L6-v2`, about 90 MB)
-from Hugging Face. After that everything works offline.
 
 Start the web UI:
 
@@ -82,6 +151,7 @@ local-agent serve --port 8080      # web UI
 local-agent index-browser          # Chrome and Firefox bookmarks + history
 local-agent daemon --startup-index --idle-updates --interval 30
 local-agent reset-db               # delete the index (asks first; -y to skip)
+local-agent demo                   # try it on bundled sample files
 ```
 
 Put `-v` (or `-vv`) before the command for more logging, and
@@ -191,6 +261,18 @@ authentication in front of it. See [SECURITY.md](SECURITY.md).
 - Scanned PDFs need OCR, which is slow and off by default.
 - The default embedding model is English-focused. Multilingual models work but
   need a fresh index and a matching `qdrant.dim`.
+
+## Roadmap and help wanted
+
+These are the next things that would make Local-Agent better. Pull requests
+are welcome, and the [issue tracker](https://github.com/Warlord437/Context-Based-File-Search/issues)
+is the place to suggest more.
+
+- Index in the background from the web UI, with progress.
+- Read spreadsheets, slides and old `.doc` files.
+- Ship the web UI's fonts and 3D library with the package, so it works fully offline.
+- A packaged release on PyPI, so `pip install local-agent` works without cloning.
+- A menu bar or tray app for macOS and Windows.
 
 ## Troubleshooting
 

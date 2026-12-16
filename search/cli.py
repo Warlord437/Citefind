@@ -7,6 +7,7 @@
     local-agent index-browser              index browser bookmarks and history
     local-agent daemon --idle-updates      keep the index up to date in the background
     local-agent reset-db                   delete everything that was indexed
+    local-agent demo                       try it on bundled sample files (your index is untouched)
 """
 
 from __future__ import annotations
@@ -286,6 +287,100 @@ def _cmd_reset_db(args) -> int:
     return 0
 
 
+# ---------------------------------------------------------------------- demo
+
+# Each query is phrased the way a person would ask, mostly with words that do
+# not appear in the matching file, so a keyword search alone would miss it.
+DEMO_QUERIES = [
+    ("when is my rent due and what if I pay late", "apartment-lease.md"),
+    ("what did the doctor tell me about my blood pressure", "cardiology-visit.txt"),
+    ("temples and cherry blossoms vacation", "japan-trip-itinerary.md"),
+    ("are we overspending on ads this quarter", "q3-marketing-budget.txt"),
+    ("how to bake bread at home", "sourdough-recipe.md"),
+    ("who is responsible for the database work", "team-offsite-notes.html"),
+    ("how much will covering my car cost next year", "car-insurance-renewal.txt"),
+]
+
+
+def _demo_home() -> Path:
+    from .config import default_home
+
+    return default_home() / "demo"
+
+
+def _copy_demo_docs(target: Path) -> List[str]:
+    """Copy the bundled sample files into ``target`` and return their names."""
+    from importlib.resources import files
+
+    target.mkdir(parents=True, exist_ok=True)
+    names = []
+    for item in files("search").joinpath("demo_docs").iterdir():
+        if item.is_file() and not item.name.startswith("."):
+            (target / item.name).write_bytes(item.read_bytes())
+            names.append(item.name)
+    return sorted(names)
+
+
+def _cmd_demo(args) -> int:
+    from .api import SearchAPI, reset_api
+    from .indexer import run_complete_index
+    from .storage import close_storage
+
+    home = _demo_home()
+    docs = home / "docs"
+    # The demo keeps its own index so it never touches yours.
+    os.environ["LA_STORE_PATH"] = str(home / "store")
+    os.environ["LA_QDRANT_MODE"] = "embedded"
+    os.environ.pop("LA_QDRANT_URL", None)
+
+    config = _load_config(args)
+    config["index"]["allow_exts"] = [".md", ".txt", ".html"]
+    names = _copy_demo_docs(docs)
+
+    print(f"local-agent demo: {len(names)} sample files in {docs}")
+    print("Indexing them. The first run downloads the embedding model (about 90 MB), later runs are instant.\n")
+    stats = run_complete_index([str(docs)], config=config)
+    print(f"Indexed {stats.files_processed} new or changed files into {stats.chunks_created} chunks "
+          f"in {stats.duration_seconds:.1f}s.\n")
+
+    api = SearchAPI(config)
+    queries = [(args.query, None)] if args.query else DEMO_QUERIES
+    found = 0
+    for query, expected in queries:
+        result = api.run(query=query, k=5, per_page=3, opts={"filters": {}})
+        items = result.get("items") or []
+        print(f'"{query}"')
+        if not items:
+            print("   no match\n")
+            continue
+        for rank, hit in enumerate(items[: 1 if expected else 3], 1):
+            name = Path(hit.path).name
+            mark = ""
+            if expected:
+                ok = name == expected
+                found += ok
+                mark = "  [ok]" if ok else f"  [expected {expected}]"
+            print(f"   {rank}. {name}  score {hit.score:.2f}{mark}")
+            if hit.snippet:
+                print(f"      {_format_snippet(hit.snippet)[:160]}")
+        print()
+
+    if not args.query:
+        print(f"{found} of {len(queries)} questions found the right file first.")
+        if found * 2 < len(queries):
+            print("Most questions missed. If you changed search.embedding_model, try the default "
+                  "all-MiniLM-L6-v2, and if that does not help please open an issue with this output.")
+    print("\nTry your own question:  local-agent demo --query \"your words\"")
+    print("Open the web UI on the samples:  local-agent demo --serve")
+    print("Search your own files:  local-agent index ~/Documents  then  local-agent find \"...\"")
+
+    if args.serve:
+        reset_api()
+        close_storage()
+        return _cmd_serve(args)
+    return 0
+
+
 # --------------------------------------------------------------------- serve
 
 def _cmd_serve(args) -> int:
@@ -364,6 +459,13 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("reset-db", help="Delete everything that was indexed")
     p.add_argument("-y", "--yes", action="store_true", help="Do not ask for confirmation")
     p.set_defaults(func=_cmd_reset_db)
+
+    p = sub.add_parser("demo", help="Index bundled sample files and run example searches")
+    p.add_argument("-q", "--query", help="Search the sample files for your own question")
+    p.add_argument("--serve", action="store_true", help="Then open the web UI on the sample index")
+    p.add_argument("--host", default=None)
+    p.add_argument("--port", type=int, default=None)
+    p.set_defaults(func=_cmd_demo)
     return parser
 
 
