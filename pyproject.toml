@@ -61,13 +61,14 @@ Issues = "https://github.com/Warlord437/Context-Based-File-Search/issues"
 Changelog = "https://github.com/Warlord437/Context-Based-File-Search/blob/main/CHANGELOG.md"
 
 [tool.setuptools]
-packages = ["search", "web", "web.static", "web.static.css", "web.static.js"]
+packages = ["search", "search.demo_docs", "web", "web.static", "web.static.css", "web.static.js"]
 
 [tool.setuptools.dynamic]
 version = { attr = "search.__version__" }
 
 [tool.setuptools.package-data]
 search = ["schemas.sql"]
+"search.demo_docs" = ["*.md", "*.txt", "*.html"]
 "web.static" = ["*.html"]
 "web.static.css" = ["*.css"]
 "web.static.js" = ["*.js"]
