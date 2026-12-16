@@ -342,7 +342,6 @@ def _entry_to_chunk(entry: Dict[str, Any]) -> Chunk:
     url = entry["url"]
     title = entry["title"]
     source = entry["source"]
-    visit_count = entry.get("visit_count", 0)
     last_visit = entry.get("last_visit", 0)
 
     # Searchable text: title + URL (helps semantic + lexical)
@@ -408,14 +407,14 @@ def run_browser_index(config: Dict[str, Any] = None) -> IndexStats:
         logger.warning(f"Could not clear browser vectors from Qdrant: {e}")
 
     # Load model
-    model = get_embedding_model()
+    model = get_embedding_model(model_name=config.get("embedding", {}).get("model"))
     if not model:
         logger.error("Failed to load embedding model")
         stats.errors = len(entries)
         return stats
 
-    embed_batch = config["index"].get("embed_batch", 1024)
-    upsert_batch = config["index"].get("upsert_batch", 4000)
+    embed_batch = config["index"].get("embed_batch", 256)
+    upsert_batch = config["index"].get("upsert_batch", 2000)
 
     start_time = time.time()
     chunks_created = 0
@@ -429,9 +428,8 @@ def run_browser_index(config: Dict[str, Any] = None) -> IndexStats:
             embeddings = model.encode(texts, convert_to_tensor=False).tolist()
 
             points = []
-            for chunk, emb in zip(chunks, embeddings):
+            for chunk, emb, entry in zip(chunks, embeddings, batch_entries):
                 text_snippet = (chunk.text[:500] + "...") if len(chunk.text) > 500 else chunk.text
-                entry = next(e for e in batch_entries if _browser_path(e["url"], e["source"]) == chunk.path)
                 points.append({
                     "id": chunk.chunk_id,
                     "vector": emb,

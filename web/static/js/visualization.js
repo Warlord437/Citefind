@@ -64,7 +64,7 @@ async function loadVisualization() {
     });
   } catch (err) {
     hint.textContent = `Error: ${err.message}`;
-    container.innerHTML = `<div class="viz-empty viz-error">${err.message}</div>`;
+    container.innerHTML = `<div class="viz-empty viz-error">${escapeHtml(err.message)}</div>`;
   }
 }
 
@@ -100,7 +100,8 @@ function init3DGraph(container, data) {
     .graphData(graphData)
     .nodeLabel((n) => {
       const catLabel = (data.categories || []).find(c => c.name === n.category)?.label || n.category;
-      return `${n.name}\n${n.source} • ${catLabel} • ${n.file_type}`;
+      // The graph library renders labels as HTML, so escape everything that came from file names or titles.
+      return `${escapeHtml(n.name)}<br>${escapeHtml(n.source)} • ${escapeHtml(catLabel)} • ${escapeHtml(n.file_type)}`;
     })
     .nodeColor((n) => n.color || '#58a6ff')
     .nodeVal((n) => n.val || 3)
@@ -157,9 +158,12 @@ function renderCategories(el, categories) {
 }
 
 function escapeHtml(text) {
-  const div = document.createElement('div');
-  div.textContent = text;
-  return div.innerHTML;
+  return String(text ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 async function loadAnalytics(container) {

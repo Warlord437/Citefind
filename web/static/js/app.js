@@ -21,7 +21,6 @@ const pageInfo = document.getElementById('pageInfo');
 const indexBtn = document.getElementById('indexBtn');
 const indexBrowserBtn = document.getElementById('indexBrowserBtn');
 const indexPath = document.getElementById('indexPath');
-const maxItemsInput = document.getElementById('maxItems');
 const indexHint = document.getElementById('indexHint');
 
 // State
@@ -142,9 +141,18 @@ async function search(page = 1) {
 }
 
 function escapeHtml(text) {
-  const div = document.createElement('div');
-  div.textContent = text;
-  return div.innerHTML;
+  // Escapes quotes too, because the result is also used inside HTML attributes.
+  return String(text ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+// Snippets mark matched words as **word**. Escape first, then turn the markers into <mark>.
+function renderSnippet(text) {
+  return escapeHtml(text).replace(/\*\*(.+?)\*\*/g, '<mark>$1</mark>');
 }
 
 function shortenPath(path, maxLen = 60) {
@@ -195,7 +203,7 @@ function renderResultCard(hit) {
   const type = getResultType(hit.path);
   const targetUrl = getTargetUrl(hit.path);
   const displayPath = shortenPath(hit.path);
-  const snippet = escapeHtml(hit.snippet || '(no snippet)');
+  const snippet = renderSnippet(hit.snippet || '(no snippet)');
 
   let pathEl;
   if (type === 'web' && targetUrl) {
@@ -213,9 +221,9 @@ function renderResultCard(hit) {
     <article class="result-card" data-type="${type}">
       <div class="result-header">
         <span class="result-path-wrap">${pathEl}</span>
-        <span class="result-score">${(hit.score * 100).toFixed(0)}% match</span>
+        <span class="result-score">${(Number(hit.score) * 100).toFixed(0)}% match</span>
       </div>
-      <div class="result-meta">${hit.file_type}</div>
+      <div class="result-meta">${escapeHtml(hit.file_type)}</div>
       <div class="result-snippet">${snippet}</div>
     </article>
   `;
@@ -230,16 +238,13 @@ async function runIndex() {
   }
 
   indexBtn.disabled = true;
-  indexHint.textContent = 'Indexing...';
+  indexHint.textContent = 'Indexing... this can take a while for big folders.';
 
   try {
     const res = await fetch(`${API_BASE}/api/index`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        path,
-        max_items: parseInt(maxItemsInput.value) || 100,
-      }),
+      body: JSON.stringify({ path }),
     });
 
     const data = await res.json();
@@ -248,7 +253,7 @@ async function runIndex() {
       throw new Error(data.detail || 'Indexing failed');
     }
 
-    indexHint.textContent = `Indexed ${data.files_processed} files, ${data.chunks_created} chunks in ${data.duration_seconds}s`;
+    indexHint.textContent = `Indexed ${data.files_processed} files (${data.files_skipped} unchanged, ${data.files_removed} removed), ${data.chunks_created} chunks in ${data.duration_seconds}s`;
     fetchStatus();
     if (typeof loadVisualization === 'function') loadVisualization();
   } catch (err) {
@@ -319,7 +324,7 @@ const filtersReset = document.getElementById('filtersReset');
 
 const PRESETS = {
   all: { fileType: '', pathContains: '', excludeImages: false, expandQuery: true },
-  documents: { fileType: 'pdf, docx, doc, txt, rtf, odt', pathContains: '', excludeImages: true, expandQuery: true },
+  documents: { fileType: 'pdf, docx, txt, md, rtf', pathContains: '', excludeImages: true, expandQuery: true },
   code: { fileType: 'py, js, ts, jsx, tsx, html, css, json, yaml, md', pathContains: '', excludeImages: true, expandQuery: false },
   'images-off': { fileType: '', pathContains: '', excludeImages: true, expandQuery: true },
 };

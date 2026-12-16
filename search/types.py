@@ -3,8 +3,7 @@ Data contracts and type definitions for the hybrid search system.
 """
 
 from dataclasses import dataclass
-from typing import List, Optional, Dict, Any, Tuple
-from pathlib import Path
+from typing import List, Dict, Any, Tuple
 
 @dataclass
 class Chunk:
@@ -78,6 +77,8 @@ class IndexStats:
     files_skipped: int = 0
     errors: int = 0
     duration_seconds: float = 0.0
+    files_removed: int = 0
+    complete: bool = False
 
 @dataclass
 class SearchStats:

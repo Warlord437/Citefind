@@ -1,11 +1,7 @@
-"""
-Local-Agent Hybrid Search System
+"""local-agent: private, local hybrid search over your own files.
 
-A production-ready hybrid search implementation combining:
-- Vector search (Qdrant + SentenceTransformers)
-- Lexical search (SQLite FTS5 + BM25)
-- Streaming BFS indexing with checkpointing
-- Advanced ranking and deduplication
+Combines semantic vector search (sentence-transformers + Qdrant) with keyword
+search (SQLite FTS5 / BM25), with incremental, checkpointed indexing.
 """
 
-__version__ = "2.0.0"
+__version__ = "1.2.0"

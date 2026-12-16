@@ -1,4 +1,25 @@
-# SQLite DB and journaling files
-store/catalog.db
-store/catalog.db-wal
-store/catalog.db-shm
+# Index data and local settings (never commit these: they contain your file paths)
+store/
+config.yaml
+*.db
+*.db-wal
+*.db-shm
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Editors and OS files
+.DS_Store
+.idea/
+.vscode/
+*.swp

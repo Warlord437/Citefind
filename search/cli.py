@@ -1,0 +1,392 @@
+"""Command line interface for local-agent.
+
+    local-agent index ~/Documents          index a folder (alias: bfs-index)
+    local-agent find "tax return 2023"     search the index
+    local-agent serve                      start the web UI on http://127.0.0.1:8000
+    local-agent status                     show what is indexed and where it is stored
+    local-agent index-browser              index browser bookmarks and history
+    local-agent daemon --idle-updates      keep the index up to date in the background
+    local-agent reset-db                   delete everything that was indexed
+"""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import os
+import re
+import signal
+import sys
+import time
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
+
+from . import __version__
+
+logger = logging.getLogger("local_agent")
+
+
+
+def _format_snippet(snippet: str) -> str:
+    """Show **matched** words in bold on a terminal, plain otherwise."""
+    if sys.stdout.isatty() and not os.environ.get("NO_COLOR"):
+        return re.sub(r"\*\*(.+?)\*\*", "\033[1m\\1\033[0m", snippet)
+    return re.sub(r"\*\*(.+?)\*\*", r"\1", snippet)
+
+def _setup_logging(verbose: int) -> None:
+    level = logging.WARNING if verbose == 0 else logging.INFO if verbose == 1 else logging.DEBUG
+    logging.basicConfig(level=level, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    if verbose < 2:
+        for noisy in ("httpx", "urllib3", "sentence_transformers", "qdrant_client"):
+            logging.getLogger(noisy).setLevel(logging.WARNING)
+
+
+def _load_config(args) -> Dict[str, Any]:
+    from .config import load_config, validate_config
+
+    config = load_config(getattr(args, "config", None))
+    if not validate_config(config):
+        raise SystemExit("Invalid configuration; see the error above.")
+    return config
+
+
+# --------------------------------------------------------------------- index
+
+def _cmd_index(args) -> int:
+    from .indexer import run_complete_index
+
+    config = _load_config(args)
+    idx = config["index"]
+    if args.allow:
+        idx["allow_exts"] = [e.strip() if e.strip().startswith(".") else "." + e.strip()
+                             for e in args.allow.split(",") if e.strip()]
+    if args.max_tokens:
+        idx["max_tokens"] = args.max_tokens
+    if args.overlap is not None:
+        idx["overlap"] = args.overlap
+    if args.ocr:
+        idx["ocr_enabled"] = True
+    if args.max_pdf_pages:
+        idx["max_pdf_pages"] = args.max_pdf_pages
+
+    roots = args.paths or idx.get("paths") or []
+    if not roots:
+        print("Nothing to index: pass a folder, or set index.paths in config.yaml.", file=sys.stderr)
+        return 2
+
+    def progress(s):
+        if sys.stderr.isatty():
+            print(f"\r  indexed {s.files_processed}  unchanged/skipped {s.files_skipped}  "
+                  f"errors {s.errors}", end="", file=sys.stderr, flush=True)
+
+    print(f"Indexing {', '.join(str(Path(r).expanduser()) for r in roots)}")
+    stats = run_complete_index(roots, config=config, progress=progress,
+                               max_items_per_slice=args.max_items)
+    if sys.stderr.isatty():
+        print(file=sys.stderr)
+    rate = stats.files_processed / stats.duration_seconds if stats.duration_seconds > 0 else 0.0
+    print(f"Done in {stats.duration_seconds:.1f}s")
+    print(f"  files indexed:        {stats.files_processed} ({rate:.1f}/s)")
+    print(f"  chunks created:       {stats.chunks_created}")
+    print(f"  unchanged or skipped: {stats.files_skipped}")
+    print(f"  removed from index:   {stats.files_removed}")
+    if stats.errors:
+        print(f"  errors:               {stats.errors} (run with -v for details)")
+    return 1 if stats.errors and stats.files_processed == 0 else 0
+
+
+# ---------------------------------------------------------------------- find
+
+def _display_path(path: str) -> str:
+    if path.startswith("browser:"):
+        parts = path.split(":", 2)
+        if len(parts) == 3:
+            return f"{parts[2]} ({parts[1]})"
+    return path
+
+
+def _cmd_find(args) -> int:
+    from .api import SearchAPI
+
+    config = _load_config(args)
+    filters: Dict[str, Any] = {}
+    if args.file_type:
+        filters["file_ext"] = [e.strip() if e.strip().startswith(".") else "." + e.strip()
+                               for e in args.file_type.split(",") if e.strip()]
+    if args.path_contains:
+        filters["path_contains"] = args.path_contains
+
+    api = SearchAPI(config)
+    result = api.run(
+        query=args.query,
+        k=args.max_results,
+        page=args.page,
+        per_page=args.per_page,
+        opts={
+            "case_sensitive": args.case_sensitive,
+            "exact_match": args.exact,
+            "filters": filters,
+            "expand_query": args.expand,
+            "max_results_per_file": args.per_file,
+        },
+    )
+    if result.get("error"):
+        print(f"Search failed: {result['error']}", file=sys.stderr)
+        return 1
+
+    if args.json:
+        import json
+        from dataclasses import asdict
+
+        out = dict(result)
+        out["items"] = [asdict(h) for h in result["items"]]
+        print(json.dumps(out, indent=2, default=str))
+        return 0
+
+    total, pages = result["total_hits"], max(result["total_pages"], 1)
+    print(f'{total} result{"s" if total != 1 else ""} for "{args.query}" (page {result["page"]} of {pages})')
+    if not result["items"]:
+        print("No matches. If you have not indexed anything yet, run: local-agent index ~/Documents")
+        return 0
+    start = (result["page"] - 1) * result["per_page"]
+    for i, hit in enumerate(result["items"], start + 1):
+        print(f"\n{i}. {_display_path(hit.path)}")
+        b = hit.score_breakdown
+        print(f"   score {hit.score:.3f}  (semantic {b.cosine:.2f}, keyword {b.bm25:.2f}, exact {b.exact:.2f})  {hit.file_type}")
+        if hit.snippet and not args.no_snippets:
+            print(f"   {_format_snippet(hit.snippet)}")
+    return 0
+
+
+# -------------------------------------------------------------------- status
+
+def _cmd_status(args) -> int:
+    from .storage import create_storage
+
+    config = _load_config(args)
+    print(f"local-agent {__version__}")
+    print(f"  config file: {config.get('_config_file') or 'none (using defaults)'}")
+    print(f"  data folder: {config['paths']['store']}")
+    try:
+        qdrant, catalog = create_storage(config)
+    except Exception as e:
+        print(f"  vector store: unavailable ({e})")
+        return 1
+    print(f"  vector store: {qdrant.backend} ({qdrant.location}), {qdrant.count():,} vectors")
+    files = catalog.conn.execute("SELECT COUNT(*) FROM files").fetchone()[0]
+    chunks = catalog.conn.execute("SELECT COUNT(*) FROM chunks").fetchone()[0]
+    print(f"  catalog: {files:,} files, {chunks:,} chunks")
+    if files == 0:
+        print("\nNothing indexed yet. Try: local-agent index ~/Documents")
+    return 0
+
+
+# ------------------------------------------------------------------- browser
+
+def _cmd_index_browser(args) -> int:
+    from .browser_indexer import run_browser_index
+
+    config = _load_config(args)
+    if not config.get("browser", {}).get("enabled", True):
+        print("Browser indexing is disabled in config (browser.enabled).")
+        return 0
+    stats = run_browser_index(config)
+    print(f"Indexed {stats.chunks_created} links in {stats.duration_seconds:.1f}s")
+    if stats.errors:
+        print(f"Errors: {stats.errors}")
+        return 1
+    return 0
+
+
+# -------------------------------------------------------------------- daemon
+
+def _daemon_roots(config: Dict[str, Any]) -> List[str]:
+    roots = []
+    for p in config["index"].get("paths") or []:
+        resolved = Path(p).expanduser().resolve()
+        if resolved.exists():
+            roots.append(str(resolved))
+        else:
+            logger.warning("Skipping missing path from config: %s", p)
+    return roots
+
+
+def _cmd_daemon(args) -> int:
+    from .indexer import run_complete_index
+
+    config = _load_config(args)
+    roots = _daemon_roots(config)
+    if not roots:
+        print("No existing folders in index.paths; nothing to watch.", file=sys.stderr)
+        return 2
+    interval = args.interval or config["daemon"].get("idle_interval_minutes", 30)
+    per_slice = args.max_items or config["daemon"].get("max_items_per_slice", 1000)
+
+    stop = [False]
+
+    def _on_signal(signum, frame):
+        stop[0] = True
+
+    signal.signal(signal.SIGINT, _on_signal)
+    signal.signal(signal.SIGTERM, _on_signal)
+
+    def run_once(label: str):
+        try:
+            s = run_complete_index(roots, config=config, max_items_per_slice=per_slice)
+            print(f"{label}: {s.files_processed} indexed, {s.files_removed} removed, {s.errors} errors", flush=True)
+        except Exception as e:
+            logger.error("%s failed: %s", label, e)
+
+    print(f"Watching: {', '.join(roots)}", flush=True)
+    if args.startup_index:
+        run_once("Startup index")
+    if not args.idle_updates:
+        return 0
+    print(f"Re-indexing every {interval} minutes (Ctrl+C to stop)", flush=True)
+    last = time.time()
+    while not stop[0]:
+        if time.time() - last >= interval * 60:
+            run_once("Update")
+            last = time.time()
+        time.sleep(1)
+    return 0
+
+
+# ------------------------------------------------------------------- reset
+
+def _cmd_reset_db(args) -> int:
+    from .storage import close_storage, create_storage
+
+    config = _load_config(args)
+    if not args.yes:
+        if not sys.stdin.isatty():
+            print("Refusing to delete the index without --yes.", file=sys.stderr)
+            return 2
+        answer = input(f"Delete everything indexed in {config['paths']['store']}? [y/N] ")
+        if answer.strip().lower() not in ("y", "yes"):
+            print("Cancelled.")
+            return 1
+
+    qdrant, catalog = create_storage(config)
+    try:
+        qdrant.client.delete_collection(qdrant.collection_name)
+    except Exception as e:
+        logger.warning("Could not delete vector collection: %s", e)
+    with catalog.transaction():
+        for table in ("chunks", "files", "index_stats", "search_stats"):
+            catalog.conn.execute(f"DELETE FROM {table}")
+        catalog.conn.execute("DELETE FROM chunks_fts")
+    close_storage()
+    frontier = Path(config["paths"]["frontier"])
+    if frontier.exists():
+        frontier.unlink()
+    print("Index cleared. Run `local-agent index <folder>` to start again.")
+    return 0
+
+
+# --------------------------------------------------------------------- serve
+
+def _cmd_serve(args) -> int:
+    try:
+        import uvicorn
+    except ImportError:
+        print("The web UI needs uvicorn: pip install 'local-agent[web]'", file=sys.stderr)
+        return 1
+    config = _load_config(args)
+    if getattr(args, "config", None):
+        os.environ["LOCAL_AGENT_CONFIG"] = str(Path(args.config).expanduser().resolve())
+    host = args.host or config["web"]["host"]
+    port = args.port or config["web"]["port"]
+    if host not in ("127.0.0.1", "localhost", "::1"):
+        print(f"Warning: serving on {host} makes your indexed files searchable by anyone who can "
+              "reach this port. There is no login.", file=sys.stderr)
+    print(f"local-agent web UI: http://{'127.0.0.1' if host in ('0.0.0.0', '::') else host}:{port}")
+    uvicorn.run("web.server:app", host=host, port=port, log_level="warning" if args.verbose == 0 else "info")
+    return 0
+
+
+# ---------------------------------------------------------------------- main
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="local-agent",
+                                     description="Private, local hybrid (semantic + keyword) search for your files.")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    parser.add_argument("-c", "--config", help="Path to config.yaml")
+    parser.add_argument("-v", "--verbose", action="count", default=0, help="More logging (-vv for debug)")
+    sub = parser.add_subparsers(dest="cmd", metavar="command")
+
+    p = sub.add_parser("index", aliases=["bfs-index"], help="Index files in one or more folders")
+    p.add_argument("paths", nargs="*", help="Folders or files to index (default: index.paths from config)")
+    p.add_argument("--max-items", type=int, default=None, help="Paths processed per checkpointed slice")
+    p.add_argument("--max-tokens", type=int, default=None, help="Maximum words per chunk")
+    p.add_argument("--overlap", type=int, default=None, help="Word overlap between chunks")
+    p.add_argument("--ocr", action="store_true", help="Also OCR images (needs the ocr extra)")
+    p.add_argument("--max-pdf-pages", type=int, default=None, help="Maximum PDF pages to read")
+    p.add_argument("--allow", help="Comma-separated extensions to index, e.g. pdf,md,txt")
+    p.set_defaults(func=_cmd_index)
+
+    p = sub.add_parser("find", aliases=["search"], help="Search indexed files")
+    p.add_argument("query")
+    p.add_argument("-n", "--max-results", type=int, default=None, help="Results to consider (default: search.top_k)")
+    p.add_argument("--page", type=int, default=1)
+    p.add_argument("--per-page", type=int, default=10)
+    p.add_argument("--per-file", type=int, default=None, help="Results to show per file (default 1)")
+    p.add_argument("--exact", action="store_true", help="Only results containing the exact phrase")
+    p.add_argument("--case-sensitive", action="store_true", help="Match letter case")
+    p.add_argument("--file-type", help="Only these extensions, e.g. pdf,docx")
+    p.add_argument("--path-contains", help="Only paths containing this text")
+    p.add_argument("--expand", action="store_true", help="Expand the query with WordNet synonyms (needs nltk)")
+    p.add_argument("--no-snippets", action="store_true", help="Hide text snippets")
+    p.add_argument("--show-context", action="store_true", help=argparse.SUPPRESS)  # kept for old scripts
+    p.add_argument("--json", action="store_true", help="Print results as JSON")
+    p.set_defaults(func=_cmd_find)
+
+    p = sub.add_parser("status", help="Show index location and size")
+    p.set_defaults(func=_cmd_status)
+
+    p = sub.add_parser("serve", help="Start the web UI (local only by default)")
+    p.add_argument("--host", default=None)
+    p.add_argument("--port", type=int, default=None)
+    p.set_defaults(func=_cmd_serve)
+
+    p = sub.add_parser("index-browser", help="Index browser bookmarks and history")
+    p.set_defaults(func=_cmd_index_browser)
+
+    p = sub.add_parser("daemon", help="Re-index index.paths periodically")
+    p.add_argument("--startup-index", action="store_true", help="Index once at start")
+    p.add_argument("--idle-updates", action="store_true", help="Keep running and re-index on an interval")
+    p.add_argument("--interval", type=int, default=None, help="Minutes between updates")
+    p.add_argument("--max-items", type=int, default=None, help="Paths per checkpointed slice")
+    p.set_defaults(func=_cmd_daemon)
+
+    p = sub.add_parser("reset-db", help="Delete everything that was indexed")
+    p.add_argument("-y", "--yes", action="store_true", help="Do not ask for confirmation")
+    p.set_defaults(func=_cmd_reset_db)
+    return parser
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    _setup_logging(args.verbose)
+    if not getattr(args, "func", None):
+        parser.print_help()
+        return 1
+    try:
+        return int(args.func(args) or 0)
+    except KeyboardInterrupt:
+        print("\nInterrupted.", file=sys.stderr)
+        return 130
+    except SystemExit:
+        raise
+    except Exception as e:
+        if args.verbose >= 2:
+            logger.exception("Command failed")
+        print(f"Error: {e}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

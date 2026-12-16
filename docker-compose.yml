@@ -1,16 +1,18 @@
-version: '3.8'
-
+# Optional: run a standalone Qdrant server.
+#
+# Local-Agent does not need this. Without a server it stores vectors on disk
+# under its data folder. A server is useful for very large indexes or when
+# several processes (CLI and web UI) index at the same time.
+#
+#   docker compose up -d
+#   local-agent status      # shows "server" as the vector backend
 services:
   qdrant:
     image: qdrant/qdrant:latest
     ports:
-      - "6333:6333"
-      - "6334:6334"  # gRPC port
+      - "127.0.0.1:6333:6333"
     volumes:
       - qdrant_storage:/qdrant/storage
-    environment:
-      - QDRANT__SERVICE__HTTP_PORT=6333
-      - QDRANT__SERVICE__GRPC_PORT=6334
     restart: unless-stopped
 
 volumes:
