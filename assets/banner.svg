@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="380" viewBox="0 0 1200 380" role="img" aria-label="Local-Agent: search your own files by meaning. Private, offline, open source.">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0f1222"/>
+      <stop offset="1" stop-color="#1b1f3b"/>
+    </linearGradient>
+    <linearGradient id="lg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#6d5efc"/>
+      <stop offset="1" stop-color="#18b8a6"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.85" cy="0.2" r="0.6">
+      <stop offset="0" stop-color="#6d5efc" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#6d5efc" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1200" height="380" rx="24" fill="url(#bg)"/>
+  <rect width="1200" height="380" rx="24" fill="url(#glow)"/>
+
+  <!-- faint constellation: files connected by meaning -->
+  <g stroke="#7cf2df" stroke-opacity="0.18" stroke-width="1.5">
+    <line x1="860" y1="90" x2="960" y2="150"/><line x1="960" y1="150" x2="1080" y2="110"/>
+    <line x1="960" y1="150" x2="1010" y2="250"/><line x1="1010" y1="250" x2="1120" y2="230"/>
+    <line x1="900" y1="290" x2="1010" y2="250"/><line x1="860" y1="90" x2="900" y2="190"/>
+  </g>
+  <g fill="#7cf2df">
+    <circle cx="860" cy="90" r="5" fill-opacity="0.5"/><circle cx="960" cy="150" r="8" fill-opacity="0.8"/>
+    <circle cx="1080" cy="110" r="5" fill-opacity="0.5"/><circle cx="1010" cy="250" r="6" fill-opacity="0.6"/>
+    <circle cx="1120" cy="230" r="4" fill-opacity="0.4"/><circle cx="900" cy="290" r="5" fill-opacity="0.5"/>
+    <circle cx="900" cy="190" r="4" fill-opacity="0.4"/>
+  </g>
+
+  <!-- logo -->
+  <g transform="translate(70 70)">
+    <rect width="112" height="112" rx="26" fill="url(#lg)"/>
+    <path d="M30 22h31l14 14v39a5 5 0 0 1-5 5H30a5 5 0 0 1-5-5V27a5 5 0 0 1 5-5z" fill="#fff" opacity="0.95"/>
+    <rect x="33" y="44" width="26" height="4.5" rx="2.2" fill="#6d5efc" opacity="0.55"/>
+    <rect x="33" y="54" width="19" height="4.5" rx="2.2" fill="#6d5efc" opacity="0.35"/>
+    <circle cx="70" cy="70" r="15" fill="#0f1222" stroke="#fff" stroke-width="5"/>
+    <path d="M80.5 80.5l12 12" stroke="#fff" stroke-width="7" stroke-linecap="round"/>
+    <path d="M70 61l2.4 5.4L78 69l-5.6 2.4L70 77l-2.4-5.6L62 69l5.6-2.6z" fill="#7cf2df"/>
+  </g>
+
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+    <text x="210" y="122" font-size="58" font-weight="700" fill="#ffffff">Local-Agent</text>
+    <text x="212" y="168" font-size="27" fill="#c9cbe3">Search your own files by meaning, not just keywords.</text>
+    <text x="212" y="204" font-size="22" fill="#8f93b8">Private, runs offline on your computer, free and open source.</text>
+  </g>
+
+  <!-- example query -->
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="20">
+    <rect x="70" y="244" width="700" height="96" rx="14" fill="#0a0c18" stroke="#2c3160"/>
+    <circle cx="96" cy="266" r="6" fill="#ff5f57"/><circle cx="116" cy="266" r="6" fill="#febc2e"/><circle cx="136" cy="266" r="6" fill="#28c840"/>
+    <text x="94" y="302" fill="#7cf2df">$</text>
+    <text x="116" y="302" fill="#e8e9f5">local-agent index ~/Documents</text>
+    <text x="94" y="328" fill="#7cf2df">$</text>
+    <text x="116" y="328" fill="#e8e9f5">local-agent find "when is my rent due"</text>
+  </g>
+</svg>
