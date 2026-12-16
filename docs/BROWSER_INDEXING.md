@@ -15,10 +15,10 @@ Local-Agent can index your browser **bookmarks** and **history** so you can sear
 
 ```bash
 # Index browser bookmarks and history
-python3 local-agent/cli.py index-browser
+local-agent index-browser
 
 # Search (results include files + browser links)
-python3 local-agent/cli.py find "machine learning tutorial"
+local-agent find "machine learning tutorial"
 ```
 
 ---
@@ -100,4 +100,4 @@ Browser links appear with:
 |------|---------|
 | `search/browser_indexer.py` | Parsing, embedding, upsert |
 | `search/storage.py` | `delete_points_by_path_prefix`, `upsert_file(file_id=)` |
-| `local-agent/cli.py` | `index-browser` command |
+| `search/cli.py` | `index-browser` command |

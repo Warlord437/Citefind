@@ -1,47 +1,59 @@
 """
-Central configuration loader with sane defaults and environment overlay.
+Central configuration loader with sane defaults and environment overrides.
+
+Lookup order for the config file:
+  1. the path passed to ``load_config`` / ``--config``
+  2. ``$LOCAL_AGENT_CONFIG``
+  3. ``./config.yaml`` in the current directory
+  4. ``~/.local-agent/config.yaml``
+  5. ``config.yaml`` in a source checkout (next to the ``search`` package)
+
+Relative paths inside the config file are resolved relative to the file that
+defines them. Without a config file, data is stored in ``~/.local-agent``
+(override with ``$LOCAL_AGENT_HOME`` or ``$LA_STORE_PATH``).
 """
 
-import os
-import yaml
-from pathlib import Path
-from typing import Dict, Any, Optional
+from __future__ import annotations
+
+import copy
 import logging
+import os
+from pathlib import Path
+from typing import Any, Dict, Optional
+
+import yaml
 
 logger = logging.getLogger(__name__)
 
-DEFAULT = {
+DEFAULT: Dict[str, Any] = {
     "index": {
-        "max_tokens": 1200,
-        "overlap": 80,
-        "sentence_chunking": True,
-        "embed_batch": 1024,
-        "upsert_batch": 4000,
-        "allow_exts": [".txt", ".md", ".pdf", ".docx", ".html", ".htm", ".rtf"],
-        "ocr_enabled": False,
-        "ocr_only_for_images": True,
-        "ocr_paths": [],
-        "ocr_backend": "tesseract",  # tesseract | paddleocr | easyocr
-        "max_pdf_pages": 50,
-        "extraction_timeout": 10,
-        "extraction_workers": 0,
+        "paths": ["~/Documents"],
+        "allow_exts": [".txt", ".md", ".markdown", ".pdf", ".docx", ".html", ".htm", ".rtf"],
         "exclude_patterns": [
             "**/node_modules/**",
-            "**/.git/**", 
+            "**/.git/**",
             "**/__pycache__/**",
             "**/.venv/**",
             "**/venv/**",
-            "**/Library/**",
-            "**/System/**",
-            "**/Applications/**",
-            "**/usr/**",
-            "**/var/**",
-            "**/tmp/**",
             "**/.cache/**",
             "**/.Trash/**",
-            "**/.*/**"
+            "**/Library/**",
+            # Hidden directories *inside* an indexed root are skipped.
+            "**/.*/**",
         ],
-        "paths": ["~/Documents"],
+        "max_tokens": 1200,
+        "overlap": 80,
+        "sentence_chunking": True,
+        "embed_batch": 256,
+        "upsert_batch": 2000,
+        "max_items": 1000,
+        "max_file_size_mb": 50,
+        "max_pdf_pages": 50,
+        "extraction_timeout": 10,
+        "extraction_workers": 0,
+        "ocr_enabled": False,
+        "ocr_paths": [],
+        "ocr_backend": "tesseract",  # tesseract | paddleocr | easyocr
     },
     "daemon": {
         "idle_interval_minutes": 30,
@@ -55,7 +67,7 @@ DEFAULT = {
         "timeout_sec": 2.5,
         "max_search_sec": 20.0,
         "parallel_search": True,
-        "merge_strategy": "weighted",
+        "merge_strategy": "weighted",  # weighted | rrf
         "rrf_k": 60,
         "bm25_weight": 0.55,
         "cosine_weight": 0.45,
@@ -70,179 +82,200 @@ DEFAULT = {
     },
     "embedding": {
         "model": "sentence-transformers/all-MiniLM-L6-v2",
-        "dim": 384,
         "normalize_embeddings": True,
+        "use_onnx": False,
     },
     "qdrant": {
+        # auto: use the Qdrant server at `url` if it answers, otherwise fall
+        #       back to embedded storage under <store>/qdrant (no Docker needed)
+        # server: always use the server at `url`
+        # embedded: always use local on-disk storage
+        "mode": "auto",
         "url": "http://localhost:6333",
-        "prefer_grpc": True,
+        "prefer_grpc": False,
+        "path": None,  # embedded storage dir; default <store>/qdrant
         "collection": "local_agent_vectors",
         "dim": 384,
         "hnsw_config": {"m": 32, "ef_construct": 256},
-        "optimizers_config": {"default_segment_number": 4}
+        "optimizers_config": {"default_segment_number": 4},
     },
     "paths": {
-        "store": "store",
-        "catalog": "store/catalog.db",
-        "frontier": "store/frontier.json",
-        "benchmarks": "store/runs"
+        "store": None,  # default: ~/.local-agent/store, or ./store next to a config file
+        "catalog": None,  # default: <store>/catalog.db
+        "frontier": None,  # default: <store>/frontier.json
+        "benchmarks": None,  # default: <store>/runs
+        "cache": None,  # default: <store>/cache
+    },
+    "web": {
+        "host": "127.0.0.1",
+        "port": 8000,
+        # Extra Host header values accepted by the web server (localhost and
+        # 127.0.0.1 are always allowed). Protects against DNS rebinding.
+        "allowed_hosts": [],
+    },
+    "llm": {
+        "use_ollama": False,
+        "model": "llama3.2:3b",
+        "timeout_seconds": 15,
     },
     "browser": {
         "enabled": True,
         "enabled_browsers": ["chrome", "firefox"],
         "max_bookmarks": 10000,
         "max_history": 5000,
-    }
+    },
 }
 
-def _find_config_path() -> Optional[str]:
-    """Auto-detect config.yaml: project root, cwd, or env."""
+
+def default_home() -> Path:
+    """Directory for per-user data when no config file says otherwise."""
+    return Path(os.getenv("LOCAL_AGENT_HOME", "~/.local-agent")).expanduser()
+
+
+def _find_config_path() -> Optional[Path]:
     candidates = [
         os.getenv("LOCAL_AGENT_CONFIG"),
-        str(Path(__file__).parent.parent / "config.yaml"),
-        str(Path.cwd() / "config.yaml"),
-        str(Path.cwd() / ".." / "config.yaml"),
+        Path.cwd() / "config.yaml",
+        default_home() / "config.yaml",
+        Path(__file__).resolve().parent.parent / "config.yaml",
     ]
     for p in candidates:
-        if p and Path(p).exists():
-            return p
+        if p and Path(p).expanduser().is_file():
+            return Path(p).expanduser().resolve()
     return None
 
 
-def load_config(config_path: str = None) -> Dict[str, Any]:
-    """Load configuration from file and environment variables."""
-    
-    # Start with defaults
-    config = DEFAULT.copy()
-    
-    # Auto-detect config path if not provided
-    if not config_path:
-        config_path = _find_config_path()
-    
-    # Load from YAML file if exists
-    if config_path and Path(config_path).exists():
-        try:
-            with open(config_path, 'r') as f:
-                file_config = yaml.safe_load(f)
-                if file_config:
-                    config = _deep_merge(config, file_config)
-        except Exception as e:
-            logger.warning(f"Failed to load config from {config_path}: {e}")
-    
-    # Override with environment variables
+def load_config(config_path: Optional[str] = None) -> Dict[str, Any]:
+    """Load configuration from defaults, an optional YAML file and env vars."""
+    config = copy.deepcopy(DEFAULT)
+
+    path = Path(config_path).expanduser().resolve() if config_path else _find_config_path()
+    base_dir: Optional[Path] = None
+    if path is not None:
+        if not path.is_file():
+            raise FileNotFoundError(f"Config file not found: {path}")
+        with open(path, "r", encoding="utf-8") as f:
+            file_config = yaml.safe_load(f) or {}
+        if not isinstance(file_config, dict):
+            raise ValueError(f"Config file {path} must contain a YAML mapping")
+        config = _deep_merge(config, file_config)
+        base_dir = path.parent
+        config["_config_file"] = str(path)
+    else:
+        config["_config_file"] = None
+
     config = _apply_env_overrides(config)
-    
-    # Ensure paths are absolute
-    config = _resolve_paths(config)
-    
-    return config
+    return _resolve_paths(config, base_dir)
+
 
 def _deep_merge(base: Dict, override: Dict) -> Dict:
-    """Recursively merge dictionaries."""
-    result = base.copy()
-    
+    result = copy.deepcopy(base)
     for key, value in override.items():
         if key in result and isinstance(result[key], dict) and isinstance(value, dict):
             result[key] = _deep_merge(result[key], value)
         else:
-            result[key] = value
-    
+            result[key] = copy.deepcopy(value)
     return result
 
+
+def _env_bool(value: str) -> bool:
+    return value.strip().lower() in ("1", "true", "yes", "on")
+
+
+# (env var, section, key, parser)
+_ENV_OVERRIDES = [
+    ("LA_INDEX_MAX_TOKENS", "index", "max_tokens", int),
+    ("LA_INDEX_OCR_ENABLED", "index", "ocr_enabled", _env_bool),
+    ("LA_INDEX_OCR_BACKEND", "index", "ocr_backend", lambda v: v.strip().lower()),
+    ("LA_INDEX_OCR_PATHS", "index", "ocr_paths", lambda v: [p.strip() for p in v.split(",") if p.strip()]),
+    ("LA_SEARCH_TIMEOUT", "search", "timeout_sec", float),
+    ("LA_SEARCH_BM25_WEIGHT", "search", "bm25_weight", float),
+    ("LA_SEARCH_COSINE_WEIGHT", "search", "cosine_weight", float),
+    ("LA_QDRANT_MODE", "qdrant", "mode", lambda v: v.strip().lower()),
+    ("LA_QDRANT_URL", "qdrant", "url", str),
+    ("LA_QDRANT_COLLECTION", "qdrant", "collection", str),
+    ("LA_EMBEDDING_MODEL", "embedding", "model", str),
+    ("LA_STORE_PATH", "paths", "store", str),
+]
+
+
 def _apply_env_overrides(config: Dict) -> Dict:
-    """Apply environment variable overrides."""
-    
-    # Index settings
-    if os.getenv("LA_INDEX_MAX_TOKENS"):
-        config["index"]["max_tokens"] = int(os.getenv("LA_INDEX_MAX_TOKENS"))
-    if os.getenv("LA_INDEX_OCR_ENABLED"):
-        config["index"]["ocr_enabled"] = os.getenv("LA_INDEX_OCR_ENABLED").lower() == "true"
-    if os.getenv("LA_INDEX_OCR_BACKEND"):
-        config["index"]["ocr_backend"] = os.getenv("LA_INDEX_OCR_BACKEND").lower().strip()
-    if os.getenv("LA_INDEX_OCR_PATHS"):
-        config["index"]["ocr_paths"] = [p.strip() for p in os.getenv("LA_INDEX_OCR_PATHS").split(",") if p.strip()]
-    
-    # Search settings
-    if os.getenv("LA_SEARCH_TIMEOUT"):
-        config["search"]["timeout_sec"] = float(os.getenv("LA_SEARCH_TIMEOUT"))
-    if os.getenv("LA_SEARCH_BM25_WEIGHT"):
-        config["search"]["bm25_weight"] = float(os.getenv("LA_SEARCH_BM25_WEIGHT"))
-    if os.getenv("LA_SEARCH_COSINE_WEIGHT"):
-        config["search"]["cosine_weight"] = float(os.getenv("LA_SEARCH_COSINE_WEIGHT"))
-    
-    # Qdrant settings
-    if os.getenv("LA_QDRANT_URL"):
-        config["qdrant"]["url"] = os.getenv("LA_QDRANT_URL")
-    if os.getenv("LA_QDRANT_COLLECTION"):
-        config["qdrant"]["collection"] = os.getenv("LA_QDRANT_COLLECTION")
-    
-    # Path settings
+    for env, section, key, parse in _ENV_OVERRIDES:
+        raw = os.getenv(env)
+        if raw is None or raw == "":
+            continue
+        try:
+            config[section][key] = parse(raw)
+        except ValueError:
+            logger.warning("Ignoring invalid value for %s: %r", env, raw)
     if os.getenv("LA_STORE_PATH"):
-        config["paths"]["store"] = os.getenv("LA_STORE_PATH")
-    
+        # An explicit store path moves every derived path with it.
+        for key in ("catalog", "frontier", "benchmarks", "cache"):
+            config["paths"][key] = None
+        config["qdrant"]["path"] = None
     return config
 
-def _resolve_paths(config: Dict) -> Dict:
-    """Resolve relative paths to absolute paths."""
-    store_path = Path(config["paths"]["store"]).resolve()
-    
-    config["paths"]["store"] = str(store_path)
-    config["paths"]["catalog"] = str(store_path / "catalog.db")
-    config["paths"]["frontier"] = str(store_path / "frontier.json")
-    config["paths"]["benchmarks"] = str(store_path / "runs")
-    
+
+def _resolve(p: str, base_dir: Optional[Path]) -> Path:
+    path = Path(p).expanduser()
+    if not path.is_absolute():
+        path = (base_dir or Path.cwd()) / path
+    return path.resolve()
+
+
+def _resolve_paths(config: Dict, base_dir: Optional[Path]) -> Dict:
+    paths = config["paths"]
+    if paths.get("store"):
+        store = _resolve(paths["store"], base_dir)
+    elif base_dir is not None:
+        store = (base_dir / "store").resolve()
+    else:
+        store = (default_home() / "store").resolve()
+    paths["store"] = str(store)
+
+    defaults = {
+        "catalog": store / "catalog.db",
+        "frontier": store / "frontier.json",
+        "benchmarks": store / "runs",
+        "cache": store / "cache",
+    }
+    for key, default in defaults.items():
+        value = paths.get(key)
+        paths[key] = str(_resolve(value, base_dir) if value else default)
+
+    q = config["qdrant"]
+    q["path"] = str(_resolve(q["path"], base_dir) if q.get("path") else store / "qdrant")
     return config
 
-def get_config(config_path: str = None) -> Dict[str, Any]:
+
+def get_config(config_path: Optional[str] = None) -> Dict[str, Any]:
     """Get the current configuration."""
     return load_config(config_path)
 
+
 def validate_config(config: Dict) -> bool:
-    """Validate configuration values."""
+    """Validate configuration values. Logs the problem and returns False if invalid."""
     try:
         from .validation import validate_chunk_params
 
-        # Validate search weights sum to reasonable range
-        bm25_weight = config["search"]["bm25_weight"]
-        cosine_weight = config["search"]["cosine_weight"]
-
-        if not (0 <= bm25_weight <= 1 and 0 <= cosine_weight <= 1):
+        s = config["search"]
+        if not (0 <= s["bm25_weight"] <= 1 and 0 <= s["cosine_weight"] <= 1):
             logger.error("Search weights must be between 0 and 1")
             return False
-
-        # Validate timeout is positive
-        if config["search"]["timeout_sec"] <= 0:
+        if s["timeout_sec"] <= 0:
             logger.error("Search timeout must be positive")
             return False
-
-        # Validate batch sizes are positive
         if config["index"]["embed_batch"] <= 0 or config["index"]["upsert_batch"] <= 0:
             logger.error("Batch sizes must be positive")
             return False
-
-        # Validate chunk params
-        max_tokens = config["index"].get("max_tokens", 1200)
-        overlap = config["index"].get("overlap", 80)
-        valid, err = validate_chunk_params(max_tokens, overlap)
+        if config["qdrant"].get("mode") not in ("auto", "server", "embedded"):
+            logger.error("qdrant.mode must be one of: auto, server, embedded")
+            return False
+        valid, err = validate_chunk_params(config["index"]["max_tokens"], config["index"]["overlap"])
         if not valid:
             logger.error(f"Invalid chunk params: {err}")
             return False
-
         return True
-        
     except KeyError as e:
         logger.error(f"Missing required config key: {e}")
         return False
-    except Exception as e:
-        logger.error(f"Config validation error: {e}")
-        return False
-
-if __name__ == "__main__":
-    # Test the config loader
-    config = get_config()
-    print("Configuration loaded successfully:")
-    print(f"Search timeout: {config['search']['timeout_sec']}s")
-    print(f"BM25 weight: {config['search']['bm25_weight']}")
-    print(f"Cosine weight: {config['search']['cosine_weight']}")
-    print(f"Catalog path: {config['paths']['catalog']}")
-    print(f"Qdrant URL: {config['qdrant']['url']}")

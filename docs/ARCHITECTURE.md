@@ -8,7 +8,7 @@ Local-Agent is a high-performance, hybrid document search engine built with Pyth
 
 ## Core Components
 
-### 1. CLI Interface (`local-agent/cli.py`)
+### 1. CLI Interface (`search/cli.py`)
 - **Purpose**: Main entry point and command-line interface
 - **Key Functions**:
   - `_find()`: ✅ Hybrid search with vector + lexical retrieval
@@ -394,19 +394,19 @@ def merge_and_score(query: str, vec_cands: dict, lex_cands: dict) -> list:
 ### Local Development
 ```bash
 # Start Qdrant server
-docker-compose up -d
+docker compose up -d   # optional: only needed for a Qdrant server
 
 # Index documents
-python3 local-agent/cli.py bfs-index ~/Documents
+local-agent bfs-index ~/Documents
 
 # Search
-python3 local-agent/cli.py find "query"
+local-agent find "query"
 ```
 
 ### Docker Deployment
 ```bash
 # Full stack with Docker Compose
-docker-compose up -d
+docker compose up -d   # optional: only needed for a Qdrant server
 ```
 
 ### Production Deployment

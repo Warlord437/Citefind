@@ -5,27 +5,68 @@ All notable changes to Local-Agent will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased] - v2.0.0 (Planned)
+## [Unreleased]
 
-### Planned Features
-- LLM integration with Ollama for question answering
-- File system watcher for real-time indexing
-- Auto-indexing daemon with system monitoring
-- Web UI for browser-based search
-- REST API for external integrations
-- Advanced search filters (date, type, size)
-- Boolean query operators (AND, OR, NOT)
-- Distributed processing for multi-machine indexing
-- Vector quantization for storage efficiency
+## [1.2.0] - 2026-12-17
 
-### Planned Improvements
-- Parallel BFS level processing for faster indexing
-- Better error messages and progress indicators
-- Improved search ranking with ML models
-- Enhanced PDF extraction for complex layouts
-- Multi-language support for embeddings
+Open-source readiness release: easier install, no Docker requirement, safer
+web UI, correct incremental indexing and a real test suite.
 
-## [1.0.1] - 2026-01-26 (Current Release)
+### Added
+- `local-agent` command installed by `pip install -e .` (new `pyproject.toml`).
+  Subcommands: `index`, `find`, `status`, `serve`, `index-browser`, `daemon`,
+  `reset-db`. `search` and `bfs-index` still work as aliases.
+- Embedded vector storage: Qdrant runs inside the process and stores vectors on
+  disk, so Docker is optional. `qdrant.mode: auto | server | embedded`.
+- Config lookup: `--config`, `$LOCAL_AGENT_CONFIG`, `./config.yaml`,
+  `~/.local-agent/config.yaml`. Relative paths resolve next to the config file.
+  More `LA_*` environment overrides.
+- Indexing removes files that were deleted or no longer match the filters, and
+  skips unchanged files without reading them.
+- `find --exact`, `--case-sensitive`, `--per-file`, `--json`.
+- `local-agent serve` starts the web UI (localhost only by default).
+- Test suite (29 tests, runs offline with a fake embedding model) and a GitHub
+  Actions workflow for Python 3.10 to 3.13 on Linux and macOS.
+- `SECURITY.md`, issue and pull request templates, `.dockerignore`.
+
+### Fixed
+- Changed files left their old vectors behind, so stale text kept showing up in
+  results.
+- Deleted files stayed in the index forever.
+- Indexing stats double-counted files across slices.
+- Exclude patterns were matched against absolute paths, so any folder under
+  `/tmp`, `/var` or `/usr` (including macOS temp folders) was silently skipped.
+- Web searches failed silently because a SQLite connection was shared across
+  threads; connections are now per thread.
+- Searches with no real match still returned results with high scores; vector
+  scores are no longer min-max normalised per query.
+- The search cache served stale results after re-indexing.
+- `--exact` and `--case-sensitive` were accepted but ignored.
+- Changing `embedding.model` in config had no effect.
+- Several crashes in the old test suite (`HybridRetriever.__del__`).
+
+### Security
+- The web server no longer sends `Access-Control-Allow-Origin: *` and now
+  rejects requests for unknown host names (DNS rebinding protection).
+- "Open file" only opens files that are in the index and inside your home
+  folder, instead of any path a request names.
+- Search snippets and visualization labels are HTML-escaped before display.
+
+### Changed
+- Python 3.10+ is required.
+- Default data folder is `~/.local-agent/store` (or `./store` next to your
+  config file).
+- Web "Index folder" now indexes the whole folder instead of the first 100
+  files, and query expansion is off by default (it needs `nltk`).
+- PyMuPDF (AGPL) is now an optional extra; PDFs use pypdfium2 and pdfminer.six
+  by default. `.doc` (old Word) is no longer claimed as supported.
+- Development notes moved to `docs/history/`; long-form docs to `docs/`.
+
+### Removed
+- `setup.py`, `requirements-dev.txt`, the placeholder `ask` command, and
+  committed build artifacts, caches and local index data.
+
+## [1.0.1] - 2026-01-26
 
 ### Fixed - Critical Issues
 

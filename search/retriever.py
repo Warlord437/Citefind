@@ -6,7 +6,7 @@ import time
 import logging
 import re
 from concurrent.futures import ThreadPoolExecutor
-from typing import List, Dict, Any, Tuple, Optional
+from typing import List, Dict, Any, Optional
 import numpy as np
 
 from .config import get_config
@@ -84,40 +84,23 @@ class HybridRetriever:
         self._closed = False
     
     def close(self):
-        """Close all resources (database connections, etc.)."""
-        if self._closed:
-            return
-        
-        try:
-            if hasattr(self, 'catalog') and self.catalog:
-                self.catalog.close()
-            logger.debug("HybridRetriever resources closed")
-        except Exception as e:
-            logger.warning(f"Error closing HybridRetriever resources: {e}")
-        finally:
-            self._closed = True
-    
+        """Release resources. Storage is shared per process and stays open."""
+        self._closed = True
+
     def __enter__(self):
-        """Context manager entry - allows 'with HybridRetriever(...)' usage."""
         return self
-    
+
     def __exit__(self, exc_type, exc_val, exc_tb):
-        """Context manager exit - automatically closes resources."""
         self.close()
-        return False  # Don't suppress exceptions
-    
-    def __del__(self):
-        """Cleanup on deletion - ensures resources are closed."""
-        if not self._closed:
-            try:
-                self.close()
-            except Exception:
-                pass  # Ignore errors during cleanup
-    
+        return False
+
     def embed_query(self, text: str) -> Optional[np.ndarray]:
         """Embed query text using SentenceTransformer (with cached model)."""
         try:
-            model = get_embedding_model()
+            model_name = self.config.get("embedding", {}).get("model")
+            if model_name and "/" not in model_name:
+                model_name = f"sentence-transformers/{model_name}"
+            model = get_embedding_model(model_name=model_name)
             if model is None:
                 return None
             normalize = self.config.get("embedding", {}).get("normalize_embeddings", True)
@@ -211,7 +194,10 @@ class HybridRetriever:
             lex_scores_norm = {cid: 1.0 / (rrf_k + lex_rank.get(cid, 9999)) for cid in all_chunk_ids}
             rrf_scale = 2.0
         else:
-            vec_scores_norm = self._normalize_scores(vec_candidates)
+            # Cosine similarity is already on an absolute scale, so keep it
+            # (clipped to [0, 1]). Min-max normalising it would give the best
+            # vector hit a perfect score even when nothing is relevant.
+            vec_scores_norm = {cid: min(max(float(sc), 0.0), 1.0) for cid, sc in vec_candidates.items()}
             lex_scores_norm = self._normalize_scores(lex_candidates)
             rrf_scale = 1.0
         
@@ -271,12 +257,8 @@ class HybridRetriever:
             
             scored_chunks.append(scored_chunk)
         
-        # Sort by final score (descending)
         scored_chunks.sort(key=lambda x: x.score, reverse=True)
-        
-        # Limit to merge_k
-        merge_k = self.search_config["merge_k"]
-        return scored_chunks[:merge_k]
+        return scored_chunks
     
     def dedupe_by_file(self, scored_chunks: List[ScoredChunk], max_results_per_file: int = 1) -> List[ScoredChunk]:
         """Deduplicate by file, keeping best chunks per file."""
@@ -309,6 +291,9 @@ class HybridRetriever:
         timeout: float = 2.5,
         filters: Optional[Dict[str, Any]] = None,
         expand_query: bool = True,
+        exact_match: bool = False,
+        case_sensitive: bool = False,
+        max_results_per_file: Optional[int] = None,
     ) -> List[ScoredChunk]:
         """
         Perform hybrid search and return top results.
@@ -319,6 +304,9 @@ class HybridRetriever:
             timeout: Vector search timeout
             filters: Optional filters - file_ext (list), path_contains (str)
             expand_query: If True, expand query with synonyms for vector search
+            exact_match: Only keep results that contain the query as a phrase
+            case_sensitive: Match the query's letter case (phrase or each word)
+            max_results_per_file: How many chunks to return per file
         """
         # Validate search params
         valid, err = validate_search_params(k=k)
@@ -361,13 +349,14 @@ class HybridRetriever:
         # Merge and score (RRF or weighted)
         scored_chunks = self.merge_and_score(query, vec_candidates, lex_candidates)
 
-        # Apply filters
+        # Filter first, then trim, so filters never empty an otherwise good result list
         scored_chunks = self._apply_filters(scored_chunks, filters)
+        if exact_match or case_sensitive:
+            scored_chunks = self._apply_text_match(scored_chunks, query, exact_match, case_sensitive)
+        scored_chunks = scored_chunks[: max(self.search_config["merge_k"], k)]
 
-        # Deduplicate by file
-        deduped_chunks = self.dedupe_by_file(scored_chunks)
-
-        # Take top k results
+        per_file = max_results_per_file or self.search_config.get("max_results_per_file", 1)
+        deduped_chunks = self.dedupe_by_file(scored_chunks, max(1, int(per_file)))
         results = deduped_chunks[:k]
 
         elapsed = time.time() - start_time
@@ -414,6 +403,25 @@ class HybridRetriever:
 
         return filtered
     
+    @staticmethod
+    def _apply_text_match(chunks: List[ScoredChunk], query: str,
+                          exact_match: bool, case_sensitive: bool) -> List[ScoredChunk]:
+        """Keep chunks that contain the query phrase (exact_match) or every query word."""
+        q = query.strip()
+        if not q:
+            return chunks
+        out = []
+        for chunk in chunks:
+            text = chunk.text if case_sensitive else chunk.text.lower()
+            needle = q if case_sensitive else q.lower()
+            if exact_match:
+                ok = needle in text
+            else:
+                ok = all(w in text for w in needle.split())
+            if ok:
+                out.append(chunk)
+        return out
+
     def _clean_query(self, query: str) -> str:
         """Clean query for FTS5 search."""
         # Remove punctuation and normalize whitespace
@@ -422,23 +430,18 @@ class HybridRetriever:
         return clean
     
     def _normalize_scores(self, candidates: CandidateDict) -> CandidateDict:
-        """Normalize scores to [0, 1] range using min-max normalization."""
+        """Scale BM25 scores to [0, 1] relative to the best match.
+
+        Every FTS hit contains at least one query term, so dividing by the best
+        score keeps weaker matches above zero (min-max scaling dropped the
+        weakest real match to 0 and left identical scores unscaled).
+        """
         if not candidates:
             return {}
-        
-        scores = list(candidates.values())
-        min_score = min(scores)
-        max_score = max(scores)
-        
-        if max_score == min_score:
-            # All scores are the same, return as-is
-            return candidates
-        
-        normalized = {}
-        for chunk_id, score in candidates.items():
-            normalized[chunk_id] = (score - min_score) / (max_score - min_score)
-        
-        return normalized
+        max_score = max(candidates.values())
+        if max_score <= 0:
+            return {cid: 0.0 for cid in candidates}
+        return {cid: score / max_score for cid, score in candidates.items()}
     
     def _calculate_exact_match(self, query: str, text: str) -> float:
         """Calculate exact match bonus (0.0 to 1.0)."""

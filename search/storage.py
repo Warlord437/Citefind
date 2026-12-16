@@ -3,93 +3,150 @@ Storage layer: Qdrant client + SQLite catalog/FTS5 integration.
 """
 
 import sqlite3
-import json
 import hashlib
 import logging
 from pathlib import Path
 from typing import List, Dict, Any, Optional, Tuple
 from contextlib import contextmanager
 import time
+import os
+import threading
 
-from .types import Chunk, FileMeta, ScoredChunk
+from .types import Chunk
 from .config import get_config
 
 logger = logging.getLogger(__name__)
 
 class QdrantStore:
-    """Qdrant vector store with server connection."""
-    
+    """Qdrant vector store.
+
+    Supports a Qdrant server (``qdrant.mode: server``), local embedded storage
+    that needs no Docker (``qdrant.mode: embedded``), or ``auto``, which uses the
+    server when it answers and falls back to embedded storage otherwise.
+    """
+
     def __init__(self, config: Dict[str, Any]):
         self.config = config
         self.client = None
+        self.backend = None  # "server" | "embedded"
+        self.location = None
+        self.init_error: Optional[str] = None
         self.collection_name = config["qdrant"]["collection"]
         self.dim = config["qdrant"]["dim"]
         self._init_client()
-    
+
     def _init_client(self):
-        """Initialize Qdrant client with server connection."""
         try:
             from qdrant_client import QdrantClient
             from qdrant_client.models import VectorParams, Distance, PointStruct
-            
-            self.QdrantClient = QdrantClient
-            self.VectorParams = VectorParams
-            self.Distance = Distance
-            self.PointStruct = PointStruct
-            
-            # Try server connection first
-            url = self.config["qdrant"]["url"]
-            prefer_grpc = self.config["qdrant"]["prefer_grpc"]
-            
-            self.client = QdrantClient(url=url, prefer_grpc=prefer_grpc)
-            
-            # Test connection
-            collections = self.client.get_collections()
-            logger.info(f"Connected to Qdrant server at {url}")
-            
         except ImportError:
-            logger.error("qdrant-client not installed")
-            self.client = None
-        except Exception as e:
-            logger.error(f"Failed to connect to Qdrant server: {e}")
-            self.client = None
-    
-    def ensure_collection(self):
-        """Ensure the collection exists with proper configuration."""
-        if not self.client:
-            raise RuntimeError("Qdrant client not available")
-        
+            self.init_error = "qdrant-client is not installed (pip install qdrant-client)"
+            logger.error(self.init_error)
+            return
+
+        self.QdrantClient = QdrantClient
+        self.VectorParams = VectorParams
+        self.Distance = Distance
+        self.PointStruct = PointStruct
+
+        q = self.config["qdrant"]
+        mode = (q.get("mode") or "auto").lower()
+        url = q.get("url") or "http://localhost:6333"
+        embedded_path = q.get("path") or str(Path(self.config["paths"]["store"]) / "qdrant")
+
+        if mode in ("auto", "server"):
+            try:
+                client = QdrantClient(url=url, prefer_grpc=q.get("prefer_grpc", False),
+                                      timeout=2 if mode == "auto" else 10)
+                client.get_collections()
+                self.client, self.backend, self.location = client, "server", url
+                logger.info(f"Connected to Qdrant server at {url}")
+                return
+            except Exception as e:
+                if mode == "server":
+                    self.init_error = (f"Could not reach the Qdrant server at {url} ({e}). "
+                                       "Start it with `docker compose up -d qdrant`, or set "
+                                       "qdrant.mode to 'embedded' to store vectors locally.")
+                    logger.error(self.init_error)
+                    return
+                logger.info(f"No Qdrant server at {url}; using embedded storage at {embedded_path}")
+
         try:
-            # Check if collection exists
-            collections = self.client.get_collections()
-            collection_names = [c.name for c in collections.collections]
-            
-            if self.collection_name not in collection_names:
-                # Create collection with optimized parameters
-                hnsw_config = self.config["qdrant"]["hnsw_config"]
-                optimizers_config = self.config["qdrant"]["optimizers_config"]
-                
-                self.client.create_collection(
-                    collection_name=self.collection_name,
-                    vectors_config=self.VectorParams(
-                        size=self.dim,
-                        distance=self.Distance.COSINE
-                    ),
-                    hnsw_config=hnsw_config,
-                    optimizers_config=optimizers_config
-                )
-                logger.info(f"Created Qdrant collection: {self.collection_name}")
-            else:
-                logger.info(f"Using existing Qdrant collection: {self.collection_name}")
-                
+            Path(embedded_path).mkdir(parents=True, exist_ok=True)
+            self.client = QdrantClient(path=embedded_path)
+            self.backend, self.location = "embedded", embedded_path
         except Exception as e:
-            logger.error(f"Failed to ensure collection: {e}")
-            raise
-    
+            msg = str(e)
+            if "already accessed by another instance" in msg or "lock" in msg.lower():
+                self.init_error = (f"The embedded vector store at {embedded_path} is in use by another "
+                                   "local-agent process (for example the web server or daemon). Stop it "
+                                   "first, or run a Qdrant server so several processes can share the index.")
+            else:
+                self.init_error = f"Could not open embedded Qdrant storage at {embedded_path}: {e}"
+            logger.error(self.init_error)
+
+    def _require_client(self):
+        if not self.client:
+            raise RuntimeError(self.init_error or "Qdrant client not available")
+
+    def ensure_collection(self):
+        """Ensure the collection exists with the configured vector size."""
+        self._require_client()
+        if self.client.collection_exists(self.collection_name):
+            info = self.client.get_collection(self.collection_name)
+            vectors = info.config.params.vectors
+            size = getattr(vectors, "size", None)
+            if size is not None and size != self.dim:
+                raise RuntimeError(
+                    f"Qdrant collection '{self.collection_name}' stores {size}-dimensional vectors but "
+                    f"qdrant.dim is {self.dim}. Use a different collection name or run `local-agent reset-db`."
+                )
+            logger.debug(f"Using existing Qdrant collection: {self.collection_name}")
+            return
+        kwargs = {}
+        if self.backend == "server":
+            kwargs = {"hnsw_config": self.config["qdrant"].get("hnsw_config"),
+                      "optimizers_config": self.config["qdrant"].get("optimizers_config")}
+        self.client.create_collection(
+            collection_name=self.collection_name,
+            vectors_config=self.VectorParams(size=self.dim, distance=self.Distance.COSINE),
+            **{k: v for k, v in kwargs.items() if v},
+        )
+        logger.info(f"Created Qdrant collection: {self.collection_name}")
+
+    def delete_points_by_file_ids(self, file_ids: List[str]) -> None:
+        """Delete every vector that belongs to the given file ids."""
+        if not self.client or not file_ids:
+            return
+        from qdrant_client.models import Filter, FieldCondition, MatchAny, FilterSelector
+        ids = list(file_ids)
+        for i in range(0, len(ids), 500):
+            self.client.delete(
+                collection_name=self.collection_name,
+                points_selector=FilterSelector(filter=Filter(must=[
+                    FieldCondition(key="file_id", match=MatchAny(any=ids[i:i + 500]))
+                ])),
+            )
+
+    def count(self) -> int:
+        if not self.client:
+            return 0
+        try:
+            return self.client.count(self.collection_name, exact=True).count
+        except Exception:
+            return 0
+
+    def close(self):
+        if self.client is not None:
+            try:
+                self.client.close()
+            except Exception:
+                pass
+            self.client = None
+
     def upsert_vectors(self, points: List[Dict[str, Any]]) -> bool:
         """Upsert vectors to Qdrant in batches."""
-        if not self.client:
-            raise RuntimeError("Qdrant client not available")
+        self._require_client()
         
         if not points:
             return True
@@ -123,8 +180,7 @@ class QdrantStore:
     
     def vector_search(self, embedding: List[float], limit: int, timeout: float = 2.5) -> List[Dict[str, Any]]:
         """Search vectors in Qdrant with timeout. Uses query_points API (qdrant-client 1.7+)."""
-        if not self.client:
-            raise RuntimeError("Qdrant client not available")
+        self._require_client()
         
         try:
             start_time = time.time()
@@ -134,7 +190,7 @@ class QdrantStore:
                 collection_name=self.collection_name,
                 query=embedding,
                 limit=limit,
-                timeout=int(timeout) if timeout else None
+                timeout=max(1, int(timeout)) if (timeout and self.backend == "server") else None
             )
             
             # Convert to our format (response.points = list of ScoredPoint)
@@ -193,31 +249,49 @@ class QdrantStore:
 
 
 class Catalog:
-    """SQLite catalog for file metadata and FTS5 search."""
-    
+    """SQLite catalog for file metadata and FTS5 search.
+
+    SQLite connections can only be used on the thread that created them, and
+    the web server answers requests on a thread pool, so each thread gets its
+    own connection (``self.conn`` is per-thread).
+    """
+
     def __init__(self, db_path: str):
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._local = threading.local()
+        self._all_conns: List[sqlite3.Connection] = []
+        self._conns_lock = threading.Lock()
+        self._closed = False
         self._init_db()
-    
-    def _init_db(self):
-        """Initialize database connection and ensure schema exists."""
-        self.conn = sqlite3.connect(str(self.db_path), timeout=30)
-        self.conn.row_factory = sqlite3.Row  # Enable dict-like access
 
-        # Performance: WAL mode and tuning for faster reads/writes
+    def _connect(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(str(self.db_path), timeout=30, check_same_thread=False)
+        conn.row_factory = sqlite3.Row
         try:
-            self.conn.execute("PRAGMA journal_mode = WAL")
-            self.conn.execute("PRAGMA synchronous = NORMAL")
-            self.conn.execute("PRAGMA cache_size = -64000")  # 64MB cache
-            self.conn.execute("PRAGMA temp_store = MEMORY")
+            conn.execute("PRAGMA journal_mode = WAL")
+            conn.execute("PRAGMA synchronous = NORMAL")
+            conn.execute("PRAGMA cache_size = -64000")  # 64MB cache
+            conn.execute("PRAGMA temp_store = MEMORY")
         except Exception as e:
             logger.debug("SQLite pragmas (non-fatal): %s", e)
+        conn.execute("PRAGMA foreign_keys = ON")
+        with self._conns_lock:
+            self._all_conns.append(conn)
+        return conn
 
-        # Enable foreign key constraints
-        self.conn.execute("PRAGMA foreign_keys = ON")
-        
-        # Check if schema exists
+    @property
+    def conn(self) -> sqlite3.Connection:
+        if self._closed:
+            raise RuntimeError("Catalog is closed")
+        conn = getattr(self._local, "conn", None)
+        if conn is None:
+            conn = self._connect()
+            self._local.conn = conn
+        return conn
+
+    def _init_db(self):
+        """Ensure the schema exists."""
         cursor = self.conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='files'")
         if not cursor.fetchone():
             logger.info("Database schema not found. Creating schema...")
@@ -238,9 +312,8 @@ class Catalog:
                 schema_sql = f.read()
             
             # Execute the schema (executescript handles multiple statements)
-            with self.transaction():
-                self.conn.executescript(schema_sql)
-                # Auto-commits on success, auto-rollback on error
+            self.conn.executescript(schema_sql)
+            self.conn.commit()
             
             logger.info("Database schema created successfully")
             
@@ -897,14 +970,52 @@ class Catalog:
             logger.debug(f"get_search_percentiles: {e}")
             return {"p50": 0, "p95": 0, "p99": 0}
 
+    def get_file_row(self, path: str) -> Optional[Dict[str, Any]]:
+        """Return the catalog row for a path, or None."""
+        row = self.conn.execute(
+            "SELECT file_id, path, size, mtime, sha256, indexed_at FROM files WHERE path = ?", (path,)
+        ).fetchone()
+        return dict(row) if row else None
+
+    def delete_file_in_transaction(self, file_id: str) -> None:
+        """Delete a file row; chunks and FTS rows go with it (FK cascade + triggers)."""
+        self.conn.execute("DELETE FROM files WHERE file_id = ?", (file_id,))
+
+    def iter_files_under(self, root: str) -> List[Tuple[str, str]]:
+        """(file_id, path) for every indexed file at or below ``root``."""
+        root = str(root).rstrip("/\\") or "/"
+        prefix = root if root.endswith(("/", "\\")) else root + os.sep
+        escaped = prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        rows = self.conn.execute(
+            "SELECT file_id, path FROM files WHERE path = ? OR path LIKE ? ESCAPE '\\'",
+            (root, escaped + "%"),
+        ).fetchall()
+        # LIKE is case-insensitive for ASCII, so check the prefix exactly.
+        return [(r["file_id"], r["path"]) for r in rows
+                if r["path"] == root or r["path"].startswith(prefix)]
+
+    def is_indexed_path(self, path: str) -> bool:
+        return self.conn.execute("SELECT 1 FROM files WHERE path = ?", (path,)).fetchone() is not None
+
+    def index_version(self) -> Tuple[int, int]:
+        """Cheap fingerprint that changes whenever the index content changes."""
+        row = self.conn.execute(
+            "SELECT COUNT(*) AS n, COALESCE(MAX(indexed_at), 0) AS t, "
+            "COALESCE(SUM(mtime), 0) AS m FROM files"
+        ).fetchone()
+        return (int(row["n"]), int(row["t"]) ^ int(row["m"]))
+
     def close(self):
-        """Close database connection."""
-        if hasattr(self, 'conn') and self.conn:
+        """Close every connection this catalog opened."""
+        with self._conns_lock:
+            conns, self._all_conns = self._all_conns, []
+        for conn in conns:
             try:
-                self.conn.close()
-                logger.debug("Database connection closed")
+                conn.close()
             except Exception as e:
-                logger.warning(f"Error closing database connection: {e}")
+                logger.debug(f"Error closing database connection: {e}")
+        self._local = threading.local()
+        self._closed = True
     
     def __enter__(self):
         """Context manager entry - allows 'with Catalog(...)' usage."""
@@ -921,17 +1032,42 @@ class Catalog:
         return hashlib.sha1(content.encode()).hexdigest()
 
 
+_storage_cache: Dict[Tuple, Tuple[QdrantStore, Catalog]] = {}
+_storage_lock = threading.Lock()
+
+
+def _storage_key(config: Dict[str, Any]) -> Tuple:
+    q = config["qdrant"]
+    return (q.get("mode"), q.get("url"), q.get("path"), q.get("collection"), config["paths"]["catalog"])
+
+
 def create_storage(config: Dict[str, Any]) -> Tuple[QdrantStore, Catalog]:
-    """Create and initialize storage instances."""
-    # Create Qdrant store
-    qdrant_store = QdrantStore(config)
-    qdrant_store.ensure_collection()
-    
-    # Create catalog
-    catalog_path = config["paths"]["catalog"]
-    catalog = Catalog(catalog_path)
-    
-    return qdrant_store, catalog
+    """Return the vector store and catalog for this config.
+
+    Instances are shared per process: embedded Qdrant storage can only be
+    opened once per process, and reusing connections avoids leaking them on
+    every web request.
+    """
+    key = _storage_key(config)
+    with _storage_lock:
+        cached = _storage_cache.get(key)
+        if cached and not cached[1]._closed and cached[0].client is not None:
+            return cached
+        qdrant_store = QdrantStore(config)
+        qdrant_store.ensure_collection()
+        catalog = Catalog(config["paths"]["catalog"])
+        _storage_cache[key] = (qdrant_store, catalog)
+        return qdrant_store, catalog
+
+
+def close_storage() -> None:
+    """Close every shared storage instance (used on shutdown and in tests)."""
+    with _storage_lock:
+        items = list(_storage_cache.values())
+        _storage_cache.clear()
+    for qdrant_store, catalog in items:
+        catalog.close()
+        qdrant_store.close()
 
 
 if __name__ == "__main__":

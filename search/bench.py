@@ -4,7 +4,6 @@ Benchmarks and metrics for the hybrid search system.
 
 import time
 import csv
-import os
 import argparse
 import logging
 from pathlib import Path

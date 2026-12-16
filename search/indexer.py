@@ -1,410 +1,363 @@
 """
-BFS streaming indexer with checkpointing and robust PDF pipeline.
+Breadth-first file indexer with checkpointing.
+
+The indexer walks the configured roots breadth first, extracts text from
+supported files, chunks it, stores chunks in the SQLite catalog (with FTS5
+for keyword search) and stores embeddings in Qdrant for semantic search.
+
+Progress is kept in a small frontier file, so a long index run can be done in
+slices (``run_bfs_slice``) and resumed. When a pass over the roots finishes,
+files that were deleted (or are now excluded) are removed from the index.
 """
 
-import os
-import json
-import time
-import logging
-from pathlib import Path
-from typing import List, Dict, Any, Optional, Set, Tuple
-from concurrent.futures import ThreadPoolExecutor, as_completed
+import fnmatch
 import hashlib
+import json
+import logging
+import os
+import re
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
 
 from .config import get_config
-from .storage import create_storage
-from .ocr import get_ocr_extractor
-from .types import Chunk, FrontierState, IndexStats
-from .ids import file_id, chunk_id, generate_file_sha256, get_file_stats
+from .ids import chunk_id, file_id
 from .model_loader import get_embedding_model
+from .ocr import get_ocr_extractor
+from .storage import create_storage
+from .types import Chunk, IndexStats
 
 logger = logging.getLogger(__name__)
 
+FRONTIER_VERSION = 2
+IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tiff", ".tif", ".webp"}
+TEXT_EXTS = {".txt", ".md", ".markdown", ".pdf", ".docx", ".html", ".htm", ".rtf"}
+
+
 class BFSIndexer:
-    """BFS streaming indexer with checkpointing."""
-    
+    """Breadth-first indexer with checkpointing and incremental updates."""
+
     def __init__(self, config: Dict[str, Any] = None):
         self.config = config or get_config()
         self.qdrant, self.catalog = create_storage(self.config)
+        idx = self.config["index"]
         self.frontier_path = Path(self.config["paths"]["frontier"])
-        self.max_items = self.config["index"].get("max_items", 1000)
-        self.exclude_patterns = self.config["index"]["exclude_patterns"]
-        self.allow_exts = set(self.config["index"]["allow_exts"])
-        self.ocr_enabled = self.config["index"].get("ocr_enabled", False)
-        self.ocr_backend = self.config["index"].get("ocr_backend", "tesseract")
-        self.ocr_only_for_images = self.config["index"].get("ocr_only_for_images", True)
-        self.ocr_paths = self.config["index"].get("ocr_paths") or []
+        self.max_items = idx.get("max_items", 1000)
+        self.exclude_patterns = list(idx.get("exclude_patterns") or [])
+        self.allow_exts = {e.lower() for e in idx["allow_exts"]}
+        self.ocr_enabled = idx.get("ocr_enabled", False)
+        self.ocr_backend = idx.get("ocr_backend", "tesseract")
+        self.ocr_paths = idx.get("ocr_paths") or []
         if self.ocr_enabled:
-            self.allow_exts |= {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tiff", ".tif", ".webp"}
-        self._image_exts = {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tiff", ".tif", ".webp"}
-        self._text_exts = {".txt", ".md", ".markdown", ".pdf", ".docx", ".html", ".htm", ".rtf"}
-        self.max_pdf_pages = self.config["index"]["max_pdf_pages"]
-        self.extraction_timeout = self.config["index"]["extraction_timeout"]
-        self.extraction_workers = self.config["index"].get("extraction_workers", 0)
+            self.allow_exts |= IMAGE_EXTS
+        else:
+            self.allow_exts -= IMAGE_EXTS
+        self.max_pdf_pages = idx.get("max_pdf_pages", 50)
+        self.extraction_timeout = idx.get("extraction_timeout", 10)
+        self.extraction_workers = int(idx.get("extraction_workers", 0) or 0)
+        self.max_file_bytes = int(float(idx.get("max_file_size_mb", 50)) * 1024 * 1024)
 
-        # Stats tracking
         self.stats = IndexStats()
-        self._closed = False
-        # Optimization: accumulate chunks before embedding (batch across files)
         self._embed_buffer: List[Chunk] = []
-        self._embed_accumulate_batch = self.config["index"].get("embed_accumulate_batch", 2048)
-    
+        self._embed_accumulate_batch = idx.get("embed_accumulate_batch", 512)
+        self._model = None
+        self._closed = False
+
+    # ------------------------------------------------------------------ setup
+
+    def _get_model(self):
+        if self._model is None:
+            model_name = self.config.get("embedding", {}).get("model")
+            if model_name and "/" not in model_name:
+                model_name = f"sentence-transformers/{model_name}"
+            model = get_embedding_model(model_name=model_name)
+            if model is None:
+                raise RuntimeError(
+                    "Could not load the embedding model. Install the base dependencies "
+                    "(pip install -e .) and make sure the model can be downloaded once."
+                )
+            dim_fn = getattr(model, "get_sentence_embedding_dimension", None)
+            dim = dim_fn() if dim_fn else None
+            if dim and dim != self.qdrant.dim:
+                raise RuntimeError(
+                    f"Embedding model produces {dim}-dimensional vectors but qdrant.dim is "
+                    f"{self.qdrant.dim}. Set qdrant.dim to {dim} and use a new collection."
+                )
+            self._model = model
+        return self._model
+
     def close(self):
-        """Close all resources (database connections, etc.)."""
-        if self._closed:
-            return
-        
-        try:
-            if hasattr(self, 'catalog') and self.catalog:
-                self.catalog.close()
-            logger.debug("BFSIndexer resources closed")
-        except Exception as e:
-            logger.warning(f"Error closing BFSIndexer resources: {e}")
-        finally:
-            self._closed = True
-    
+        """Release resources. Storage is shared per process and stays open."""
+        self._closed = True
+
     def __enter__(self):
-        """Context manager entry - allows 'with BFSIndexer(...)' usage."""
         return self
-    
+
     def __exit__(self, exc_type, exc_val, exc_tb):
-        """Context manager exit - automatically closes resources."""
         self.close()
-        return False  # Don't suppress exceptions
-    
-    def __del__(self):
-        """Cleanup on deletion - ensures resources are closed."""
-        if not self._closed:
+        return False
+
+    # -------------------------------------------------------------- frontier
+
+    def _new_frontier(self, roots: List[str]) -> Dict[str, Any]:
+        return {
+            "version": FRONTIER_VERSION,
+            "roots": list(roots),
+            "queue": [[r, r] for r in roots],  # [path, root it belongs to]
+            "visited_dirs": [],
+            "pass_started": time.time(),
+            "errors": [],
+        }
+
+    def _load_frontier(self) -> Optional[Dict[str, Any]]:
+        try:
+            if self.frontier_path.exists():
+                with open(self.frontier_path, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                if data.get("version") == FRONTIER_VERSION:
+                    return data
+        except Exception as e:
+            logger.warning(f"Ignoring unreadable frontier file: {e}")
+        return None
+
+    def _save_frontier(self, frontier: Optional[Dict[str, Any]]):
+        if frontier is None:
             try:
-                self.close()
-            except Exception:
-                pass  # Ignore errors during cleanup
-    
+                self.frontier_path.unlink()
+            except FileNotFoundError:
+                pass
+            return
+        self.frontier_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.frontier_path.with_suffix(".tmp")
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(frontier, f)
+        os.replace(tmp, self.frontier_path)
+
+    # ------------------------------------------------------------------ run
+
     def run_bfs_slice(self, roots: List[str], max_items: int = None) -> IndexStats:
-        """Run one BFS slice with checkpointing."""
+        """Process up to ``max_items`` queued paths. Returns stats for this slice.
+
+        ``self.pass_complete`` is True when the pass over ``roots`` finished in
+        this slice (and deleted files were pruned).
+        """
         max_items = max_items or self.max_items
-        
-        # Load or create frontier
+        self.stats = IndexStats()
+        self.pass_complete = False
+        roots = [str(Path(r).expanduser().resolve()) for r in roots]
+
         frontier = self._load_frontier()
-        
-        # Add roots to frontier if empty
-        if not frontier.queue:
-            for root in roots:
-                if Path(root).exists():
-                    frontier.queue.append(root)
-                    logger.info(f"Added root to frontier: {root}")
-        
-        # Process one level
-        processed_count = 0
-        current_level = []
-        
-        # Get current level items
-        while frontier.queue and processed_count < max_items:
-            current_level.append(frontier.queue.pop(0))
-            processed_count += 1
-        
-        logger.info(f"Processing {len(current_level)} items from frontier")
-        
-        # Prioritize text files (fast) over images (slow OCR) for better perceived indexing speed
-        current_level = self._sort_for_processing(current_level)
+        if frontier is None or not frontier["queue"] or sorted(frontier["roots"]) != sorted(roots):
+            frontier = self._new_frontier(roots)
+            logger.info(f"Starting a new index pass over: {', '.join(roots)}")
 
-        # Split files vs dirs for optional parallel extraction
-        files_level = [p for p in current_level if Path(p).exists() and Path(p).is_file()]
-        dirs_level = [p for p in current_level if Path(p).exists() and Path(p).is_dir()]
-
-        # Process dirs first (unchanged)
-        for item_path in dirs_level:
+        visited = {tuple(v) for v in frontier["visited_dirs"]}
+        files: List[Tuple[str, str]] = []
+        taken = 0
+        while frontier["queue"] and taken < max_items:
+            path, root = frontier["queue"].pop(0)
+            taken += 1
             try:
-                self._process_item(item_path, frontier)
-            except Exception as e:
-                logger.error(f"Error processing {item_path}: {e}")
-                frontier.errors.append(f"{item_path}: {str(e)}")
+                if os.path.islink(path) and path != root:
+                    continue  # never follow symlinks inside a root (avoids loops and escapes)
+                if os.path.isdir(path):
+                    st = os.stat(path)
+                    key = (st.st_dev, st.st_ino)
+                    if key in visited:
+                        continue
+                    visited.add(key)
+                    self._expand_directory(path, root, frontier)
+                elif os.path.isfile(path):
+                    files.append((path, root))
+            except OSError as e:
+                logger.warning(f"Cannot access {path}: {e}")
                 self.stats.errors += 1
 
-        # Process files (with parallel extraction when extraction_workers > 0)
-        if self.extraction_workers and len(files_level) > 1:
-            self._process_files_parallel(files_level, frontier)
-        else:
-            for item_path in files_level:
-                try:
-                    self._process_item(item_path, frontier)
-                except Exception as e:
-                    logger.error(f"Error processing {item_path}: {e}")
-                    frontier.errors.append(f"{item_path}: {str(e)}")
-                    self.stats.errors += 1
-        
-        # Flush any remaining chunks in embed buffer
+        frontier["visited_dirs"] = [list(v) for v in visited]
+        self._process_files(files, frontier)
         self._flush_embed_buffer()
-        
-        # Save frontier state
-        self._save_frontier(frontier)
-        
+
+        if not frontier["queue"]:
+            for root in frontier["roots"]:
+                self._prune_missing(root)
+            self.pass_complete = True
+            self._save_frontier(None)
+            logger.info("Index pass complete")
+        else:
+            self._save_frontier(frontier)
         return self.stats
-    
-    def _process_item(self, item_path: str, frontier: FrontierState):
-        """Process a single file or directory."""
-        path = Path(item_path)
-        
-        if not path.exists():
-            logger.warning(f"Path does not exist: {item_path}")
-            return
-        
-        # Check if already processed
-        device_inode = (path.stat().st_dev, path.stat().st_ino)
-        if item_path in frontier.seen and frontier.seen[item_path] == device_inode:
-            logger.debug(f"Skipping already processed: {item_path}")
-            return
-        
-        if path.is_file():
-            self._process_file(item_path)
-            frontier.processed_files += 1
-            self.stats.files_processed += 1
-        elif path.is_dir():
-            self._process_directory(item_path, frontier)
-            frontier.processed_dirs += 1
-        
-        # Mark as seen
-        frontier.seen[item_path] = device_inode
 
-    def _process_files_parallel(self, file_paths: List[str], frontier: FrontierState):
-        """Process multiple files with parallel text extraction."""
-        workers = min(self.extraction_workers, len(file_paths), 8)
-        to_extract = []
-
-        for file_path in file_paths:
-            path = Path(file_path)
-            if path.suffix.lower() not in self.allow_exts:
-                self.stats.files_skipped += 1
-                frontier.seen[file_path] = (path.stat().st_dev, path.stat().st_ino)
-                continue
-            if path.suffix.lower() in self._image_exts and self.ocr_enabled and not self._image_in_ocr_paths(file_path):
-                self.stats.files_skipped += 1
-                frontier.seen[file_path] = (path.stat().st_dev, path.stat().st_ino)
-                continue
-            if self._should_exclude(file_path):
-                self.stats.files_skipped += 1
-                frontier.seen[file_path] = (path.stat().st_dev, path.stat().st_ino)
-                continue
-            stats = get_file_stats(file_path)
-            if not stats:
-                frontier.seen[file_path] = (path.stat().st_dev, path.stat().st_ino)
-                continue
-            fid = file_id(file_path, stats["mtime"], stats["size"])
-            existing_sha256 = self._get_existing_sha256(fid)
-            if existing_sha256:
-                to_extract.append((file_path, stats, fid, existing_sha256))
-            else:
-                to_extract.append((file_path, stats, fid, None))
-
-        def _extract_one(args):
-            fp, st, fid, existing = args
-            text = self._extract_text(fp)
-            if text is None:
-                return (fp, None, st, fid, existing)
-            new_sha = hashlib.sha256(text.encode()).hexdigest()
-            if existing and new_sha == existing:
-                return (fp, None, st, fid, existing)
-            return (fp, text, st, fid, existing)
-
-        with ThreadPoolExecutor(max_workers=workers) as ex:
-            futures = {ex.submit(_extract_one, item): item for item in to_extract}
-            for future in as_completed(futures):
-                fp = futures[future][0]
-                try:
-                    file_path, text, stats, fid, _ = future.result()
-                    path = Path(file_path)
-                    frontier.seen[file_path] = (path.stat().st_dev, path.stat().st_ino)
-                    if text is None:
-                        self.stats.files_skipped += 1
-                        continue
-                    self._process_file_with_text(file_path, text, stats, fid, frontier)
-                except Exception as e:
-                    logger.error(f"Parallel extraction failed for {fp}: {e}")
-                    self.stats.errors += 1
-
-    def _process_file_with_text(self, file_path: str, text: str, stats: dict, fid: str, frontier: FrontierState):
-        """Process file using pre-extracted text (chunk, catalog, embed)."""
-        new_sha256 = hashlib.sha256(text.encode()).hexdigest()
-        chunks = self._chunk_text(text, file_path, fid)
+    def _expand_directory(self, dir_path: str, root: str, frontier: Dict[str, Any]):
         try:
-            with self.catalog.transaction():
-                self.catalog.upsert_file(str(file_path), stats["size"], stats["mtime"], new_sha256, in_transaction=True)
-                self.catalog.insert_chunks(fid, chunks, in_transaction=True)
-                for chunk in chunks:
-                    self.catalog.fts_insert(chunk.chunk_id, chunk.text, chunk.path, in_transaction=True)
-        except Exception as e:
-            logger.error(f"Database operations failed for {file_path}: {e}")
-            raise
+            children = sorted(os.scandir(dir_path), key=lambda e: e.name)
+        except OSError as e:
+            logger.warning(f"Cannot read directory {dir_path}: {e}")
+            return
+        dirs, files = [], []
+        for entry in children:
+            if entry.name.startswith("."):
+                continue  # hidden files and folders are never indexed
+            if self._should_exclude(entry.path, root, is_dir=entry.is_dir(follow_symlinks=False)):
+                continue
+            try:
+                if entry.is_symlink():
+                    continue
+                (dirs if entry.is_dir() else files).append([entry.path, root])
+            except OSError:
+                continue
+        frontier["queue"].extend(files + dirs)
+
+    # ---------------------------------------------------------------- files
+
+    def _wants(self, path: str, root: str) -> bool:
+        ext = Path(path).suffix.lower()
+        if ext not in self.allow_exts:
+            return False
+        if ext in IMAGE_EXTS and not self._image_in_ocr_paths(path):
+            return False
+        return not self._should_exclude(path, root)
+
+    def _process_files(self, files: List[Tuple[str, str]], frontier: Dict[str, Any]):
+        # 1. Decide which files need (re)indexing without reading them.
+        todo = []
+        for path, root in files:
+            if not self._wants(path, root):
+                self.stats.files_skipped += 1
+                continue
+            try:
+                st = os.stat(path)
+            except OSError:
+                continue
+            if st.st_size > self.max_file_bytes:
+                logger.info(f"Skipping large file ({st.st_size} bytes): {path}")
+                self.stats.files_skipped += 1
+                continue
+            mtime, size = int(st.st_mtime), st.st_size
+            fid = file_id(path, mtime, size)
+            existing = self.catalog.get_file_row(path)
+            if existing and existing["file_id"] == fid:
+                self.stats.files_skipped += 1  # unchanged
+                continue
+            todo.append((path, mtime, size, fid, existing))
+
+        if not todo:
+            return
+
+        # 2. Extract text (optionally in parallel).
+        def extract(item):
+            return item, self._extract_text(item[0])
+
+        if self.extraction_workers > 0 and len(todo) > 1:
+            with ThreadPoolExecutor(max_workers=min(self.extraction_workers, 8)) as ex:
+                results = list(ex.map(extract, todo))
+        else:
+            results = [extract(item) for item in todo]
+
+        # 3. Write to the catalog and queue embeddings.
+        for (path, mtime, size, fid, existing), text in results:
+            try:
+                self._store_file(path, mtime, size, fid, existing, text)
+            except Exception as e:
+                logger.error(f"Failed to index {path}: {e}")
+                frontier["errors"] = (frontier.get("errors") or [])[-99:] + [f"{path}: {e}"]
+                self.stats.errors += 1
+
+    def _store_file(self, path, mtime, size, fid, existing, text):
+        old_fid = existing["file_id"] if existing else None
+        if not text or not text.strip():
+            if old_fid:
+                self._delete_files([old_fid])
+            logger.debug(f"No text extracted from {path}")
+            self.stats.files_skipped += 1
+            return
+
+        sha = hashlib.sha256(text.encode("utf-8", errors="ignore")).hexdigest()
+        chunks = self._chunk_text(text, path, fid)
+        for c in chunks:
+            c.mtime = mtime
+        with self.catalog.transaction():
+            if old_fid:
+                self.catalog.delete_file_in_transaction(old_fid)
+            self.catalog.upsert_file(path, size, mtime, sha, in_transaction=True, file_id=fid)
+            self.catalog.insert_chunks(fid, chunks, in_transaction=True)
+            for chunk in chunks:
+                self.catalog.fts_insert(chunk.chunk_id, chunk.text, chunk.path, in_transaction=True)
+        if old_fid:
+            self.qdrant.delete_points_by_file_ids([old_fid])
+
         self._embed_buffer.extend(chunks)
         if len(self._embed_buffer) >= self._embed_accumulate_batch:
             self._flush_embed_buffer()
-        self.stats.chunks_created += len(chunks)
         self.stats.files_processed += 1
-        frontier.processed_files += 1
-        logger.info(f"Processed file: {file_path} ({len(chunks)} chunks)")
-    
-    def _sort_for_processing(self, items: List[str]) -> List[str]:
-        """Prioritize text files (fast) over images (slow OCR) for better indexing throughput."""
-        def _priority(item: str) -> int:
-            p = Path(item)
-            if not p.exists() or not p.is_file():
-                return 1  # dirs and missing: middle
-            ext = p.suffix.lower()
-            if ext in self._text_exts:
-                return 0  # text first
-            if ext in self._image_exts:
-                return 2  # images last (OCR is slow)
-            return 1
-        return sorted(items, key=_priority)
-    
+        self.stats.chunks_created += len(chunks)
+        logger.debug(f"Indexed {path} ({len(chunks)} chunks)")
+
+    def _delete_files(self, file_ids: List[str]):
+        if not file_ids:
+            return
+        with self.catalog.transaction():
+            for fid in file_ids:
+                self.catalog.delete_file_in_transaction(fid)
+        self.qdrant.delete_points_by_file_ids(file_ids)
+
+    def _prune_missing(self, root: str) -> int:
+        """Remove index entries under ``root`` whose files are gone or no longer wanted."""
+        stale = []
+        for fid, path in self.catalog.iter_files_under(root):
+            if not os.path.isfile(path) or not self._wants(path, root):
+                stale.append(fid)
+        if stale:
+            self._delete_files(stale)
+            self.stats.files_removed += len(stale)
+            logger.info(f"Removed {len(stale)} deleted or excluded files from the index")
+        return len(stale)
+
     def _image_in_ocr_paths(self, file_path: str) -> bool:
-        """Check if image path matches ocr_paths (when set). Empty ocr_paths = all match."""
+        """When ocr_paths is set, only OCR images whose path contains one of them."""
         if not self.ocr_paths:
             return True
-        path_norm = str(Path(file_path).resolve()).lower()
+        path_norm = file_path.lower()
         return any(part.lower() in path_norm for part in self.ocr_paths)
-    
-    def _process_file(self, file_path: str):
-        """Process a single file."""
-        path = Path(file_path)
-        
-        logger.info(f"Processing file: {file_path}")
-        
-        # Check file extension
-        if path.suffix.lower() not in self.allow_exts:
-            logger.info(f"Skipping unsupported file (extension {path.suffix.lower()}): {file_path}")
-            self.stats.files_skipped += 1
-            return
-        
-        # OCR only for images in ocr_paths when configured (skip images elsewhere for faster indexing)
-        if (path.suffix.lower() in self._image_exts and 
-                self.ocr_enabled and 
-                not self._image_in_ocr_paths(file_path)):
-            logger.debug(f"Skipping image outside ocr_paths: {file_path}")
-            self.stats.files_skipped += 1
-            return
-        
-        # Check exclude patterns
-        if self._should_exclude(file_path):
-            logger.info(f"Excluded by pattern: {file_path}")
-            self.stats.files_skipped += 1
-            return
-        
-        # Get file stats
-        stats = get_file_stats(file_path)
-        if not stats:
-            logger.warning(f"Could not get stats for: {file_path}")
-            return
-        
-        # Generate file ID and check if unchanged
-        fid = file_id(file_path, stats["mtime"], stats["size"])
-        
-        # Check if file already exists and is unchanged
-        existing_sha256 = self._get_existing_sha256(fid)
-        if existing_sha256:
-            current_sha256 = generate_file_sha256(file_path)
-            if current_sha256 == existing_sha256:
-                logger.debug(f"File unchanged, skipping: {file_path}")
-                self.stats.files_skipped += 1
-                return
-        
-        # Extract text
-        text = self._extract_text(file_path)
-        if not text:
-            logger.warning(f"No text extracted from: {file_path}")
-            self.stats.files_skipped += 1
-            return
-        
-        # Generate new SHA256
-        new_sha256 = hashlib.sha256(text.encode()).hexdigest()
-        
-        # Chunk text (before database operations)
-        chunks = self._chunk_text(text, file_path, fid)
-        
-        # All database operations in one transaction (all-or-nothing)
+
+    def _should_exclude(self, path: str, root: str, is_dir: bool = False) -> bool:
+        """Match exclude patterns against the path *relative to the indexed root*.
+
+        Patterns like ``**/.git/**`` therefore never exclude a root just because
+        it happens to live under such a directory (for example /tmp/...).
+        """
         try:
-            with self.catalog.transaction():
-                # Step 1: Update file metadata
-                self.catalog.upsert_file(
-                    str(file_path), stats["size"], stats["mtime"], new_sha256,
-                    in_transaction=True
-                )
-                
-                # Step 2: Insert chunks into catalog
-                self.catalog.insert_chunks(fid, chunks, in_transaction=True)
-                
-                # Step 3: Insert into FTS (all chunks in same transaction)
-                for chunk in chunks:
-                    self.catalog.fts_insert(
-                        chunk.chunk_id, chunk.text, chunk.path,
-                        in_transaction=True
-                    )
-                # All database operations commit together here, or all rollback on error
-        except Exception as e:
-            logger.error(f"Database operations failed for {file_path}: {e}")
-            raise
-        
-        # Step 4: Add chunks to embed buffer; flush when batch is full
-        self._embed_buffer.extend(chunks)
-        if len(self._embed_buffer) >= self._embed_accumulate_batch:
-            self._flush_embed_buffer()
-        
-        self.stats.chunks_created += len(chunks)
-        logger.info(f"Processed file: {file_path} ({len(chunks)} chunks)")
-    
-    def _process_directory(self, dir_path: str, frontier: FrontierState):
-        """Process directory and add children to frontier."""
-        try:
-            path = Path(dir_path)
-            
-            # Check exclude patterns
-            if self._should_exclude(dir_path):
-                logger.debug(f"Excluded directory: {dir_path}")
-                return
-            
-            # Add children to frontier
-            try:
-                children_added = 0
-                for child in path.iterdir():
-                    child_str = str(child)
-                    
-                    # Skip hidden files/directories
-                    if child.name.startswith('.'):
-                        continue
-                    
-                    # Skip if should be excluded
-                    if self._should_exclude(child_str):
-                        continue
-                    
-                    frontier.queue.append(child_str)
-                    children_added += 1
-                
-                logger.info(f"Added {children_added} children from directory: {dir_path}")
-                    
-            except PermissionError:
-                logger.warning(f"Permission denied accessing: {dir_path}")
-            except OSError as e:
-                logger.warning(f"Error reading directory {dir_path}: {e}")
-                
-        except Exception as e:
-            logger.error(f"Error processing directory {dir_path}: {e}")
-    
+            rel = os.path.relpath(path, root)
+        except ValueError:
+            rel = path
+        if rel == ".":
+            return False
+        rel = "/" + rel.replace(os.sep, "/")
+        candidates = [rel, rel + "/"] if is_dir else [rel]
+        for pattern in self.exclude_patterns:
+            for cand in candidates:
+                if fnmatch.fnmatchcase(cand, pattern):
+                    return True
+                if is_dir and fnmatch.fnmatchcase(cand + "x", pattern):
+                    return True
+        return False
+
     def _extract_text(self, file_path: str) -> Optional[str]:
         """Extract text from file with robust pipeline."""
         path = Path(file_path)
         suffix = path.suffix.lower()
         
         try:
-            if suffix == '.txt':
+            if suffix in ('.txt', '.md', '.markdown'):
                 return self._extract_txt(file_path)
-            elif suffix == '.md':
-                return self._extract_md(file_path)
             elif suffix == '.pdf':
                 return self._extract_pdf(file_path)
             elif suffix in ['.html', '.htm']:
                 return self._extract_html(file_path)
-            elif suffix in ['.docx', '.doc']:
+            elif suffix == '.docx':
                 return self._extract_docx(file_path)
+            elif suffix == '.rtf':
+                return self._extract_rtf(file_path)
             elif suffix in ['.png', '.jpg', '.jpeg', '.gif', '.bmp', '.tiff', '.tif', '.webp']:
                 return self._extract_image(file_path) if self.ocr_enabled else None
             else:
@@ -420,10 +373,19 @@ class BFSIndexer:
         with open(file_path, 'r', encoding='utf-8', errors='ignore') as f:
             return f.read()
     
-    def _extract_md(self, file_path: str) -> str:
-        """Extract text from Markdown file."""
-        return self._extract_txt(file_path)  # Same as txt for now
-    
+    def _extract_rtf(self, file_path: str) -> Optional[str]:
+        """Extract readable text from an RTF file (control words stripped)."""
+        raw = self._extract_txt(file_path)
+        try:
+            from striprtf.striprtf import rtf_to_text  # optional dependency
+            return rtf_to_text(raw)
+        except ImportError:
+            pass
+        text = re.sub(r"\\'[0-9a-fA-F]{2}", " ", raw)
+        text = re.sub(r"\\[a-zA-Z]+-?\d* ?", " ", text)
+        text = re.sub(r"[{}]", " ", text)
+        return re.sub(r"\s+", " ", text).strip()
+
     def _extract_pdf(self, file_path: str) -> Optional[str]:
         """Extract text from PDF with robust pipeline and proper resource cleanup."""
         text_parts = []
@@ -659,11 +621,12 @@ class BFSIndexer:
         return chunks
     
     def _create_chunk(self, chunk_text: str, file_path, file_id: str, chunk_idx: int,
-                      token_start: int = 0, token_end: int = None) -> Chunk:
+                      token_start: int = 0, token_end: int = None, mtime: int = None) -> Chunk:
         """Create a Chunk object with metadata."""
         if token_end is None:
             token_end = token_start + len(chunk_text.split())
-        
+        if mtime is None:
+            mtime = int(Path(file_path).stat().st_mtime)
         return Chunk(
             path=str(file_path),
             file_id=file_id,
@@ -671,273 +634,149 @@ class BFSIndexer:
             text=chunk_text,
             token_start=token_start,
             token_end=token_end,
-            mtime=int(Path(file_path).stat().st_mtime),
+            mtime=mtime,
             sha256=hashlib.sha256(chunk_text.encode()).hexdigest(),
             idx=chunk_idx
         )
     
     def _flush_embed_buffer(self):
-        """Flush accumulated chunks: embed and upsert to Qdrant."""
+        """Embed and upload buffered chunks.
+
+        If that fails, the affected files are removed from the catalog again so
+        the next run retries them instead of treating them as unchanged.
+        """
         if not self._embed_buffer:
             return
-        chunks = self._embed_buffer
-        self._embed_buffer = []
-        self._embed_and_upsert(chunks)
+        chunks, self._embed_buffer = self._embed_buffer, []
+        try:
+            self._embed_and_upsert(chunks)
+        except Exception:
+            fids = sorted({c.file_id for c in chunks})
+            try:
+                self._delete_files(fids)
+            finally:
+                self.stats.files_processed = max(0, self.stats.files_processed - len(fids))
+                self.stats.chunks_created = max(0, self.stats.chunks_created - len(chunks))
+                self.stats.errors += len(fids)
+            raise
 
     def _embed_and_upsert(self, chunks: List[Chunk]):
-        """Generate embeddings and upsert to Qdrant (using cached model)."""
+        """Generate embeddings and upsert them to Qdrant."""
         if not chunks:
             return
-        try:
-            # Use cached model loader (loads once, reuses after)
-            model = get_embedding_model()
-            if model is None:
-                logger.error("Failed to load embedding model")
-                return
-            
-            # Prepare texts
-            texts = [chunk.text for chunk in chunks]
-            
-            # Generate embeddings in large batches (configurable)
-            batch_size = self.config["index"].get("embed_batch", 2048)
-            embeddings = []
-            
-            normalize = self.config.get("embedding", {}).get("normalize_embeddings", True)
-            for i in range(0, len(texts), batch_size):
-                batch_texts = texts[i:i + batch_size]
-                batch_embeddings = model.encode(
-                    batch_texts,
-                    convert_to_tensor=False,
-                    show_progress_bar=False,
-                    normalize_embeddings=normalize,
-                )
-                embeddings.extend(batch_embeddings.tolist())
-            
-            # Prepare points for Qdrant (payload includes text for dashboard visualization)
-            points = []
-            for chunk, embedding in zip(chunks, embeddings):
-                # Truncate text for payload (Qdrant dashboard display, ~500 chars)
-                text_snippet = (chunk.text[:500] + "...") if len(chunk.text) > 500 else chunk.text
-                points.append({
-                    "id": chunk.chunk_id,
-                    "vector": embedding,
-                    "payload": {
-                        "path": chunk.path,
-                        "file_id": chunk.file_id,
-                        "chunk_id": chunk.chunk_id,
-                        "idx": chunk.idx,
-                        "text": text_snippet
-                    }
-                })
-            
-            # Upsert to Qdrant in large batches
-            self.qdrant.upsert_vectors(points)
-            
-        except Exception as e:
-            logger.error(f"Embedding generation failed: {e}")
-    
-    def _should_exclude(self, path: str) -> bool:
-        """Check if path should be excluded."""
-        from fnmatch import fnmatch
-        
-        for pattern in self.exclude_patterns:
-            if fnmatch(path, pattern):
-                return True
-        return False
-    
-    def _get_existing_sha256(self, file_id: str) -> Optional[str]:
-        """Get existing SHA256 for file if it exists."""
-        try:
-            cursor = self.catalog.conn.execute(
-                "SELECT sha256 FROM files WHERE file_id = ?", (file_id,)
+        model = self._get_model()
+        texts = [chunk.text for chunk in chunks]
+        batch_size = self.config["index"].get("embed_batch", 256)
+        normalize = self.config.get("embedding", {}).get("normalize_embeddings", True)
+        embeddings = []
+        for i in range(0, len(texts), batch_size):
+            batch = model.encode(
+                texts[i:i + batch_size],
+                convert_to_tensor=False,
+                show_progress_bar=False,
+                normalize_embeddings=normalize,
             )
-            row = cursor.fetchone()
-            return row["sha256"] if row else None
-        except Exception:
-            return None
-    
-    def _load_frontier(self) -> FrontierState:
-        """Load frontier state from disk."""
-        try:
-            if self.frontier_path.exists():
-                with open(self.frontier_path, 'r') as f:
-                    data = json.load(f)
-                
-                # Convert seen dict keys back to strings (JSON keys are strings)
-                seen = {k: tuple(v) for k, v in data.get("seen", {}).items()}
-                
-                return FrontierState(
-                    queue=data.get("queue", []),
-                    seen=seen,
-                    processed_files=data.get("processed_files", 0),
-                    processed_dirs=data.get("processed_dirs", 0),
-                    errors=data.get("errors", [])
-                )
-        except Exception as e:
-            logger.warning(f"Failed to load frontier: {e}")
-        
-        return FrontierState(queue=[], seen={})
-    
-    def _save_frontier(self, frontier: FrontierState):
-        """Save frontier state to disk."""
-        try:
-            self.frontier_path.parent.mkdir(parents=True, exist_ok=True)
-            
-            data = {
-                "queue": frontier.queue,
-                "seen": {str(k): list(v) for k, v in frontier.seen.items()},
-                "processed_files": frontier.processed_files,
-                "processed_dirs": frontier.processed_dirs,
-                "errors": frontier.errors
-            }
-            
-            with open(self.frontier_path, 'w') as f:
-                json.dump(data, f, indent=2)
-                
-        except Exception as e:
-            logger.error(f"Failed to save frontier: {e}")
+            embeddings.extend(batch.tolist() if hasattr(batch, "tolist") else list(batch))
+
+        points = []
+        for chunk, embedding in zip(chunks, embeddings):
+            text_snippet = (chunk.text[:500] + "...") if len(chunk.text) > 500 else chunk.text
+            points.append({
+                "id": chunk.chunk_id,
+                "vector": embedding,
+                "payload": {
+                    "path": chunk.path,
+                    "file_id": chunk.file_id,
+                    "chunk_id": chunk.chunk_id,
+                    "idx": chunk.idx,
+                    "text": text_snippet,
+                },
+            })
+        if not self.qdrant.upsert_vectors(points):
+            raise RuntimeError("Failed to write vectors to Qdrant")
 
 
-def run_bfs_slice(roots: List[str], **kwargs) -> IndexStats:
-    """Run one BFS slice with given parameters."""
-    from .validation import sanitize_file_path, validate_chunk_params
+def _validated_roots(roots: List[str]) -> List[str]:
+    from .validation import sanitize_file_path
 
-    # Validate roots
-    valid_roots = []
+    valid = []
     for r in roots:
         resolved, err = sanitize_file_path(r, must_exist=True)
         if err:
             logger.warning(f"Skipping invalid root {r}: {err}")
             continue
-        valid_roots.append(str(resolved))
-    if not valid_roots:
-        raise ValueError("No valid index roots provided")
-
-    config = get_config()
-
-    # Validate chunk params from config
-    max_tokens = config["index"].get("max_tokens", 1200)
-    overlap = config["index"].get("overlap", 80)
-    valid, err = validate_chunk_params(max_tokens, overlap)
+        valid.append(str(resolved))
     if not valid:
-        logger.warning(f"Chunk params: {err}, using defaults")
-        config["index"]["max_tokens"] = min(max(1200, max_tokens), 10000)
-        config["index"]["overlap"] = min(max(0, overlap), max_tokens - 1)
+        raise ValueError("No valid index roots provided")
+    return valid
 
-    # Override config with kwargs
+
+def _apply_overrides(config: Dict[str, Any], kwargs: Dict[str, Any]) -> Dict[str, Any]:
     for key, value in kwargs.items():
-        if key in config:
-            config[key] = value
-        elif key in config.get("index", {}):
+        if key in config.get("index", {}):
             config["index"][key] = value
-    
+    return config
+
+
+def run_bfs_slice(roots: List[str], config: Dict[str, Any] = None, **kwargs) -> IndexStats:
+    """Run one indexing slice over ``roots`` (resumes from the saved frontier)."""
+    valid_roots = _validated_roots(roots)
+    config = _apply_overrides(config or get_config(), kwargs)
     indexer = BFSIndexer(config)
+    start = time.time()
+    stats = indexer.run_bfs_slice(valid_roots, kwargs.get("max_items"))
+    stats.duration_seconds = time.time() - start
+    stats.complete = indexer.pass_complete
+    _record(indexer, "bfs_slice", stats)
+    return stats
 
-    start_time = time.time()
-    stats = indexer.run_bfs_slice(valid_roots, kwargs.get("max_items", 1000))
-    stats.duration_seconds = time.time() - start_time
 
-    # Record metrics for GraphQL/dashboard
+def run_complete_index(roots: List[str], config: Dict[str, Any] = None,
+                       progress=None, **kwargs) -> IndexStats:
+    """Index everything under ``roots``, then prune deleted files.
+
+    ``progress`` is an optional callback receiving the running IndexStats
+    after each slice.
+    """
+    valid_roots = _validated_roots(roots)
+    config = _apply_overrides(config or get_config(), kwargs)
+    indexer = BFSIndexer(config)
+    # Start a fresh pass so every file is checked (unchanged files are cheap).
+    indexer._save_frontier(None)
+    per_slice = kwargs.get("max_items_per_slice") or config["daemon"].get("max_items_per_slice", 1000)
+
+    total = IndexStats()
+    start = time.time()
+    while True:
+        s = indexer.run_bfs_slice(valid_roots, per_slice)
+        total.files_processed += s.files_processed
+        total.chunks_created += s.chunks_created
+        total.files_skipped += s.files_skipped
+        total.files_removed += s.files_removed
+        total.errors += s.errors
+        if progress:
+            progress(total)
+        if indexer.pass_complete:
+            break
+    total.duration_seconds = time.time() - start
+    total.complete = True
+    _record(indexer, "complete_index", total)
+    logger.info(
+        f"Indexing finished: {total.files_processed} indexed, {total.files_skipped} skipped, "
+        f"{total.files_removed} removed, {total.errors} errors in {total.duration_seconds:.1f}s"
+    )
+    return total
+
+
+def _record(indexer: BFSIndexer, operation: str, stats: IndexStats):
     try:
         indexer.catalog.insert_index_stats(
-            operation="bfs_slice",
+            operation=operation,
             files_processed=stats.files_processed,
             chunks_created=stats.chunks_created,
             files_skipped=stats.files_skipped,
             errors=stats.errors,
             duration_seconds=stats.duration_seconds,
         )
-    except Exception:
-        pass
-
-    logger.info(f"BFS slice completed: {stats.files_processed} files, {stats.chunks_created} chunks, {stats.duration_seconds:.2f}s")
-
-    return stats
-
-
-def run_complete_index(roots: List[str], **kwargs) -> IndexStats:
-    """Run complete indexing of all files in roots."""
-    from .validation import sanitize_file_path
-
-    # Validate roots
-    valid_roots = []
-    for r in roots:
-        resolved, err = sanitize_file_path(r, must_exist=True)
-        if err:
-            logger.warning(f"Skipping invalid root {r}: {err}")
-            continue
-        valid_roots.append(str(resolved))
-    if not valid_roots:
-        raise ValueError("No valid index roots provided")
-
-    config = get_config()
-
-    # Override config with kwargs
-    for key, value in kwargs.items():
-        if key in config:
-            config[key] = value
-        elif key in config.get("index", {}):
-            config["index"][key] = value
-
-    indexer = BFSIndexer(config)
-
-    start_time = time.time()
-
-    # Run BFS slices until all files are processed
-    total_stats = IndexStats()
-    max_items_per_slice = kwargs.get("max_items_per_slice", 1000)
-
-    # Clear frontier to start fresh
-    frontier_path = Path(config["paths"]["frontier"])
-    if frontier_path.exists():
-        frontier_path.unlink()
-        logger.info("Cleared existing frontier for fresh start")
-
-    while True:
-        # Run one slice
-        slice_stats = indexer.run_bfs_slice(valid_roots, max_items_per_slice)
-        
-        # Accumulate stats
-        total_stats.files_processed += slice_stats.files_processed
-        total_stats.chunks_created += slice_stats.chunks_created
-        total_stats.files_skipped += slice_stats.files_skipped
-        total_stats.errors += slice_stats.errors
-        
-        # Load current frontier to check if there are more items to process
-        frontier = indexer._load_frontier()
-        
-        if not frontier.queue:
-            logger.info("No more items to process. Indexing complete.")
-            break
-        
-        # If no files were processed AND no items were added to frontier, we're done
-        if slice_stats.files_processed == 0 and len(frontier.queue) == 0:
-            logger.info("No files processed and no items in queue. Indexing complete.")
-            break
-        
-        logger.info(f"Processed {slice_stats.files_processed} files, {len(frontier.queue)} items remaining in queue")
-    
-    total_stats.duration_seconds = time.time() - start_time
-    
-    logger.info(f"Complete indexing finished: {total_stats.files_processed} files, {total_stats.chunks_created} chunks, {total_stats.duration_seconds:.2f}s")
-    
-    return total_stats
-
-
-if __name__ == "__main__":
-    # Test the indexer
-    import sys
-
-    default_root = str(Path.home() / "Documents")
-    roots = [sys.argv[1]] if len(sys.argv) > 1 else [default_root]
-    
-    print(f"Testing BFS indexer with roots: {roots}")
-    
-    stats = run_bfs_slice(roots, max_items=10)
-    
-    print(f"Results:")
-    print(f"  Files processed: {stats.files_processed}")
-    print(f"  Chunks created: {stats.chunks_created}")
-    print(f"  Files skipped: {stats.files_skipped}")
-    print(f"  Errors: {stats.errors}")
-    print(f"  Duration: {stats.duration_seconds:.2f}s")
+    except Exception as e:
+        logger.debug(f"Could not record index stats: {e}")
