@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Local-Agent: search your own files by meaning</title>
+<meta name="description" content="Local-Agent is a free, open source search tool that finds your documents by meaning, not just keywords. It runs entirely on your computer.">
+<meta property="og:title" content="Local-Agent: search your own files by meaning">
+<meta property="og:description" content="Free, open source, private. Hybrid semantic and keyword search over your own PDFs, notes and documents, running on your computer.">
+<meta property="og:image" content="https://warlord437.github.io/Context-Based-File-Search/social-preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<style>
+  :root {
+    --bg: #0b0d1a; --panel: #13162b; --line: #262b52; --text: #e8e9f5; --muted: #a3a7c7;
+    --dim: #7c80a6; --accent: #6d5efc; --teal: #18b8a6; --mint: #7cf2df;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--bg); color: var(--text); line-height: 1.6;
+         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+  a { color: var(--mint); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+
+  nav { display: flex; align-items: center; justify-content: space-between; padding: 22px 0; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; color: var(--text); font-size: 18px; }
+  .brand img { width: 32px; height: 32px; }
+  nav .links a { color: var(--muted); margin-left: 22px; font-size: 15px; }
+
+  .hero { position: relative; padding: 72px 0 56px; text-align: center; }
+  .hero::before { content: ""; position: absolute; inset: -80px 0 auto 0; height: 520px; z-index: -1;
+    background: radial-gradient(600px 300px at 70% 20%, rgba(109,94,252,.35), transparent 70%),
+                radial-gradient(500px 260px at 25% 40%, rgba(24,184,166,.18), transparent 70%); }
+  .pill { display: inline-block; border: 1px solid var(--line); color: var(--muted); border-radius: 999px;
+          padding: 4px 14px; font-size: 14px; margin-bottom: 22px; background: rgba(19,22,43,.6); }
+  h1 { font-size: clamp(36px, 6vw, 64px); line-height: 1.08; margin: 0 0 18px; letter-spacing: -0.02em; }
+  h1 span { background: linear-gradient(90deg, #a79dff, var(--mint)); -webkit-background-clip: text;
+            background-clip: text; color: transparent; }
+  .lead { font-size: 20px; color: var(--muted); max-width: 700px; margin: 0 auto 34px; }
+  .cta { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; }
+  .btn { padding: 12px 22px; border-radius: 10px; font-weight: 600; font-size: 16px; border: 1px solid var(--line); color: var(--text); }
+  .btn.primary { background: linear-gradient(90deg, var(--accent), var(--teal)); border: 0; color: #fff; }
+  .btn:hover { text-decoration: none; filter: brightness(1.1); }
+
+  .term { margin: 48px auto 0; max-width: 760px; text-align: left; background: #070912; border: 1px solid var(--line);
+          border-radius: 14px; box-shadow: 0 30px 80px rgba(0,0,0,.45); overflow: hidden; }
+  .term .bar { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+  .term .dot { width: 12px; height: 12px; border-radius: 50%; }
+  .term .bar span.t { margin-left: auto; color: var(--dim); font-size: 13px; }
+  .term pre { margin: 0; padding: 18px 20px 20px; font-size: 15px; color: var(--text); overflow-x: auto; }
+  .term .p { color: var(--mint); user-select: none; }
+  .term .c { color: var(--dim); }
+  .copy { background: none; border: 1px solid var(--line); color: var(--muted); border-radius: 6px;
+          font-size: 12px; padding: 3px 10px; cursor: pointer; }
+  .copy:hover { color: var(--text); }
+
+  section { padding: 64px 0; }
+  h2 { font-size: 34px; margin: 0 0 12px; letter-spacing: -0.01em; }
+  .sub { color: var(--muted); margin: 0 0 34px; font-size: 18px; max-width: 720px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 18px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 22px; }
+  .card h3 { margin: 6px 0 8px; font-size: 18px; }
+  .card p { margin: 0; color: var(--muted); font-size: 15px; }
+  .icon { font-size: 22px; width: 42px; height: 42px; border-radius: 10px; display: grid; place-items: center;
+          background: rgba(109,94,252,.18); color: #c6bfff; }
+
+  .asks { display: grid; gap: 10px; }
+  .ask { display: flex; gap: 14px; align-items: center; justify-content: space-between; flex-wrap: wrap;
+         background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 18px; }
+  .ask q { color: var(--text); font-size: 17px; quotes: "\201C" "\201D"; }
+  .ask code { color: var(--mint); font-size: 14px; }
+
+  .steps { counter-reset: s; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 18px; }
+  .step { position: relative; padding: 22px 22px 22px 22px; border-left: 2px solid var(--line); }
+  .step::before { counter-increment: s; content: counter(s); position: absolute; left: -15px; top: 18px; width: 28px; height: 28px;
+                  border-radius: 50%; background: var(--accent); color: #fff; display: grid; place-items: center; font-size: 14px; font-weight: 700; }
+  .step h3 { margin: 0 0 6px; font-size: 17px; }
+  .step p { margin: 0; color: var(--muted); font-size: 15px; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 15px; background: var(--panel); border-radius: 14px; overflow: hidden; }
+  th, td { padding: 12px 14px; border-bottom: 1px solid var(--line); text-align: center; }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--muted); font-weight: 600; font-size: 14px; }
+  tr.us td { background: rgba(109,94,252,.12); font-weight: 600; }
+  .yes { color: var(--mint); } .no { color: #ff8a8a; } .mid { color: #ffd479; }
+  .table-wrap { overflow-x: auto; }
+  .note { color: var(--dim); font-size: 13px; margin-top: 10px; }
+
+  details { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 18px; margin-bottom: 10px; }
+  summary { cursor: pointer; font-weight: 600; }
+  details p { color: var(--muted); margin: 10px 0 0; }
+
+  .shot { width: 100%; border-radius: 14px; border: 1px solid var(--line); }
+  footer { border-top: 1px solid var(--line); padding: 30px 0 50px; color: var(--dim); font-size: 14px; }
+  footer .wrap { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+  @media (max-width: 640px) { nav .links a:not(.gh) { display: none; } .lead { font-size: 18px; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav>
+    <a class="brand" href="#"><img src="logo.svg" alt="">Local-Agent</a>
+    <div class="links">
+      <a href="#try">Try it</a>
+      <a href="#how">How it works</a>
+      <a href="#faq">FAQ</a>
+      <a class="gh" href="https://github.com/Warlord437/Context-Based-File-Search">GitHub</a>
+    </div>
+  </nav>
+
+  <header class="hero">
+    <div class="pill">Free and open source · MIT licensed</div>
+    <h1>Search your own files<br><span>by meaning</span></h1>
+    <p class="lead">You remember what the document was about, not what you named it. Local-Agent finds it from a plain
+      question, and runs entirely on your computer.</p>
+    <div class="cta">
+      <a class="btn primary" href="#try">Try it in a minute</a>
+      <a class="btn" href="https://github.com/Warlord437/Context-Based-File-Search">View on GitHub</a>
+    </div>
+
+    <div class="term" id="try">
+      <div class="bar">
+        <span class="dot" style="background:#ff5f57"></span><span class="dot" style="background:#febc2e"></span><span class="dot" style="background:#28c840"></span>
+        <span class="t">Python 3.10 or newer</span>
+        <button class="copy" data-copy="git clone https://github.com/Warlord437/Context-Based-File-Search.git
+cd Context-Based-File-Search
+python3 -m venv .venv &amp;&amp; source .venv/bin/activate
+pip install -e .
+local-agent demo">Copy</button>
+      </div>
+<pre><span class="p">$ </span>git clone https://github.com/Warlord437/Context-Based-File-Search.git
+<span class="p">$ </span>cd Context-Based-File-Search
+<span class="p">$ </span>python3 -m venv .venv &amp;&amp; source .venv/bin/activate
+<span class="p">$ </span>pip install -e .
+<span class="p">$ </span>local-agent demo          <span class="c"># index 8 sample files and ask them questions</span>
+<span class="p">$ </span>local-agent index ~/Documents
+<span class="p">$ </span>local-agent find "when is my rent due"</pre>
+    </div>
+  </header>
+</div>
+
+<section>
+  <div class="wrap">
+    <h2>Ask like a person</h2>
+    <p class="sub">The built-in demo asks questions like these, which mostly avoid the words in the files, and shows you
+      which file comes first and how many it got right.</p>
+    <div class="asks">
+      <div class="ask"><q>when is my rent due and what if I pay late</q><code>apartment-lease.md</code></div>
+      <div class="ask"><q>what did the doctor tell me about my blood pressure</q><code>cardiology-visit.txt</code></div>
+      <div class="ask"><q>are we overspending on ads this quarter</q><code>q3-marketing-budget.txt</code></div>
+      <div class="ask"><q>who is responsible for the database work</q><code>team-offsite-notes.html</code></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>Built for your own documents</h2>
+    <p class="sub">Years of PDFs, notes and Word files, searchable by topic, without uploading them anywhere.</p>
+    <div class="grid">
+      <div class="card"><div class="icon">&#10022;</div><h3>Meaning and keywords</h3>
+        <p>Semantic search with sentence embeddings, blended with BM25 keyword search, so names, numbers and exact phrases still match.</p></div>
+      <div class="card"><div class="icon">&#128274;</div><h3>Private by design</h3>
+        <p>Files, text and index stay on your computer. No account, no cloud service, no telemetry. Works offline after the first model download.</p></div>
+      <div class="card"><div class="icon">&#128196;</div><h3>Reads real documents</h3>
+        <p>PDF, Word, HTML, Markdown, text and RTF out of the box, with optional OCR for scans and images.</p></div>
+      <div class="card"><div class="icon">&#8635;</div><h3>Fast to keep fresh</h3>
+        <p>Re-indexing skips unchanged files and drops deleted ones. A background mode keeps your folders up to date.</p></div>
+      <div class="card"><div class="icon">&#9881;</div><h3>Command line and web UI</h3>
+        <p>Search from the terminal with filters and JSON output, or from a local web page with a 3D map of your files.</p></div>
+      <div class="card"><div class="icon">&#9729;</div><h3>No server to run</h3>
+        <p>Vectors are stored on disk by an embedded Qdrant. Point it at a Qdrant server if you want one.</p></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <img class="shot" src="https://raw.githubusercontent.com/Warlord437/Context-Based-File-Search/main/assets/search-results-local-files.png"
+         alt="Local-Agent web UI showing search results for local PDF files with match scores and Open buttons" loading="lazy">
+  </div>
+</section>
+
+<section id="how">
+  <div class="wrap">
+    <h2>How it works</h2>
+    <p class="sub">Four steps, all on your machine.</p>
+    <div class="steps">
+      <div class="step"><h3>Walk</h3><p>Folders are scanned breadth first. Progress is saved, so a big first run can stop and resume.</p></div>
+      <div class="step"><h3>Read</h3><p>Text is pulled out of each document and split into overlapping chunks.</p></div>
+      <div class="step"><h3>Store</h3><p>Each chunk becomes a vector in Qdrant and a row in an SQLite full text index.</p></div>
+      <div class="step"><h3>Rank</h3><p>Both indexes are searched, scores are merged, and the best passage of each file is shown.</p></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>How it compares</h2>
+    <div class="table-wrap">
+      <table>
+        <tr><th></th><th>Finds by meaning</th><th>Exact words</th><th>Files stay local</th><th>Offline</th><th>Open source</th></tr>
+        <tr class="us"><td>Local-Agent</td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td></tr>
+        <tr><td>Spotlight / Windows Search</td><td class="mid">limited*</td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td><td class="no">no</td></tr>
+        <tr><td>grep / ripgrep</td><td class="no">no</td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td></tr>
+        <tr><td>Cloud AI assistants with file upload</td><td class="yes">yes</td><td class="mid">partly</td><td class="no">no</td><td class="no">no</td><td class="mid">usually not</td></tr>
+      </table>
+    </div>
+    <p class="note">* Recent macOS versions and Windows on Copilot+ PCs add some natural-language search, tied to that system.</p>
+  </div>
+</section>
+
+<section id="faq">
+  <div class="wrap">
+    <h2>Questions</h2>
+    <details><summary>Does anything leave my computer?</summary>
+      <p>No. Your files and the index stay in <code>~/.local-agent</code>. The embedding model is downloaded once from Hugging Face.
+        The web UI loads its fonts and 3D graph library from public CDNs; the command line does not.</p></details>
+    <details><summary>Which systems does it run on?</summary>
+      <p>macOS, Linux and Windows with Python 3.10 or newer. It is tested on Linux and macOS in CI.</p></details>
+    <details><summary>How big a folder can it handle?</summary>
+      <p>Indexing is incremental and resumable, so large folders work; the first pass takes longest. For very large indexes you can run a Qdrant server.</p></details>
+    <details><summary>Can I use another embedding model or language?</summary>
+      <p>Yes. Any sentence-transformers model works, including multilingual ones. Re-index after switching.</p></details>
+    <details><summary>How can I help?</summary>
+      <p>Try it, open an issue with what worked and what didn't, or pick something from the roadmap in the README.
+        See <a href="https://github.com/Warlord437/Context-Based-File-Search/blob/main/CONTRIBUTING.md">CONTRIBUTING.md</a>.</p></details>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <span>Local-Agent · MIT licensed</span>
+    <span><a href="https://github.com/Warlord437/Context-Based-File-Search">GitHub</a> ·
+      <a href="https://github.com/Warlord437/Context-Based-File-Search/issues">Issues</a> ·
+      <a href="https://github.com/Warlord437/Context-Based-File-Search/blob/main/CHANGELOG.md">Changelog</a></span>
+  </div>
+</footer>
+
+<script>
+  document.querySelectorAll(".copy").forEach(function (b) {
+    b.addEventListener("click", function () {
+      navigator.clipboard.writeText(b.dataset.copy).then(function () {
+        b.textContent = "Copied";
+        setTimeout(function () { b.textContent = "Copy"; }, 1500);
+      });
+    });
+  });
+</script>
+</body>
+</html>
