@@ -1,0 +1,41 @@
+name: Bug report
+description: Something does not work as expected
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you run, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. local-agent index ~/some-folder
+        2. local-agent find "..."
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Output or error
+      description: Run the command with -vv and paste the output. Remove anything private, such as file names you don't want to share.
+      render: shell
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `local-agent --version`
+  - type: input
+    id: env
+    attributes:
+      label: OS and Python version
+      placeholder: macOS 15, Python 3.12
+  - type: textarea
+    id: status
+    attributes:
+      label: Output of `local-agent status`
+      render: shell

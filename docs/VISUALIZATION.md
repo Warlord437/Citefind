@@ -13,9 +13,9 @@ Local-Agent stores document chunks as vectors in Qdrant. Each chunk is a 384-dim
 
 ## Quick Start: View Your Indexed Files
 
-1. **Start Qdrant** (if not running):
+1. **Start Qdrant** (only if you use a Qdrant server; the web UI's own 3D view works without one):
    ```bash
-   docker-compose up -d
+   docker compose up -d   # optional: only needed for a Qdrant server
    ```
 
 2. **Open the Qdrant dashboard**:
@@ -120,8 +120,8 @@ After the payload update, existing points will not have the `text` field until y
 
 ```bash
 # Reset and re-index
-python3 local-agent/cli.py reset-db
-python3 local-agent/cli.py bfs-index ~/Documents --max-items 1000
+local-agent reset-db
+local-agent bfs-index ~/Documents --max-items 1000
 ```
 
 ---
