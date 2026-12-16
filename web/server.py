@@ -17,9 +17,12 @@ from pathlib import Path
 project_root = Path(__file__).parent.parent
 sys.path.insert(0, str(project_root))
 
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel
 from typing import Optional, List, Dict, Any
 
@@ -27,37 +30,46 @@ from typing import Optional, List, Dict, Any
 from strawberry.fastapi import GraphQLRouter
 from web.graphql_schema import schema
 
-app = FastAPI(
-    title="Local-Agent Search",
-    description="Hybrid document search engine - semantic + lexical",
-    version="1.0.0",
-)
-
-# CORS for local development
-from fastapi.middleware.cors import CORSMiddleware
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
-# GraphQL API for metrics
-graphql_app = GraphQLRouter(schema, graphql_ide="graphiql")
-app.include_router(graphql_app, prefix="/graphql")
+from search import __version__
+from search.config import get_config
 
 
-@app.on_event("startup")
-def preload_embedding_model():
-    """Preload embedding model on startup so first search is fast (< 1s vs ~13s cold)."""
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """Warm up the embedding model so the first search is fast, and close storage on exit."""
     try:
         from search.model_loader import get_embedding_model
-        model = get_embedding_model()
+        model = get_embedding_model(model_name=get_config().get("embedding", {}).get("model"))
         if model:
             model.encode(["warmup"], convert_to_tensor=False)
     except Exception:
         pass
+    yield
+    try:
+        from search.storage import close_storage
+        close_storage()
+    except Exception:
+        pass
+
+
+app = FastAPI(
+    title="Local-Agent Search",
+    description="Hybrid document search engine - semantic + lexical",
+    version=__version__,
+    lifespan=lifespan,
+)
+
+# The UI is served from this same app, so no CORS headers are needed. Only
+# answer requests addressed to this machine, which blocks DNS rebinding
+# attacks from web pages you visit. Add names to web.allowed_hosts in
+# config.yaml if you serve the UI under another host name.
+_allowed_hosts = ["localhost", "127.0.0.1", "[::1]", "::1", "testserver"]
+_allowed_hosts += list(get_config().get("web", {}).get("allowed_hosts") or [])
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=_allowed_hosts)
+
+# GraphQL API for metrics
+graphql_app = GraphQLRouter(schema, graphql_ide="graphiql")
+app.include_router(graphql_app, prefix="/graphql")
 
 
 class SearchRequest(BaseModel):
@@ -67,12 +79,13 @@ class SearchRequest(BaseModel):
     file_type: Optional[str] = None
     path_contains: Optional[str] = None
     exclude_images: bool = False  # Exclude image files when searching documents only
-    expand_query: bool = True
+    expand_query: bool = False
+    exact_match: bool = False
+    case_sensitive: bool = False
 
 
 class IndexRequest(BaseModel):
     path: str
-    max_items: int = 100
 
 
 class OpenFileRequest(BaseModel):
@@ -84,24 +97,16 @@ def get_status() -> Dict[str, Any]:
     """Get system status (files indexed, Qdrant connection, etc.)."""
     try:
         from search.storage import create_storage
-        from search.config import get_config
 
         config = get_config()
         qdrant, catalog = create_storage(config)
-
-        # Get stats
         stats = catalog.get_file_stats()
-        point_count = 0
-
-        try:
-            collection_info = qdrant.client.get_collection(qdrant.collection_name)
-            point_count = collection_info.points_count
-        except Exception:
-            pass
+        point_count = qdrant.count() if qdrant.client is not None else 0
 
         return {
             "status": "ok",
-            "qdrant_connected": True,
+            "qdrant_connected": qdrant.client is not None,
+            "qdrant_backend": qdrant.backend,
             "files_indexed": stats.get("total_files", 0),
             "chunks_indexed": stats.get("total_chunks", 0),
             "vectors_count": point_count,
@@ -140,6 +145,8 @@ def search(request: SearchRequest) -> Dict[str, Any]:
             opts={
                 "filters": filters,
                 "expand_query": request.expand_query,
+                "exact_match": request.exact_match,
+                "case_sensitive": request.case_sensitive,
                 "include_snippets": True,
             },
         )
@@ -174,34 +181,44 @@ def search(request: SearchRequest) -> Dict[str, Any]:
             "cache_hit": result.get("cache_hit", False),
             "error": result.get("error"),
         }
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
 
 @app.post("/api/index")
 def start_index(request: IndexRequest) -> Dict[str, Any]:
-    """Start indexing a directory (runs one BFS slice)."""
+    """Index (or update) a folder and wait until it is done.
+
+    Unchanged files are skipped, so running this again on the same folder is cheap.
+    """
     try:
         from search.validation import sanitize_file_path
-        from search.indexer import run_bfs_slice
+        from search.indexer import run_complete_index
+        from search.api import get_api
 
         resolved, err = sanitize_file_path(request.path, must_exist=True)
         if err:
             raise HTTPException(status_code=400, detail=err)
+        if not Path(resolved).is_dir():
+            raise HTTPException(status_code=400, detail="Path must be a folder")
 
-        stats = run_bfs_slice(
-            [str(resolved)],
-            max_items=request.max_items,
-            max_items_per_slice=request.max_items,
-        )
+        stats = run_complete_index([str(resolved)], config=get_config())
+        get_api().clear_cache()
 
         return {
             "status": "ok",
             "path": str(resolved),
             "files_processed": stats.files_processed,
+            "files_skipped": stats.files_skipped,
+            "files_removed": stats.files_removed,
             "chunks_created": stats.chunks_created,
+            "errors": stats.errors,
             "duration_seconds": round(stats.duration_seconds, 2),
         }
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -222,8 +239,8 @@ _cache_path: Optional[Path] = None
 def _get_label_cache_path(config: dict) -> Path:
     global _cache_path
     if _cache_path is None:
-        store = Path(config.get("paths", {}).get("store", "store")).resolve()
-        cache_dir = store / "cache"
+        paths = config.get("paths", {})
+        cache_dir = Path(paths.get("cache") or Path(paths.get("store", "store")) / "cache")
         cache_dir.mkdir(parents=True, exist_ok=True)
         _cache_path = cache_dir / "ai_category_labels.json"
     return _cache_path
@@ -280,7 +297,6 @@ def _ai_category_label_impl(category: str, sample_text: str, config: dict) -> st
         model = config.get("llm", {}).get("model", "llama3.2:3b")
         snippet = sample_text[:200].replace("\n", " ")
         prompt = f"Topic in 2-4 words: {snippet}\nLabel:"
-        timeout = config.get("llm", {}).get("timeout_seconds", 15)
         r = ollama.chat(model=model, messages=[{"role": "user", "content": prompt}], options={"num_predict": 10})
         label = (r.get("message", {}).get("content", "") or "").strip()
         for c in ('"', "'", "\n", "."):
@@ -293,14 +309,16 @@ def _ai_category_label_impl(category: str, sample_text: str, config: dict) -> st
 
 
 @app.get("/api/visualization")
-def get_visualization(limit: int = 400, ai_labels: bool = True) -> Dict[str, Any]:
+def get_visualization(limit: int = 400, ai_labels: Optional[bool] = None) -> Dict[str, Any]:
     """Get file graph data for 3D visualization and category breakdown."""
     try:
         from search.storage import create_storage
-        from search.config import get_config
         from collections import defaultdict
 
         config = get_config()
+        if ai_labels is None:
+            ai_labels = bool(config.get("llm", {}).get("use_ollama", False))
+        limit = max(1, min(int(limit), 2000))
         _, catalog = create_storage(config)
         files = catalog.list_files_for_visualization(limit=limit)
 
@@ -402,6 +420,8 @@ def get_visualization(limit: int = 400, ai_labels: bool = True) -> Dict[str, Any
             "local_count": local_count,
             "browser_count": browser_count,
         }
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -427,17 +447,19 @@ def open_file(request: OpenFileRequest) -> Dict[str, Any]:
         if err:
             raise HTTPException(status_code=400, detail=err)
 
-        # Ensure path is under user home (security: prevent opening system files)
+        # Only open files this app has indexed, and only inside your home folder.
+        # This stops a malicious page or request from launching arbitrary programs.
         home = Path.home().resolve()
         try:
-            resolved = resolved.resolve()
-            if not str(resolved).startswith(str(home)):
-                raise HTTPException(
-                    status_code=403,
-                    detail="Path must be within your home directory",
-                )
+            resolved = Path(resolved).resolve()
         except OSError as e:
             raise HTTPException(status_code=400, detail=f"Invalid path: {e}")
+        if not resolved.is_relative_to(home):
+            raise HTTPException(status_code=403, detail="Path must be within your home directory")
+        from search.storage import create_storage
+        _, catalog = create_storage(get_config())
+        if not (catalog.is_indexed_path(str(resolved)) or catalog.is_indexed_path(path_str)):
+            raise HTTPException(status_code=403, detail="Only indexed files can be opened")
 
         # Open with system default app
         system = platform.system()
@@ -467,13 +489,14 @@ def index_browser() -> Dict[str, Any]:
     """Index browser bookmarks and history (Chrome, Firefox)."""
     try:
         from search.browser_indexer import run_browser_index
-        from search.config import get_config
+        from search.api import get_api
 
         config = get_config()
         if not config.get("browser", {}).get("enabled", True):
             raise HTTPException(status_code=400, detail="Browser indexing is disabled in config")
 
         stats = run_browser_index(config)
+        get_api().clear_cache()
 
         return {
             "status": "ok",
@@ -481,6 +504,8 @@ def index_browser() -> Dict[str, Any]:
             "errors": stats.errors,
             "duration_seconds": round(stats.duration_seconds, 2),
         }
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 

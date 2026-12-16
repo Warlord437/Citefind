@@ -3,7 +3,7 @@ Snippet generation utilities for search results.
 """
 
 import re
-from typing import Tuple, Optional
+from typing import Tuple
 
 def make_snippet(chunk_text: str, query: str, radius: int = 50) -> Tuple[str, int, int]:
     """

@@ -5,8 +5,8 @@ Public API for hybrid search with pagination and caching.
 import time
 import hashlib
 import logging
-from functools import lru_cache
-from typing import Dict, Any, List, Optional
+import threading
+from typing import Dict, Any, Optional
 
 from .config import get_config
 from .retriever import create_retriever
@@ -23,10 +23,12 @@ class SearchAPI:
         self.retriever = create_retriever(self.config)
         self.search_config = self.config["search"]
         
-        # Initialize cache
+        # Result cache. Entries are keyed on the index version too, so any
+        # change to the index (new, changed or deleted files) invalidates them.
         self._cache = {}
-        self._cache_max_size = self.search_config["cache_size"]
-        self._cache_ttl = 3600  # 1 hour TTL
+        self._cache_lock = threading.Lock()
+        self._cache_max_size = max(0, int(self.search_config.get("cache_size", 128)))
+        self._cache_ttl = 3600
     
     def run(self, query: str, k: int = None, page: int = 1, per_page: int = 10, 
             opts: Dict[str, Any] = None) -> Dict[str, Any]:
@@ -45,9 +47,10 @@ class SearchAPI:
         """
         start_time = time.time()
         
-        # Default values
         k = k or self.search_config["top_k"]
         opts = opts or {}
+        page = max(1, int(page or 1))
+        per_page = max(1, min(int(per_page or 10), 1000))
         
         # Prepare search options
         search_opts = SearchOptions(
@@ -60,7 +63,7 @@ class SearchAPI:
 
         # Extract filters
         filters = opts.get("filters") or {}
-        expand_query = opts.get("expand_query", self.search_config.get("expand_query", True))
+        expand_query = opts.get("expand_query", self.search_config.get("expand_query", False))
         
         # Check cache
         cache_key = self._generate_cache_key(query, k, page, per_page, opts)
@@ -88,14 +91,10 @@ class SearchAPI:
                 timeout=self.search_config["timeout_sec"],
                 filters=filters,
                 expand_query=expand_query,
+                exact_match=search_opts.exact_match,
+                case_sensitive=search_opts.case_sensitive,
+                max_results_per_file=search_opts.max_results_per_file,
             )
-            
-            # Apply search options
-            if search_opts.max_results_per_file > 0:
-                scored_chunks = self.retriever.dedupe_by_file(
-                    scored_chunks, 
-                    max_results_per_file=search_opts.max_results_per_file
-                )
             
             # Generate search hits with snippets
             min_score = self.search_config.get("min_score_threshold", 0)
@@ -204,6 +203,8 @@ class SearchAPI:
         if chunk.path:
             if chunk.path.startswith("browser:"):
                 file_type = "link"
+            elif chunk.path.endswith('.rtf'):
+                file_type = "document"
             elif chunk.path.endswith(('.md', '.markdown')):
                 file_type = "markdown"
             elif chunk.path.endswith('.pdf'):
@@ -212,7 +213,7 @@ class SearchAPI:
                 file_type = "text"
             elif chunk.path.endswith(('.html', '.htm')):
                 file_type = "html"
-            elif chunk.path.endswith(('.docx', '.doc')):
+            elif chunk.path.endswith('.docx'):
                 file_type = "document"
             elif chunk.path.endswith(('.png', '.jpg', '.jpeg', '.gif', '.bmp', '.tiff', '.webp')):
                 file_type = "image"
@@ -232,12 +233,17 @@ class SearchAPI:
     def _generate_cache_key(self, query: str, k: int, page: int, per_page: int, opts: Dict[str, Any]) -> str:
         """Generate cache key for query and parameters."""
         # Create a deterministic hash of all parameters
+        try:
+            version = self.retriever.catalog.index_version()
+        except Exception:
+            version = None
         key_data = {
+            "index_version": version,
             "query": query,
             "k": k,
             "page": page,
             "per_page": per_page,
-            "opts": sorted(opts.items()) if opts else {}
+            "opts": repr(sorted(opts.items())) if opts else "",
         }
         
         key_string = str(key_data)
@@ -245,35 +251,29 @@ class SearchAPI:
     
     def _get_cached_result(self, cache_key: str) -> Optional[Dict[str, Any]]:
         """Get cached result if valid."""
-        if cache_key not in self._cache:
-            return None
-        
-        cache_entry = self._cache[cache_key]
-        
-        # Check TTL
-        if time.time() - cache_entry["timestamp"] > self._cache_ttl:
-            del self._cache[cache_key]
-            return None
-        
-        return cache_entry["result"]
+        with self._cache_lock:
+            entry = self._cache.get(cache_key)
+            if entry is None:
+                return None
+            if time.time() - entry["timestamp"] > self._cache_ttl:
+                self._cache.pop(cache_key, None)
+                return None
+            return dict(entry["result"])
     
     def _cache_result(self, cache_key: str, result: Dict[str, Any]):
         """Cache search result."""
-        # Simple LRU eviction
-        if len(self._cache) >= self._cache_max_size:
-            # Remove oldest entry
-            oldest_key = min(self._cache.keys(), 
-                           key=lambda k: self._cache[k]["timestamp"])
-            del self._cache[oldest_key]
-        
-        self._cache[cache_key] = {
-            "result": result,
-            "timestamp": time.time()
-        }
+        if self._cache_max_size <= 0:
+            return
+        with self._cache_lock:
+            if len(self._cache) >= self._cache_max_size:
+                oldest_key = min(self._cache, key=lambda k: self._cache[k]["timestamp"])
+                self._cache.pop(oldest_key, None)
+            self._cache[cache_key] = {"result": dict(result), "timestamp": time.time()}
     
     def clear_cache(self):
         """Clear search cache."""
-        self._cache.clear()
+        with self._cache_lock:
+            self._cache.clear()
         logger.info("Search cache cleared")
     
     def get_cache_stats(self) -> Dict[str, Any]:
@@ -287,13 +287,23 @@ class SearchAPI:
 
 # Global API instance
 _api_instance = None
+_api_lock = threading.Lock()
+
 
 def get_api(config: Dict[str, Any] = None) -> SearchAPI:
-    """Get or create global API instance."""
+    """Get or create the process-wide API instance."""
     global _api_instance
-    if _api_instance is None:
-        _api_instance = SearchAPI(config)
-    return _api_instance
+    with _api_lock:
+        if _api_instance is None:
+            _api_instance = SearchAPI(config)
+        return _api_instance
+
+
+def reset_api() -> None:
+    """Drop the process-wide API instance (used by tests and after config changes)."""
+    global _api_instance
+    with _api_lock:
+        _api_instance = None
 
 def run(query: str, k: int = None, page: int = 1, per_page: int = 10, 
         opts: Dict[str, Any] = None) -> Dict[str, Any]:

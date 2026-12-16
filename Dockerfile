@@ -1,45 +1,30 @@
-# Local-Agent Docker Image
+# Local-Agent in a container.
+#
+#   docker build -t local-agent .
+#   docker run --rm -v "$HOME/Documents:/docs:ro" -v local-agent-data:/data local-agent index /docs
+#   docker run --rm -v local-agent-data:/data local-agent find "quarterly budget"
+#   docker run --rm -p 127.0.0.1:8000:8000 -v local-agent-data:/data local-agent serve --host 0.0.0.0
+#
+# The index is stored in /data. Mount a volume there to keep it.
 FROM python:3.11-slim
 
-# Set environment variables
-ENV PYTHONUNBUFFERED=1
-ENV PYTHONDONTWRITEBYTECODE=1
-ENV TOKENIZERS_PARALLELISM=false
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    TOKENIZERS_PARALLELISM=false \
+    LOCAL_AGENT_HOME=/data \
+    HF_HOME=/data/hf-cache
 
-# Install system dependencies
-RUN apt-get update && apt-get install -y \
-    build-essential \
-    curl \
-    git \
-    tesseract-ocr \
-    tesseract-ocr-eng \
-    libxml2-dev \
-    libxslt-dev \
-    libffi-dev \
-    libssl-dev \
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng \
     && rm -rf /var/lib/apt/lists/*
 
-# Create app directory
 WORKDIR /app
+COPY pyproject.toml README.md LICENSE ./
+COPY search ./search
+COPY web ./web
+RUN pip install --no-cache-dir ".[ocr]"
 
-# Copy requirements first for better caching
-COPY requirements.txt .
-
-# Install Python dependencies
-RUN pip install --no-cache-dir --upgrade pip && \
-    pip install --no-cache-dir -r requirements.txt
-
-# Copy application code
-COPY . .
-
-# Create storage directory
-RUN mkdir -p /app/store
-
-# Set permissions
-RUN chmod +x local-agent/cli.py
-
-# Expose ports (if needed for web interface)
+VOLUME ["/data"]
 EXPOSE 8000
-
-# Default command
-CMD ["python3", "local-agent/cli.py", "status"]
+ENTRYPOINT ["local-agent"]
+CMD ["status"]

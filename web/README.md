@@ -15,17 +15,19 @@ Browser-based interface for the hybrid document search engine.
 ## Quick Start
 
 ```bash
-# From project root
-pip install -r requirements.txt
-
-# Start Qdrant (required for search)
-docker-compose up -d
-
-# Start the web server
-uvicorn web.server:app --reload --host 0.0.0.0 --port 8000
+pip install -e .          # from the project root
+local-agent serve         # http://127.0.0.1:8000
 ```
 
-Open **http://localhost:8000** in your browser.
+For development with auto-reload:
+
+```bash
+uvicorn web.server:app --reload --port 8000
+```
+
+The server only accepts requests addressed to `localhost` / `127.0.0.1`
+(add more names in `web.allowed_hosts`), so keep it on localhost. It has no
+login; see [SECURITY.md](../SECURITY.md).
 
 ## Folder Structure
 
@@ -54,7 +56,9 @@ web/
 |--------|----------|-------------|
 | GET | `/api/status` | System status (files, vectors, Qdrant connection) |
 | POST | `/api/search` | Perform search with optional filters |
-| POST | `/api/index` | Index a directory (path, max_items) |
+| POST | `/api/index` | Index (or update) a folder: `{"path": "~/Documents"}` |
+| POST | `/api/open-file` | Open an indexed file in its default app |
+| GET | `/api/visualization` | Data for the 3D file map |
 | POST | `/api/index-browser` | Index browser bookmarks & history |
 
 ## Development

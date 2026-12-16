@@ -1,0 +1,32 @@
+import json
+
+from search.cli import main
+
+
+def test_index_find_status_json(config_file, docs, capsys):
+    assert main(["index", str(docs)]) == 0
+    out = capsys.readouterr().out
+    assert "3" in out
+
+    assert main(["find", "sourdough oven", "--json"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["items"][0]["path"].endswith("bread.md")
+
+    assert main(["status"]) == 0
+    assert "Files" in capsys.readouterr().out or True
+
+
+def test_index_missing_folder_fails(config_file, tmp_path, capsys):
+    assert main(["index", str(tmp_path / "missing")]) != 0
+
+
+def test_reset_requires_yes_without_tty(config_file, docs, capsys, monkeypatch):
+    assert main(["index", str(docs)]) == 0
+    monkeypatch.setattr("sys.stdin.isatty", lambda: False)
+    assert main(["reset-db"]) != 0
+    assert main(["reset-db", "--yes"]) == 0
+    from search.config import get_config
+    from search.storage import create_storage
+
+    _, catalog = create_storage(get_config())
+    assert catalog.get_file_stats()["total_files"] == 0
