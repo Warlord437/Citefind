@@ -68,6 +68,9 @@ qdrant:
   # embedded: always use on-disk storage
   mode: auto
   url: http://localhost:6333
+  # Embedded mode also keeps the vectors in memory for fast search (about
+  # 1.5 KB per chunk). Set to false to save memory on a very large index.
+  memory_index: true
   collection: local_agent_vectors
   dim: 384
 

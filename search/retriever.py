@@ -12,7 +12,10 @@ import numpy as np
 from .config import get_config
 from .storage import create_storage
 from .types import ScoredChunk, ScoreBreakdown, CandidateDict
-from .model_loader import get_embedding_model
+import threading
+from collections import OrderedDict
+
+from .model_loader import get_embedding_model, query_priority
 from .validation import sanitize_fts_query, validate_search_params
 
 logger = logging.getLogger(__name__)
@@ -82,6 +85,10 @@ class HybridRetriever:
         self._punctuation_pattern = re.compile(r'[^\w\s]')
         self._whitespace_pattern = re.compile(r'\s+')
         self._closed = False
+        # Recent query vectors. The result cache is cleared whenever the index
+        # changes (often, while indexing), but a query's vector never changes.
+        self._embed_cache: "OrderedDict[str, np.ndarray]" = OrderedDict()
+        self._embed_cache_lock = threading.Lock()
     
     def close(self):
         """Release resources. Storage is shared per process and stays open."""
@@ -104,13 +111,24 @@ class HybridRetriever:
             if model is None:
                 return None
             normalize = self.config.get("embedding", {}).get("normalize_embeddings", True)
-            embedding = model.encode(
-                [text],
-                convert_to_tensor=False,
-                show_progress_bar=False,
-                normalize_embeddings=normalize,
-            )
-            return embedding[0]
+            key = f"{model_name}|{normalize}|{text}"
+            with self._embed_cache_lock:
+                cached = self._embed_cache.get(key)
+                if cached is not None:
+                    self._embed_cache.move_to_end(key)
+                    return cached
+            with query_priority():
+                embedding = model.encode(
+                    [text],
+                    convert_to_tensor=False,
+                    show_progress_bar=False,
+                    normalize_embeddings=normalize,
+                )[0]
+            with self._embed_cache_lock:
+                self._embed_cache[key] = embedding
+                while len(self._embed_cache) > 256:
+                    self._embed_cache.popitem(last=False)
+            return embedding
         except Exception as e:
             logger.error(f"Query embedding failed: {e}")
             return None

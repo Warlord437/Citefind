@@ -404,6 +404,11 @@ is the place to suggest more.
   `index.allow_exts`, and run with `-vv` to see why files are skipped.
 - **Odd results after changing the model**: run `local-agent reset-db` and
   index again.
+- **Searches feel slow**: the status line above the results shows how long the
+  search took on the server. The first start after upgrading converts the index
+  once (a minute on a large index). With a very large index (several hundred
+  thousand chunks), a Qdrant server (`docker compose up -d qdrant`) keeps memory
+  use lower than the in-memory vector copy used in embedded mode.
 - **`segmentation fault`**: run `LA_EMBEDDING_DEVICE=cpu local-agent serve --watch`
   to rule out the GPU backend. If it still crashes, run it with
   `PYTHONFAULTHANDLER=1` and include the printed trace in an issue.

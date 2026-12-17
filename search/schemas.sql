@@ -47,32 +47,24 @@ CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(
 -- Note: FTS insertion is handled manually in the application
 -- No automatic triggers needed for chunks_fts
 
--- Update trigger for chunk metadata changes
-CREATE TRIGGER IF NOT EXISTS chunks_fts_update_chunk AFTER UPDATE ON chunks
+-- The FTS row for a chunk shares the chunk's rowid, so these triggers (and
+-- every text lookup) find it through the rowid index instead of scanning
+-- every row of text.
+CREATE TRIGGER IF NOT EXISTS chunks_fts_update_chunk AFTER UPDATE OF chunk_id ON chunks
 BEGIN
-    UPDATE chunks_fts 
-    SET chunk_id = NEW.chunk_id
-    WHERE chunk_id = OLD.chunk_id;
+    UPDATE chunks_fts SET chunk_id = NEW.chunk_id WHERE rowid = OLD.rowid;
 END;
 
--- Update trigger for file path changes
 CREATE TRIGGER IF NOT EXISTS chunks_fts_update_file AFTER UPDATE OF path ON files
 BEGIN
-    UPDATE chunks_fts 
-    SET path = NEW.path
-    WHERE path = OLD.path;
+    UPDATE chunks_fts SET path = NEW.path
+    WHERE rowid IN (SELECT rowid FROM chunks WHERE file_id = NEW.file_id);
 END;
 
--- Delete trigger
+-- Deleting a file cascades to its chunks, and this removes their text.
 CREATE TRIGGER IF NOT EXISTS chunks_fts_delete AFTER DELETE ON chunks
 BEGIN
-    DELETE FROM chunks_fts WHERE chunk_id = OLD.chunk_id;
-END;
-
--- Delete trigger for files (cascades to chunks)
-CREATE TRIGGER IF NOT EXISTS chunks_fts_delete_file AFTER DELETE ON files
-BEGIN
-    DELETE FROM chunks_fts WHERE path = OLD.path;
+    DELETE FROM chunks_fts WHERE rowid = OLD.rowid;
 END;
 
 -- Indexing statistics table
@@ -151,8 +143,9 @@ CREATE VIEW IF NOT EXISTS db_stats AS
 SELECT 
     (SELECT COUNT(*) FROM files) as total_files,
     (SELECT COUNT(*) FROM chunks) as total_chunks,
-    (SELECT COUNT(*) FROM chunks_fts) as total_fts_entries,
-    (SELECT COUNT(DISTINCT path) FROM chunks_fts) as unique_paths,
+    -- Counted from chunks and files: counting the FTS table reads all text.
+    (SELECT COUNT(*) FROM chunks) as total_fts_entries,
+    (SELECT COUNT(*) FROM files) as unique_paths,
     (SELECT SUM(size) FROM files) as total_size_bytes,
     (SELECT MAX(indexed_at) FROM files) as last_indexed;
 
@@ -160,7 +153,7 @@ SELECT
 CREATE VIEW IF NOT EXISTS orphaned_fts AS
 SELECT cft.chunk_id, cft.path
 FROM chunks_fts cft
-LEFT JOIN chunks c ON cft.chunk_id = c.chunk_id
+LEFT JOIN chunks c ON cft.rowid = c.rowid
 WHERE c.chunk_id IS NULL;
 
 -- Function to find missing FTS entries
@@ -168,5 +161,5 @@ CREATE VIEW IF NOT EXISTS missing_fts AS
 SELECT c.chunk_id, f.path
 FROM chunks c
 JOIN files f ON c.file_id = f.file_id
-LEFT JOIN chunks_fts cft ON c.chunk_id = cft.chunk_id
+LEFT JOIN chunks_fts cft ON cft.rowid = c.rowid
 WHERE cft.chunk_id IS NULL;
