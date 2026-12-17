@@ -4,20 +4,49 @@
 
 <p align="center">
   <a href="https://github.com/Warlord437/Context-Based-File-Search/actions/workflows/ci.yml"><img src="https://github.com/Warlord437/Context-Based-File-Search/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <img src="https://img.shields.io/badge/python-3.10%2B-blue" alt="Python 3.10+">
-  <img src="https://img.shields.io/badge/license-MIT-green" alt="License: MIT">
+  <img src="https://img.shields.io/badge/python-3.10%2B-3776ab?logo=python&logoColor=white" alt="Python 3.10+">
+  <img src="https://img.shields.io/badge/license-MIT-22c55e" alt="License: MIT">
   <img src="https://img.shields.io/badge/runs-100%25%20local-6d5efc" alt="Runs 100% local">
+  <img src="https://img.shields.io/badge/MCP-server-18b8a6" alt="MCP server">
+  <a href="https://github.com/Warlord437/Context-Based-File-Search/stargazers"><img src="https://img.shields.io/github/stars/Warlord437/Context-Based-File-Search?style=flat&color=f5b301" alt="GitHub stars"></a>
+</p>
+
+<p align="center">
+  <b>Search your own files by meaning. Give any AI model a private memory of them.</b><br>
+  Runs on your computer. No account, no cloud, no telemetry.
 </p>
 
 <p align="center">
   <a href="#try-it-in-a-minute">Try it</a> ·
-  <a href="#why-local-agent">Why</a> ·
+  <a href="#see-it">Screenshots</a> ·
   <a href="#features">Features</a> ·
   <a href="#memory-for-any-ai-model">AI memory</a> ·
   <a href="#usage">Usage</a> ·
   <a href="#how-it-works">How it works</a> ·
   <a href="CONTRIBUTING.md">Contribute</a>
 </p>
+
+<p align="center">
+  <img src="assets/demo.gif" alt="Searching sample files by meaning, then the folder map and the 3D map of files" width="880">
+</p>
+
+<p align="center">
+  <sub>Works with</sub><br>
+  <img src="https://img.shields.io/badge/Claude%20Desktop-d97757?logoColor=white" alt="Claude Desktop">
+  <img src="https://img.shields.io/badge/Claude%20Code-d97757" alt="Claude Code">
+  <img src="https://img.shields.io/badge/Cursor-111111" alt="Cursor">
+  <img src="https://img.shields.io/badge/Ollama-333333" alt="Ollama">
+  <img src="https://img.shields.io/badge/Open%20WebUI-4b5563" alt="Open WebUI">
+  <img src="https://img.shields.io/badge/OpenAI-10a37f" alt="OpenAI">
+  <img src="https://img.shields.io/badge/Groq-f55036" alt="Groq">
+</p>
+
+```bash
+pip install -e .                             # from a clone of this repo
+local-agent index ~/Documents                # read a folder once
+local-agent serve --watch                    # web UI on 127.0.0.1:8000, kept in sync as files change
+local-agent connect claude-desktop --write   # let Claude search your files and keep notes
+```
 
 You know the file is somewhere on your laptop. You remember what it was about,
 not what you called it. Local-Agent reads your documents and lets you ask for
@@ -26,10 +55,23 @@ doctor say about my blood pressure`, `notes from the offsite`.
 
 It combines semantic search (sentence embeddings) with classic keyword search
 (SQLite FTS5 / BM25), so it finds files by meaning while exact names, numbers
-and phrases still match. It runs entirely on your computer, with no account and
-no cloud service.
+and phrases still match. Results come back in tens of milliseconds, and the
+same index doubles as long-term memory for AI assistants and agents.
 
-![Search results showing local PDF files with match scores and Open buttons](assets/search-results-local-files.png)
+## See it
+
+<table>
+  <tr>
+    <td width="50%"><img src="assets/search.png" alt="Search results with file type, folder and match score"><br><sub><b>Search by meaning.</b> Each result shows the file, its folder, the matching passage and a score.</sub></td>
+    <td width="50%"><img src="assets/folder-map.png" alt="Folder map with a live feed of new and changed files"><br><sub><b>Folder map.</b> See where your files live, zoom into any folder, watch new files arrive.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="assets/graph-3d.png" alt="3D map of indexed files grouped by folder"><br><sub><b>3D map.</b> Every indexed file as a point, grouped by folder and type.</sub></td>
+    <td width="50%"><img src="assets/memory-cli.png" alt="Terminal connecting Claude Desktop and saving and recalling notes"><br><sub><b>Memory for AI.</b> One command connects Claude Desktop; agents save notes and recall them later.</sub></td>
+  </tr>
+</table>
+
+<sub>Screenshots use sample files from this repo.</sub>
 
 ## Try it in a minute
 
@@ -288,6 +330,8 @@ tools, and everything stays on your computer:
 Notes live in their own small database (`memory.db` next to the index), so the
 file index is never changed by a model.
 
+![Connecting Claude Desktop, then saving and recalling notes from the command line](assets/memory-cli.png)
+
 ### Connect an app in one command
 
 ```bash
@@ -443,6 +487,8 @@ To run Local-Agent itself in a container, see the comments at the top of the
 
 ## How it works
 
+<p align="center"><img src="assets/how-it-works.svg" alt="Your files are watched and indexed into embeddings and keyword search; you use the web UI and command line, AI models use MCP and the tools API" width="100%"></p>
+
 1. **Walk** the folders breadth first, skipping excluded and hidden folders.
    Progress is saved, so a big first index can be interrupted and resumed.
 2. **Extract** text (pypdfium2 or pdfminer for PDFs, python-docx,
@@ -455,7 +501,6 @@ To run Local-Agent itself in a container, see the comments at the top of the
 
 More detail in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-![3D force-directed graph of indexed files](assets/visualization-3d-graph.png)
 
 ## Web UI and API
 
