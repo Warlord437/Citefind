@@ -59,6 +59,7 @@ embedding:
   # Changing the model changes the vector size. Run `local-agent reset-db`
   # and re-index after changing it, and set qdrant.dim to match.
   model: sentence-transformers/all-MiniLM-L6-v2
+  device: auto   # auto (Apple GPU, then CUDA, then CPU), mps, cuda or cpu
 
 qdrant:
   # auto:     use a Qdrant server at `url` if one answers, otherwise store

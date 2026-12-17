@@ -44,7 +44,7 @@ def get_watcher():
 def start_watcher(roots: Optional[List[str]] = None):
     """Start watching folders (index.paths and saved ones by default)."""
     global _watcher
-    from search.watcher import LiveIndexer, load_watch_roots
+    from search.watcher import LiveIndexer, console_progress, load_watch_roots
 
     if _watcher is not None:
         return _watcher
@@ -52,7 +52,7 @@ def start_watcher(roots: Optional[List[str]] = None):
     roots = roots or load_watch_roots(config)
     if not roots:
         raise ValueError("No folders to watch: set index.paths in config.yaml or index a folder first")
-    _watcher = LiveIndexer(roots, config).start()
+    _watcher = LiveIndexer(roots, config, on_progress=console_progress()).start()
     return _watcher
 
 

@@ -93,6 +93,9 @@ DEFAULT: Dict[str, Any] = {
         "model": "sentence-transformers/all-MiniLM-L6-v2",
         "normalize_embeddings": True,
         "use_onnx": False,
+        # auto picks the Apple GPU (mps), then cuda, then cpu. Set cpu if the
+        # GPU backend misbehaves on your machine.
+        "device": "auto",
     },
     "qdrant": {
         # auto: use the Qdrant server at `url` if it answers, otherwise fall
@@ -204,6 +207,7 @@ _ENV_OVERRIDES = [
     ("LA_QDRANT_URL", "qdrant", "url", str),
     ("LA_QDRANT_COLLECTION", "qdrant", "collection", str),
     ("LA_EMBEDDING_MODEL", "embedding", "model", str),
+    ("LA_EMBEDDING_DEVICE", "embedding", "device", lambda v: v.strip().lower()),
     ("LA_STORE_PATH", "paths", "store", str),
     ("LA_WATCH_ENABLED", "watch", "enabled", _env_bool),
 ]

@@ -16,6 +16,7 @@ import json
 import logging
 import os
 import re
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -27,6 +28,15 @@ from .model_loader import get_embedding_model
 from .ocr import get_ocr_extractor
 from .storage import create_storage
 from .types import Chunk, IndexStats
+
+# PDFium (pypdfium2) and MuPDF are not thread-safe: two threads opening PDFs at the
+# same time can crash the whole process with a segmentation fault. Text extraction
+# runs in a thread pool, so every PDF is read under this one lock.
+_PDF_LOCK = threading.Lock()
+
+# pdfminer logs a warning for every odd font or copy-protection flag it meets,
+# which floods the terminal on a real Documents folder. Keep its errors only.
+logging.getLogger("pdfminer").setLevel(logging.ERROR)
 
 logger = logging.getLogger(__name__)
 
@@ -41,6 +51,10 @@ class BFSIndexer:
     def __init__(self, config: Dict[str, Any] = None):
         self.config = config or get_config()
         self.qdrant, self.catalog = create_storage(self.config)
+        # Optional callback, called after each file is checked with a dict:
+        # {"path", "read", "indexed"} (running totals for this indexer).
+        self.on_progress = None
+        self._files_checked = 0
         idx = self.config["index"]
         self.frontier_path = Path(self.config["paths"]["frontier"])
         self.max_items = idx.get("max_items", 1000)
@@ -244,24 +258,37 @@ class BFSIndexer:
         if not todo:
             return
 
-        # 2. Extract text (optionally in parallel).
+        # 2. Extract text (optionally in parallel), then 3. write each file to the
+        # catalog and queue its embeddings. Results are consumed as they arrive,
+        # so progress is reported file by file.
         def extract(item):
             return item, self._extract_text(item[0])
 
+        def store(results):
+            for (path, mtime, size, fid, existing), text in results:
+                try:
+                    self._store_file(path, mtime, size, fid, existing, text)
+                except Exception as e:
+                    logger.error(f"Failed to index {path}: {e}")
+                    frontier["errors"] = (frontier.get("errors") or [])[-99:] + [f"{path}: {e}"]
+                    self.stats.errors += 1
+                self._report_progress(path)
+
         if self.extraction_workers > 0 and len(todo) > 1:
             with ThreadPoolExecutor(max_workers=min(self.extraction_workers, 8)) as ex:
-                results = list(ex.map(extract, todo))
+                store(ex.map(extract, todo))
         else:
-            results = [extract(item) for item in todo]
+            store(extract(item) for item in todo)
 
-        # 3. Write to the catalog and queue embeddings.
-        for (path, mtime, size, fid, existing), text in results:
-            try:
-                self._store_file(path, mtime, size, fid, existing, text)
-            except Exception as e:
-                logger.error(f"Failed to index {path}: {e}")
-                frontier["errors"] = (frontier.get("errors") or [])[-99:] + [f"{path}: {e}"]
-                self.stats.errors += 1
+    def _report_progress(self, path: str) -> None:
+        self._files_checked += 1
+        if self.on_progress is None:
+            return
+        try:
+            self.on_progress({"path": path, "read": self._files_checked,
+                              "indexed": self.stats.files_processed})
+        except Exception:
+            pass
 
     def _store_file(self, path, mtime, size, fid, existing, text):
         old_fid = existing["file_id"] if existing else None
@@ -483,6 +510,12 @@ class BFSIndexer:
         return re.sub(r"\s+", " ", text).strip()
 
     def _extract_pdf(self, file_path: str) -> Optional[str]:
+        """Extract text from a PDF. Holds _PDF_LOCK, because the PDF libraries crash
+        when two threads use them at once."""
+        with _PDF_LOCK:
+            return self._extract_pdf_unlocked(file_path)
+
+    def _extract_pdf_unlocked(self, file_path: str) -> Optional[str]:
         """Extract text from PDF with robust pipeline and proper resource cleanup."""
         text_parts = []
         
@@ -828,15 +861,21 @@ def run_bfs_slice(roots: List[str], config: Dict[str, Any] = None, **kwargs) -> 
 
 
 def run_complete_index(roots: List[str], config: Dict[str, Any] = None,
-                       progress=None, **kwargs) -> IndexStats:
+                       progress=None, on_file=None, **kwargs) -> IndexStats:
     """Index everything under ``roots``, then prune deleted files.
 
     ``progress`` is an optional callback receiving the running IndexStats
-    after each slice.
+    after each slice. ``on_file`` is called after each new or changed file is
+    read, with {"path", "read", "indexed"} running totals for the whole run.
     """
     valid_roots = _validated_roots(roots)
     config = _apply_overrides(config or get_config(), kwargs)
     indexer = BFSIndexer(config)
+    done_before = 0
+    if on_file is not None:
+        def _on_file(info):
+            on_file({**info, "indexed": done_before + info["indexed"]})
+        indexer.on_progress = _on_file
     # Start a fresh pass so every file is checked (unchanged files are cheap).
     indexer._save_frontier(None)
     per_slice = kwargs.get("max_items_per_slice") or config["daemon"].get("max_items_per_slice", 1000)
@@ -845,6 +884,7 @@ def run_complete_index(roots: List[str], config: Dict[str, Any] = None,
     start = time.time()
     while True:
         s = indexer.run_bfs_slice(valid_roots, per_slice)
+        done_before += s.files_processed
         total.files_processed += s.files_processed
         total.chunks_created += s.chunks_created
         total.files_skipped += s.files_skipped

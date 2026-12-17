@@ -73,7 +73,8 @@ def remember_watch_root(config: Dict[str, Any], folder: str) -> None:
 
 class LiveIndexer:
     def __init__(self, roots: List[str], config: Optional[Dict[str, Any]] = None,
-                 on_change: Optional[Callable[[Dict[str, Any]], None]] = None):
+                 on_change: Optional[Callable[[Dict[str, Any]], None]] = None,
+                 on_progress: Optional[Callable[[Dict[str, Any]], None]] = None):
         self.config = config or get_config()
         self.roots = [str(Path(r).expanduser().resolve()) for r in roots]
         watch = self.config.get("watch", {})
@@ -81,6 +82,11 @@ class LiveIndexer:
         self.rescan_seconds = float(watch.get("rescan_minutes", 60)) * 60
         self.use_polling = bool(watch.get("use_polling", False))
         self.on_change = on_change
+        self.on_progress = on_progress
+        # While indexing: {"task", "folder", "started", "read", "indexed", "current"}.
+        self.progress: Optional[Dict[str, Any]] = None
+        # After the last full pass: {"finished", "seconds", "indexed", "removed"}.
+        self.last_scan: Optional[Dict[str, Any]] = None
 
         self.changes: Deque[Dict[str, Any]] = deque(maxlen=200)
         self.version = 0
@@ -139,6 +145,9 @@ class LiveIndexer:
             "pending": pending,
             "version": self.version,
             "last_error": self.last_error,
+            "progress": ({k: v for k, v in self.progress.items() if not k.startswith("_")}
+                         if self.progress else None),
+            "last_scan": self.last_scan,
             "recent_changes": list(self.changes)[-50:][::-1],
         }
 
@@ -204,13 +213,15 @@ class LiveIndexer:
         from .indexer import BFSIndexer, run_complete_index
 
         indexer = BFSIndexer(self.config)
+        indexer.on_progress = self._file_done
         self.state = "watching"
         while not self._stop.is_set():
             now = time.time()
             if self._initial_scan or (self.rescan_seconds > 0 and now - self._last_rescan >= self.rescan_seconds):
                 # Catch up on anything that changed while nothing was watching.
+                first = self._initial_scan
                 self._initial_scan = False
-                self._rescan(run_complete_index)
+                self._rescan(run_complete_index, first=first)
                 continue
             with self._lock:
                 new_roots, self._new_roots = self._new_roots, []
@@ -245,8 +256,37 @@ class LiveIndexer:
             self._pending.clear()
         return batch
 
+    def _begin(self, task: str, folders: List[str]) -> None:
+        try:
+            folder = os.path.commonpath(folders) if len(folders) > 1 else folders[0]
+        except (ValueError, IndexError):
+            folder = ", ".join(folders)
+        self.progress = {"task": task, "folder": folder, "started": time.time(),
+                         "read": 0, "indexed": 0, "current": None}
+        self._emit_progress()
+
+    def _file_done(self, info: Dict[str, Any]) -> None:
+        p = self.progress
+        if p is None:
+            return
+        p["current"] = info.get("path")
+        # The watcher's own indexer counts files read over its whole life, so a
+        # live update subtracts the count it had when the batch started.
+        p["read"] = info["read"] - p.get("_read_base", 0)
+        p["indexed"] = info["indexed"]
+        self._emit_progress()
+
+    def _emit_progress(self) -> None:
+        if self.on_progress and self.progress:
+            try:
+                self.on_progress({k: v for k, v in self.progress.items() if not k.startswith("_")})
+            except Exception:
+                pass
+
     def _apply(self, indexer, paths: List[str]) -> None:
         self.state = "indexing"
+        self._begin("update", [p if os.path.isdir(p) else os.path.dirname(p) for p in paths])
+        self.progress["_read_base"] = indexer._files_checked
         before = {p: len(indexer.catalog.iter_files_under(p)) for p in paths}
         before_ids = {p: (indexer.catalog.get_file_row(p) or {}).get("file_id") for p in paths}
         try:
@@ -254,7 +294,7 @@ class LiveIndexer:
         except Exception as e:
             self.last_error = str(e)
             logger.error("Could not update the index for %d changed paths: %s", len(paths), e)
-            self.state = "watching"
+            self._finish()
             return
         changed = []
         for p in paths:
@@ -287,21 +327,35 @@ class LiveIndexer:
             self._record(changed)
         logger.info("Live update: %d indexed, %d removed, %d unchanged or skipped",
                     stats.files_processed, stats.files_removed, stats.files_skipped)
-        self.state = "watching"
+        self._finish()
 
-    def _rescan(self, run_complete_index, roots: Optional[List[str]] = None) -> None:
-        self.state = "indexing a new folder" if roots else "rescanning"
+    def _rescan(self, run_complete_index, roots: Optional[List[str]] = None, first: bool = False) -> None:
+        self.state = "indexing a new folder" if roots else ("indexing" if first else "rescanning")
+        task = "new folder" if roots else ("first scan" if first else "rescan")
+        self._begin(task, roots or self.roots)
         if roots is None:
             self._last_rescan = time.time()
+        started = time.time()
         try:
-            stats = run_complete_index(roots or self.roots, config=self.config)
+            stats = run_complete_index(roots or self.roots, config=self.config, on_file=self._file_done)
             if stats.files_processed or stats.files_removed:
                 where = roots[0] if roots and len(roots) == 1 else ", ".join(roots or self.roots)
                 self._record([{"time": time.time(), "action": "rescanned", "path": where,
                                "detail": f"{stats.files_processed} indexed, {stats.files_removed} removed"}])
+            self.last_scan = {"task": task, "finished": time.time(),
+                              "seconds": round(time.time() - started, 1),
+                              "indexed": stats.files_processed, "removed": stats.files_removed,
+                              "errors": stats.errors}
         except Exception as e:
             self.last_error = str(e)
             logger.error("Full rescan failed: %s", e)
+        self._finish()
+
+    def _finish(self) -> None:
+        if self.progress is not None:
+            self.progress["done"] = True
+            self._emit_progress()
+        self.progress = None
         self.state = "watching"
 
     def _record(self, changes: List[Dict[str, Any]]) -> None:
@@ -319,3 +373,50 @@ class LiveIndexer:
             clear_cache()
         except Exception:
             pass
+
+
+def _short_path(path: Optional[str], folder: Optional[str]) -> str:
+    if not path:
+        return ""
+    try:
+        rel = os.path.relpath(path, folder) if folder else path
+    except ValueError:
+        rel = path
+    if rel.startswith(".."):
+        rel = path.replace(str(Path.home()), "~", 1)
+    return rel if len(rel) <= 60 else "..." + rel[-57:]
+
+
+def console_progress(stream=None, every: float = 5.0) -> Callable[[Dict[str, Any]], None]:
+    """Return an ``on_progress`` callback that prints indexing progress to the
+    terminal: a line when a full pass starts, one every ``every`` seconds while
+    it runs, and a summary at the end. Live updates of single files are left to
+    the activity feed."""
+    import sys
+
+    out = stream or sys.stderr
+    last = {"t": 0.0}
+
+    def show(p: Dict[str, Any]) -> None:
+        if p.get("task") == "update":
+            return
+        folder = p.get("folder") or ""
+        where = folder.replace(str(Path.home()), "~", 1)
+        now = time.time()
+        if p.get("done"):
+            secs = now - (p.get("started") or now)
+            print(f"Index up to date for {where}: {p.get('indexed', 0)} new or changed files indexed "
+                  f"in {secs:.0f}s. Watching for changes.", file=out, flush=True)
+            return
+        if p.get("read", 0) == 0 and not p.get("current"):
+            print(f"Indexing {where}. The first pass reads every document once, which can take a "
+                  "while; later passes skip unchanged files. Progress is also on the web UI's "
+                  "Folders tab.", file=out, flush=True)
+            last["t"] = now
+            return
+        if now - last["t"] >= every:
+            last["t"] = now
+            print(f"  {p.get('read', 0)} files read, {p.get('indexed', 0)} indexed. "
+                  f"Now: {_short_path(p.get('current'), folder)}", file=out, flush=True)
+
+    return show
