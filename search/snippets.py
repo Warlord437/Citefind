@@ -3,7 +3,20 @@ Snippet generation utilities for search results.
 """
 
 import re
-from typing import Tuple
+from typing import List, Tuple
+
+# Common words that would otherwise be highlighted all over a snippet.
+_STOPWORDS = frozenset(
+    "a an and are as at be but by can did do does for from had has have how i if in into is it its "
+    "me my of on or our so than that the their them then there these they this to was we were what "
+    "when where which who why will with you your".split()
+)
+
+
+def _terms(query: str) -> List[str]:
+    words = query.lower().split()
+    kept = [w for w in words if w not in _STOPWORDS]
+    return kept or words
 
 def make_snippet(chunk_text: str, query: str, radius: int = 50) -> Tuple[str, int, int]:
     """
@@ -54,7 +67,7 @@ def _find_best_match(text: str, query: str) -> int:
         return pos
     
     # Try individual word matches
-    query_words = query_lower.split()
+    query_words = _terms(query_lower)
     if not query_words:
         return -1
     
@@ -72,8 +85,8 @@ def highlight_query(snippet: str, query: str) -> str:
     if not query:
         return snippet
     
-    # Split query into words
-    query_words = query.lower().split()
+    # Split query into words, leaving out common words like "the" and "is"
+    query_words = _terms(query)
     
     # Create pattern to match query words (case insensitive)
     pattern = r'\b(' + '|'.join(re.escape(word) for word in query_words) + r')\b'

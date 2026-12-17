@@ -63,9 +63,9 @@
           </details>
         </div>
 
-        <div class="filters-card" id="filtersCard">
+        <div class="filters-card collapsed" id="filtersCard">
           <div class="filters-header">
-            <button type="button" class="filters-toggle" id="filtersToggle" aria-expanded="true" aria-controls="filtersInner">
+            <button type="button" class="filters-toggle" id="filtersToggle" aria-expanded="false" aria-controls="filtersInner">
               <svg class="filters-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/>
               </svg>
@@ -128,6 +128,22 @@
         <span id="statsText"></span>
       </section>
 
+      <section class="results-section">
+        <div class="results" id="results">
+          <div class="empty-state" id="emptyState">
+            <p>Enter a search query to find documents across your indexed files.</p>
+            <p class="hint">Semantic + keyword search • 100% local</p>
+          </div>
+          <div class="results-list" id="resultsList" style="display: none;"></div>
+        </div>
+
+        <nav class="pagination" id="pagination" style="display: none;" aria-label="Results pagination">
+          <button type="button" id="prevBtn" disabled>← Previous</button>
+          <span id="pageInfo"></span>
+          <button type="button" id="nextBtn" disabled>Next →</button>
+        </nav>
+      </section>
+
       <section class="viz-section" id="vizSection">
         <div class="viz-header">
           <h2>File Visualization</h2>
@@ -168,21 +184,6 @@
         <p class="viz-hint" id="vizHint">Loading...</p>
       </section>
 
-      <section class="results-section">
-        <div class="results" id="results">
-          <div class="empty-state" id="emptyState">
-            <p>Enter a search query to find documents across your indexed files.</p>
-            <p class="hint">Semantic + keyword search • 100% local</p>
-          </div>
-          <div class="results-list" id="resultsList" style="display: none;"></div>
-        </div>
-
-        <nav class="pagination" id="pagination" style="display: none;" aria-label="Results pagination">
-          <button type="button" id="prevBtn" disabled>← Previous</button>
-          <span id="pageInfo"></span>
-          <button type="button" id="nextBtn" disabled>Next →</button>
-        </nav>
-      </section>
     </main>
 
     <footer class="footer">
