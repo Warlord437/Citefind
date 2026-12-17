@@ -8,6 +8,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Memory for any AI model: `search_memory`, `save_memory` and `forget_memory`
+  tools that let Claude, OpenAI, Groq, Ollama and other models save notes,
+  recall them by meaning and keywords, and search the user's files in the same
+  call. Notes are kept per agent in a separate `memory.db`.
+- `local-agent connect <app>`: one-command setup for Claude Desktop, Claude Code
+  and Cursor (`--write` merges into the app's config and keeps a backup), the
+  Open WebUI URL, and ready-to-run Python examples for Ollama, OpenAI, Groq,
+  LM Studio and the Anthropic API.
+- The web server serves the memory tools as an OpenAPI tool server at
+  `/memory` and `/memory/agent/<name>`, plus `/memory/tools` and `/memory/call`
+  for tool-calling loops. Optional API key (`memory.api_key` or `LA_API_KEY`).
+- `local-agent memory save|search|list|forget|agents|tools` and
+  `search/memory_client.py`, a dependency-free Python client.
+- `local-agent mcp --agent <name>` and `--read-only`; the MCP server now also
+  offers the memory tools.
 - Live updates: `local-agent watch` and `local-agent serve --watch` keep the
   index in sync as files and folders are added, changed, moved or deleted.
   Uses the operating system's file events (watchdog), waits for bursts to end,

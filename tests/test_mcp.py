@@ -24,7 +24,11 @@ def _call(server, name, args):
 def test_tools_are_listed(config):
     server = build_server(config, backend=LocalBackend(config))
     names = {t.name for t in asyncio.run(server.list_tools())}
-    assert names == {"search_files", "read_file", "list_folders", "index_status"}
+    assert names == {"search_files", "read_file", "list_folders", "index_status",
+                     "search_memory", "save_memory", "forget_memory"}
+    read_only = build_server(config, backend=LocalBackend(config), read_only=True)
+    names = {t.name for t in asyncio.run(read_only.list_tools())}
+    assert "search_memory" in names and "save_memory" not in names and "forget_memory" not in names
 
 
 def test_search_read_and_folders(config, docs):

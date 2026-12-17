@@ -93,6 +93,11 @@ async def lifespan(_app: FastAPI):
         close_storage()
     except Exception:
         pass
+    try:
+        from search.memory import close_memory_stores
+        close_memory_stores()
+    except Exception:
+        pass
 
 
 app = FastAPI(
@@ -113,6 +118,12 @@ app.add_middleware(TrustedHostMiddleware, allowed_hosts=_allowed_hosts)
 # GraphQL API for metrics
 graphql_app = GraphQLRouter(schema, graphql_ide="graphiql")
 app.include_router(graphql_app, prefix="/graphql")
+
+# Long-term memory for AI models: /memory (default agent) and
+# /memory/agent/<name>. See web/memory_api.py.
+from web.memory_api import memory_router  # noqa: E402
+
+app.mount("/memory", memory_router)
 
 
 class SearchRequest(BaseModel):
