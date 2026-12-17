@@ -313,6 +313,102 @@ class BFSIndexer:
             logger.info(f"Removed {len(stale)} deleted or excluded files from the index")
         return len(stale)
 
+    # ------------------------------------------------------- live updates
+
+    def root_for(self, path: str, roots: List[str]) -> Optional[str]:
+        """The indexed root that contains ``path``, or None when it is outside them,
+        hidden (any part starts with a dot) or excluded."""
+        path = os.path.abspath(path)
+        for root in sorted(roots, key=len, reverse=True):
+            root = os.path.abspath(root)
+            if path != root and not path.startswith(root.rstrip(os.sep) + os.sep):
+                continue
+            rel_parts = Path(os.path.relpath(path, root)).parts
+            if any(part.startswith(".") for part in rel_parts if part != "."):
+                return None
+            # Every folder between the root and the path must pass the excludes too.
+            current = root
+            for part in rel_parts[:-1]:
+                current = os.path.join(current, part)
+                if self._should_exclude(current, root, is_dir=True):
+                    return None
+            return root
+        return None
+
+    def update_paths(self, paths: List[str], roots: List[str]) -> IndexStats:
+        """Bring the index up to date for specific files or folders.
+
+        Existing files are indexed (or skipped when unchanged), folders are
+        walked with the same rules as a full pass, and paths that no longer
+        exist are removed together with everything indexed below them. This is
+        what the folder watcher calls for each batch of changes.
+        """
+        self.stats = IndexStats()
+        files: List[Tuple[str, str]] = []
+        gone: List[str] = []
+        for path in dict.fromkeys(os.path.abspath(p) for p in paths):
+            if os.path.isdir(path) and not os.path.islink(path):
+                root = self.root_for(path, roots)
+                if root is None:
+                    continue
+                files.extend(self._walk(path, root))
+                self._remove_missing_under(path, root)
+            elif os.path.isfile(path) and not os.path.islink(path):
+                root = self.root_for(path, roots)
+                if root is None:
+                    gone.append(path)  # now hidden or excluded
+                    continue
+                files.append((path, root))
+            elif not os.path.exists(path):
+                gone.append(path)
+        if gone:
+            self.remove_paths(gone)
+        # A file can arrive both on its own and inside a changed folder.
+        files = list({path: (path, root) for path, root in files}.values())
+        # Work in slices so a big folder that appears at once is not held in memory.
+        for i in range(0, len(files), 200):
+            self._process_files(files[i:i + 200], {})
+            self._flush_embed_buffer()
+        return self.stats
+
+    def remove_paths(self, paths: List[str]) -> int:
+        """Remove files (or whole folders) from the index. Returns files removed."""
+        fids = []
+        for path in paths:
+            fids.extend(fid for fid, _ in self.catalog.iter_files_under(os.path.abspath(path)))
+        fids = sorted(set(fids))
+        self._delete_files(fids)
+        self.stats.files_removed += len(fids)
+        return len(fids)
+
+    def _walk(self, folder: str, root: str) -> List[Tuple[str, str]]:
+        """All candidate files below ``folder``, using the same rules as a full pass."""
+        frontier = {"queue": [[folder, root]]}
+        found: List[Tuple[str, str]] = []
+        seen = set()
+        while frontier["queue"]:
+            path, r = frontier["queue"].pop(0)
+            try:
+                if os.path.isdir(path):
+                    st = os.stat(path)
+                    if (st.st_dev, st.st_ino) in seen:
+                        continue
+                    seen.add((st.st_dev, st.st_ino))
+                    self._expand_directory(path, r, frontier)
+                elif os.path.isfile(path):
+                    found.append((path, r))
+            except OSError:
+                continue
+        return found
+
+    def _remove_missing_under(self, folder: str, root: str) -> None:
+        stale = [fid for fid, path in self.catalog.iter_files_under(folder)
+                 if not os.path.isfile(path) or self.root_for(path, [root]) is None
+                 or not self._wants(path, root)]
+        if stale:
+            self._delete_files(stale)
+            self.stats.files_removed += len(stale)
+
     def _image_in_ocr_paths(self, file_path: str) -> bool:
         """When ocr_paths is set, only OCR images whose path contains one of them."""
         if not self.ocr_paths:

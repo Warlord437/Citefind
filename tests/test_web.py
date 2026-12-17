@@ -66,3 +66,34 @@ def test_open_file_refuses_unindexed_paths(client, tmp_path, monkeypatch, config
 def test_root_serves_ui(client):
     r = client.get("/")
     assert r.status_code == 200
+
+
+def test_folder_map_endpoints(client, docs):
+    run_complete_index([str(docs)])
+    tree = client.get("/api/folders").json()["tree"]
+    assert tree["files"] == 3
+    assert {c["name"] for c in tree["children"]} == {"recipes", "work"}
+
+    files = client.get("/api/folder-files", params={"path": str(docs / "recipes")}).json()["files"]
+    assert sorted(f["name"] for f in files) == ["bread.md", "pasta.txt"]
+
+
+def test_file_text_only_for_indexed_files(client, docs):
+    run_complete_index([str(docs)])
+    r = client.get("/api/file-text", params={"path": str(docs / "recipes" / "pasta.txt")})
+    assert r.status_code == 200
+    assert "spaghetti" in r.json()["text"]
+    r = client.get("/api/file-text", params={"path": str(docs / ".hidden" / "secret.txt")})
+    assert r.status_code == 404
+
+
+def test_watch_start_and_stop(client, docs):
+    assert client.get("/api/watch").json()["running"] is False
+    r = client.post("/api/watch/start", json={"paths": [str(docs)]})
+    assert r.status_code == 200, r.text
+    assert r.json()["running"] is True
+    # With live updates on, indexing a folder runs in the background.
+    r = client.post("/api/index", json={"path": str(docs / "recipes")})
+    assert r.json()["status"] == "queued"
+    assert client.post("/api/watch/stop").json()["running"] is False
+    assert client.post("/api/watch/start", json={"paths": [str(docs / "nope")]}).status_code == 400

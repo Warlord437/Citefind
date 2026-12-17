@@ -1,0 +1,321 @@
+"""Keep the index up to date while files change.
+
+``LiveIndexer`` watches the indexed folders with the operating system's file
+events (FSEvents on macOS, inotify on Linux, ReadDirectoryChangesW on
+Windows, through the ``watchdog`` package):
+
+1. Events (created, modified, moved, deleted) are collected per path.
+2. After ``watch.debounce_seconds`` without new events, the batch is applied
+   with ``BFSIndexer.update_paths``: new and changed files are parsed and
+   indexed, unchanged ones are skipped by size and modification time, moved
+   or deleted files and folders are removed, and new folders are walked.
+3. Every ``watch.rescan_minutes`` a full pass runs as a safety net, because
+   events can be missed (the computer slept, a network drive, a burst that
+   overflowed the OS queue). A full pass also runs at start, to catch what
+   changed while nothing was watching.
+
+All index writes happen on one worker thread, so the watcher can run inside
+the web server next to searches. Recent changes are kept in memory for the
+web UI's activity list.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import threading
+import time
+from collections import deque
+from pathlib import Path
+from typing import Any, Callable, Deque, Dict, List, Optional
+
+from .config import get_config
+
+logger = logging.getLogger(__name__)
+
+
+def watched_folders_file(config: Dict[str, Any]) -> Path:
+    return Path(config["paths"]["store"]) / "watched_folders.json"
+
+
+def load_watch_roots(config: Dict[str, Any]) -> List[str]:
+    """Folders to watch: index.paths plus folders added later, that exist."""
+    roots = list(config["index"].get("paths") or [])
+    f = watched_folders_file(config)
+    if f.exists():
+        try:
+            roots += json.loads(f.read_text()).get("folders", [])
+        except (OSError, ValueError):
+            logger.warning("Could not read %s", f)
+    out = []
+    for r in roots:
+        p = str(Path(r).expanduser().resolve())
+        if os.path.isdir(p) and p not in out:
+            out.append(p)
+    return out
+
+
+def remember_watch_root(config: Dict[str, Any], folder: str) -> None:
+    f = watched_folders_file(config)
+    folders: List[str] = []
+    if f.exists():
+        try:
+            folders = json.loads(f.read_text()).get("folders", [])
+        except (OSError, ValueError):
+            folders = []
+    folder = str(Path(folder).expanduser().resolve())
+    if folder not in folders:
+        folders.append(folder)
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(json.dumps({"folders": folders}, indent=2))
+
+
+class LiveIndexer:
+    def __init__(self, roots: List[str], config: Optional[Dict[str, Any]] = None,
+                 on_change: Optional[Callable[[Dict[str, Any]], None]] = None):
+        self.config = config or get_config()
+        self.roots = [str(Path(r).expanduser().resolve()) for r in roots]
+        watch = self.config.get("watch", {})
+        self.debounce = float(watch.get("debounce_seconds", 2.0))
+        self.rescan_seconds = float(watch.get("rescan_minutes", 60)) * 60
+        self.use_polling = bool(watch.get("use_polling", False))
+        self.on_change = on_change
+
+        self.changes: Deque[Dict[str, Any]] = deque(maxlen=200)
+        self.version = 0
+        self.state = "stopped"
+        self.mode = None
+        self.last_error: Optional[str] = None
+
+        self._pending: Dict[str, float] = {}
+        self._lock = threading.Lock()
+        self._wake = threading.Event()
+        self._stop = threading.Event()
+        self._thread: Optional[threading.Thread] = None
+        self._observer = None
+        self._handler = None
+        self._new_roots: List[str] = []
+        self._last_rescan = 0.0
+        self._initial_scan = False
+
+    # ------------------------------------------------------------- control
+
+    def start(self, initial_scan: bool = True) -> "LiveIndexer":
+        missing = [r for r in self.roots if not os.path.isdir(r)]
+        if missing:
+            raise ValueError(f"Not a folder: {', '.join(missing)}")
+        self._start_observer()
+        self._stop.clear()
+        self._last_rescan = time.time()
+        self._initial_scan = initial_scan
+        self._thread = threading.Thread(target=self._run, name="local-agent-watch", daemon=True)
+        self._thread.start()
+        return self
+
+    def stop(self, timeout: float = 10.0) -> None:
+        self._stop.set()
+        self._wake.set()
+        if self._observer is not None:
+            try:
+                self._observer.stop()
+                self._observer.join(timeout)
+            except Exception:
+                pass
+            self._observer = None
+        if self._thread is not None:
+            self._thread.join(timeout)
+            self._thread = None
+        self.state = "stopped"
+
+    def status(self) -> Dict[str, Any]:
+        with self._lock:
+            pending = len(self._pending)
+        return {
+            "running": self._thread is not None and self._thread.is_alive(),
+            "state": self.state,
+            "mode": self.mode,
+            "roots": self.roots,
+            "pending": pending,
+            "version": self.version,
+            "last_error": self.last_error,
+            "recent_changes": list(self.changes)[-50:][::-1],
+        }
+
+    def add_root(self, folder: str) -> bool:
+        """Start watching another folder. Returns False if it was already covered."""
+        folder = str(Path(folder).expanduser().resolve())
+        if any(folder == r or folder.startswith(r.rstrip(os.sep) + os.sep) for r in self.roots):
+            return False
+        self.roots.append(folder)
+        if self._observer is not None:
+            self._observer.schedule(self._handler, folder, recursive=True)
+        with self._lock:
+            self._new_roots.append(folder)
+        self._wake.set()
+        return True
+
+    # -------------------------------------------------------------- events
+
+    def notify(self, path: str) -> None:
+        """Queue a path that changed (also used by tests and other callers)."""
+        if not path:
+            return
+        with self._lock:
+            self._pending[os.path.abspath(path)] = time.time()
+        self._wake.set()
+
+    def _start_observer(self) -> None:
+        try:
+            from watchdog.events import FileSystemEventHandler
+            if self.use_polling:
+                from watchdog.observers.polling import PollingObserver as Observer
+            else:
+                from watchdog.observers import Observer
+        except ImportError:
+            self.mode = "rescan-only"
+            logger.warning("The watchdog package is not installed, so changes are picked up only by the "
+                           "periodic rescan. Install it with: pip install watchdog")
+            return
+
+        watcher = self
+
+        class Handler(FileSystemEventHandler):
+            def on_any_event(self, event):
+                if event.event_type in ("opened", "closed_no_write"):
+                    return
+                watcher.notify(getattr(event, "src_path", ""))
+                dest = getattr(event, "dest_path", "")
+                if dest:
+                    watcher.notify(dest)
+
+        observer = Observer()
+        handler = self._handler = Handler()
+        for root in self.roots:
+            observer.schedule(handler, root, recursive=True)
+        observer.daemon = True
+        observer.start()
+        self._observer = observer
+        self.mode = "polling" if self.use_polling else "events"
+
+    # -------------------------------------------------------------- worker
+
+    def _run(self) -> None:
+        from .indexer import BFSIndexer, run_complete_index
+
+        indexer = BFSIndexer(self.config)
+        self.state = "watching"
+        while not self._stop.is_set():
+            now = time.time()
+            if self._initial_scan or (self.rescan_seconds > 0 and now - self._last_rescan >= self.rescan_seconds):
+                # Catch up on anything that changed while nothing was watching.
+                self._initial_scan = False
+                self._rescan(run_complete_index)
+                continue
+            with self._lock:
+                new_roots, self._new_roots = self._new_roots, []
+            if new_roots:
+                self._rescan(run_complete_index, new_roots)
+                continue
+
+            batch = self._take_ready_batch()
+            if batch:
+                self._apply(indexer, batch)
+                continue
+
+            with self._lock:
+                waits = [self.debounce - (now - t) for t in self._pending.values()]
+            timeout = min(waits) if waits else 5.0
+            if self.rescan_seconds > 0:
+                timeout = min(timeout, max(0.5, self._last_rescan + self.rescan_seconds - now))
+            self._wake.wait(max(0.05, timeout))
+            self._wake.clear()
+        indexer.close()
+
+    def _take_ready_batch(self) -> List[str]:
+        now = time.time()
+        with self._lock:
+            if not self._pending:
+                return []
+            # Wait until the burst is over, so a file that is still being written
+            # (a download, a save in several steps) is read once, at the end.
+            if now - max(self._pending.values()) < self.debounce:
+                return []
+            batch = list(self._pending)
+            self._pending.clear()
+        return batch
+
+    def _apply(self, indexer, paths: List[str]) -> None:
+        self.state = "indexing"
+        before = {p: len(indexer.catalog.iter_files_under(p)) for p in paths}
+        before_ids = {p: (indexer.catalog.get_file_row(p) or {}).get("file_id") for p in paths}
+        try:
+            stats = indexer.update_paths(paths, self.roots)
+        except Exception as e:
+            self.last_error = str(e)
+            logger.error("Could not update the index for %d changed paths: %s", len(paths), e)
+            self.state = "watching"
+            return
+        changed = []
+        for p in paths:
+            if os.path.isdir(p):
+                continue  # folders are reported through the files inside them
+            row = indexer.catalog.get_file_row(p)
+            now = row is not None
+            if now and not before[p]:
+                action = "added"
+            elif now and row["file_id"] != before_ids[p]:
+                action = "updated"
+            elif now:
+                continue  # unchanged
+            elif before[p]:
+                action = "removed" if before[p] == 1 else f"removed {before[p]} files"
+            else:
+                continue  # a file type that is not indexed, or a hidden or excluded path
+            changed.append({"time": time.time(), "action": action, "path": p})
+        reported = sum(1 for c in changed if c["action"] in ("added", "updated"))
+        if stats.files_processed > reported:
+            folders = [p for p in paths if os.path.isdir(p)] or paths
+            try:
+                where = os.path.commonpath(folders)
+            except ValueError:
+                where = folders[0]
+            extra = stats.files_processed - reported
+            changed.append({"time": time.time(), "action": "indexed", "path": where,
+                            "detail": f"{extra} file{'s' if extra != 1 else ''} in {os.path.basename(where) or where}"})
+        if changed:
+            self._record(changed)
+        logger.info("Live update: %d indexed, %d removed, %d unchanged or skipped",
+                    stats.files_processed, stats.files_removed, stats.files_skipped)
+        self.state = "watching"
+
+    def _rescan(self, run_complete_index, roots: Optional[List[str]] = None) -> None:
+        self.state = "indexing a new folder" if roots else "rescanning"
+        if roots is None:
+            self._last_rescan = time.time()
+        try:
+            stats = run_complete_index(roots or self.roots, config=self.config)
+            if stats.files_processed or stats.files_removed:
+                where = roots[0] if roots and len(roots) == 1 else ", ".join(roots or self.roots)
+                self._record([{"time": time.time(), "action": "rescanned", "path": where,
+                               "detail": f"{stats.files_processed} indexed, {stats.files_removed} removed"}])
+        except Exception as e:
+            self.last_error = str(e)
+            logger.error("Full rescan failed: %s", e)
+        self.state = "watching"
+
+    def _record(self, changes: List[Dict[str, Any]]) -> None:
+        with self._lock:
+            self.version += 1
+            self.changes.extend(changes)
+        for c in changes:
+            if self.on_change:
+                try:
+                    self.on_change(c)
+                except Exception:
+                    pass
+        try:
+            from .api import clear_cache
+            clear_cache()
+        except Exception:
+            pass

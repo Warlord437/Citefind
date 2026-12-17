@@ -67,3 +67,13 @@ def test_demo_uses_its_own_index(config_file, docs, tmp_path, capsys, monkeypatc
     assert config["paths"]["store"] == user_store
     _, catalog = create_storage(config)
     assert catalog.get_file_stats()["total_files"] == 3
+
+
+def test_watch_and_mcp_commands_are_registered():
+    from search.cli import build_parser
+
+    parser = build_parser()
+    args = parser.parse_args(["watch", "/tmp", "--debounce", "1", "--polling"])
+    assert args.paths == ["/tmp"] and args.polling and args.debounce == 1
+    assert parser.parse_args(["mcp"]).transport == "stdio"
+    assert parser.parse_args(["serve", "--watch"]).watch is True

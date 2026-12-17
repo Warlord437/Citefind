@@ -37,6 +37,14 @@ index:
   ocr_backend: tesseract    # tesseract | paddleocr | easyocr
   ocr_paths: []             # only OCR images under these folders (empty = all)
 
+# Keep the index up to date while files change (local-agent watch, or
+# local-agent serve --watch).
+watch:
+  enabled: false
+  debounce_seconds: 2      # wait this long after the last change before indexing
+  rescan_minutes: 60       # full pass that catches missed changes; 0 turns it off
+  use_polling: false       # poll instead of OS events (network drives, some containers)
+
 search:
   top_k: 50
   merge_strategy: weighted  # weighted | rrf
