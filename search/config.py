@@ -118,6 +118,7 @@ DEFAULT: Dict[str, Any] = {
         "frontier": None,  # default: <store>/frontier.json
         "benchmarks": None,  # default: <store>/runs
         "cache": None,  # default: <store>/cache
+        "memory": None,  # default: <store>/memory.db
     },
     "web": {
         "host": "127.0.0.1",
@@ -125,6 +126,17 @@ DEFAULT: Dict[str, Any] = {
         # Extra Host header values accepted by the web server (localhost and
         # 127.0.0.1 are always allowed). Protects against DNS rebinding.
         "allowed_hosts": [],
+    },
+    "memory": {
+        # Notes that AI models and agents save and search (local-agent memory,
+        # the /memory HTTP API and the MCP tools). Each agent has its own notes.
+        "enabled": True,
+        "default_agent": "default",
+        "max_note_chars": 8000,
+        "min_score": 0.15,
+        # When set, HTTP requests to /memory must send "Authorization: Bearer <key>".
+        # Also read from the LA_API_KEY environment variable.
+        "api_key": None,
     },
     "llm": {
         "use_ollama": False,
@@ -197,6 +209,7 @@ def _env_bool(value: str) -> bool:
 
 # (env var, section, key, parser)
 _ENV_OVERRIDES = [
+    ("LA_API_KEY", "memory", "api_key", str),
     ("LA_INDEX_MAX_TOKENS", "index", "max_tokens", int),
     ("LA_INDEX_OCR_ENABLED", "index", "ocr_enabled", _env_bool),
     ("LA_INDEX_OCR_BACKEND", "index", "ocr_backend", lambda v: v.strip().lower()),
@@ -225,7 +238,7 @@ def _apply_env_overrides(config: Dict) -> Dict:
             logger.warning("Ignoring invalid value for %s: %r", env, raw)
     if os.getenv("LA_STORE_PATH"):
         # An explicit store path moves every derived path with it.
-        for key in ("catalog", "frontier", "benchmarks", "cache"):
+        for key in ("catalog", "frontier", "benchmarks", "cache", "memory"):
             config["paths"][key] = None
         config["qdrant"]["path"] = None
     return config
@@ -253,6 +266,7 @@ def _resolve_paths(config: Dict, base_dir: Optional[Path]) -> Dict:
         "frontier": store / "frontier.json",
         "benchmarks": store / "runs",
         "cache": store / "cache",
+        "memory": store / "memory.db",
     }
     for key, default in defaults.items():
         value = paths.get(key)

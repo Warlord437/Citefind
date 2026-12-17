@@ -13,6 +13,7 @@
   <a href="#try-it-in-a-minute">Try it</a> ·
   <a href="#why-local-agent">Why</a> ·
   <a href="#features">Features</a> ·
+  <a href="#memory-for-any-ai-model">AI memory</a> ·
   <a href="#usage">Usage</a> ·
   <a href="#how-it-works">How it works</a> ·
   <a href="CONTRIBUTING.md">Contribute</a>
@@ -110,6 +111,9 @@ upload them anywhere.
   into any folder and watch new files arrive.
 - **A tool for AI assistants**: `local-agent mcp` lets Claude Desktop, Claude
   Code, Cursor and other MCP clients search and read your files, on your machine.
+- **Memory for any AI model**: Claude, GPT, Groq or a local Llama can save notes,
+  recall them later and search your files, with one memory space per agent and
+  one-command setup (`local-agent connect claude-desktop --write`).
 - **No server needed**: vectors are stored on disk by an embedded Qdrant. If you
   already run a Qdrant server, it is used automatically.
 - **Web UI** with the folder map, a 3D map of your indexed files, plus a GraphQL
@@ -228,8 +232,9 @@ through MCP.
 ## Use it from AI assistants (MCP)
 
 Local-Agent can be the file memory of an AI assistant. `local-agent mcp` runs a
-[Model Context Protocol](https://modelcontextprotocol.io) server with four
-read-only tools:
+[Model Context Protocol](https://modelcontextprotocol.io) server with these
+file tools, plus the memory tools described in
+[Memory for any AI model](#memory-for-any-ai-model):
 
 | Tool | What it does |
 | --- | --- |
@@ -238,7 +243,8 @@ read-only tools:
 | `list_folders` | The folder tree with counts, sizes and file types |
 | `index_status` | How much is indexed and whether live updates are on |
 
-Install the extra and add it to your client. For Claude Desktop, put this in
+`local-agent connect claude-desktop --write` sets it up for you. To do it by
+hand, install the extra and add it to your client. For Claude Desktop, put this in
 `claude_desktop_config.json` (use the full path to `local-agent` if your client
 does not see your shell's `PATH`, for example the one `which local-agent` prints):
 
@@ -265,6 +271,108 @@ nothing leaves your computer unless your AI client sends it.
 
 `local-agent mcp --transport streamable-http` serves the same tools over HTTP
 for clients that prefer that.
+
+## Memory for any AI model
+
+Local-Agent can be the long-term memory of any AI model, from Claude and GPT to
+a Llama running on your laptop. It gives a model memory tools next to its file
+tools, and everything stays on your computer:
+
+| Tool | What it does |
+| --- | --- |
+| `search_memory` | Searches the model's saved notes and your indexed files together, by meaning and by keywords |
+| `save_memory` | Saves a fact or note for later, with optional tags. Saving the same note twice keeps one copy |
+| `forget_memory` | Deletes notes by id |
+| `read_file` | Text of an indexed file that a search found |
+
+Notes live in their own small database (`memory.db` next to the index), so the
+file index is never changed by a model.
+
+### Connect an app in one command
+
+```bash
+local-agent connect --list                  # the apps it knows
+local-agent connect claude-desktop --write  # adds Local-Agent to Claude Desktop's config
+local-agent connect cursor --write          # same for Cursor
+local-agent connect claude-code             # prints the `claude mcp add` command
+local-agent connect open-webui              # steps and the URL for Open WebUI
+local-agent connect ollama                  # a short Python example for Ollama
+```
+
+`--write` keeps your other MCP servers, saves a backup of the old file next to
+it, and refuses to touch a config file it can't read. Without `--write` it only
+prints what it would add. Restart the app afterwards.
+
+For Ollama, OpenAI, Groq, LM Studio and the Anthropic API, `connect` prints a
+complete Python example (`local-agent connect groq`, `local-agent connect
+anthropic`...). They all use the same loop: hand the model the tool
+definitions, run the tool calls it makes against Local-Agent, send back the
+results.
+
+### Open WebUI and other OpenAPI tool clients
+
+`local-agent serve` also serves the memory tools as an OpenAPI tool server at
+`http://127.0.0.1:8000/memory`. In Open WebUI, add that URL under Settings >
+Tools and turn the tools on in a chat. The interactive API docs are at
+`http://127.0.0.1:8000/memory/docs`.
+
+### One memory space per agent
+
+Each agent can have its own notes, so a coding assistant and a research agent
+don't mix their memories. The agent comes from the URL or the command line:
+
+```bash
+local-agent connect claude-desktop --agent research --write
+local-agent mcp --agent coder
+# OpenAPI tool server for one agent:
+#   http://127.0.0.1:8000/memory/agent/research
+```
+
+All agents still search the same file index. `local-agent connect
+claude-desktop --read-only` gives an app search and read only, with no saving
+or forgetting.
+
+### From your own code
+
+`search/memory_client.py` is a small client with no extra dependencies:
+
+```python
+from search.memory_client import MemoryClient
+
+memory = MemoryClient("http://127.0.0.1:8000", agent="research")
+tools = memory.tools("openai")     # or "anthropic"
+# ...pass `tools` to the model, then for each tool call it makes:
+# results = memory.openai_results(message.tool_calls)
+memory.save("The client prefers quarterly reports", tags=["work"])
+print(memory.search("what does the client want"))
+```
+
+There is also a JSON API on the same URLs: `POST /memory/search`,
+`POST /memory/save`, `POST /memory/forget`, `GET /memory/notes`,
+`GET /memory/read-file`, `GET /memory/tools?format=openai|anthropic` and
+`POST /memory/call`.
+
+### From the command line
+
+```bash
+local-agent memory save "Rent goes up to 1,450 in March" --tags home
+local-agent memory search "how much is rent"
+local-agent memory list --agent research
+local-agent memory forget 4f9c2a1b7d3e8a60   # an id from list or search
+local-agent memory agents
+```
+
+### Keeping it private
+
+The memory server has the same rules as the web UI: it listens on `127.0.0.1`
+and refuses other host names. If something else on your computer shouldn't be
+able to use it, set an API key with `memory.api_key` in `config.yaml` or the
+`LA_API_KEY` environment variable. Clients then send it as
+`Authorization: Bearer <key>`, and `MemoryClient` and the MCP server read
+`LA_API_KEY` by themselves. A cloud model such as Claude or GPT sees what its
+tool calls return, so only the search results and notes it asks for leave your
+computer, through your AI client. A local model keeps all of it on your
+machine.
 
 ## Configuration
 
@@ -386,7 +494,6 @@ These are the next things that would make Local-Agent better. Pull requests
 are welcome, and the [issue tracker](https://github.com/Warlord437/Context-Based-File-Search/issues)
 is the place to suggest more.
 
-- Progress bars for big background indexing jobs.
 - MCP tools that write, such as tagging or moving files, behind a confirmation.
 - Read spreadsheets, slides and old `.doc` files.
 - Ship the web UI's fonts and 3D library with the package, so it works fully offline.
@@ -409,6 +516,13 @@ is the place to suggest more.
   once (a minute on a large index). With a very large index (several hundred
   thousand chunks), a Qdrant server (`docker compose up -d qdrant`) keeps memory
   use lower than the in-memory vector copy used in embedded mode.
+- **Open WebUI in Docker can't reach the memory tools**: use
+  `http://host.docker.internal:8000/memory` and add `host.docker.internal` to
+  `web.allowed_hosts` in `config.yaml`. Requests for other host names are
+  refused on purpose.
+- **The model never uses the memory tools**: pick a model that supports tool
+  calls, and give it the system prompt from `local-agent memory tools` or
+  `MemoryClient.system_prompt`, which tells it when to search and save.
 - **`segmentation fault`**: run `LA_EMBEDDING_DEVICE=cpu local-agent serve --watch`
   to rule out the GPU backend. If it still crashes, run it with
   `PYTHONFAULTHANDLER=1` and include the printed trace in an issue.
