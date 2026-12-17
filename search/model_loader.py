@@ -16,6 +16,24 @@ _model_cache: Optional[object] = None
 _model_lock = threading.Lock()
 _model_device: Optional[str] = None
 _model_name: Optional[str] = None
+# One encode at a time. The web server and the folder watcher run in different
+# threads, and the Apple GPU backend (MPS) is not safe to call from two at once.
+_encode_lock = threading.RLock()
+
+
+def _serialize_encode(model):
+    """Make model.encode hold _encode_lock, so callers in any thread are safe."""
+    if getattr(model, "_la_encode_locked", False):
+        return model
+    raw_encode = model.encode
+
+    def encode(*args, **kwargs):
+        with _encode_lock:
+            return raw_encode(*args, **kwargs)
+
+    model.encode = encode
+    model._la_encode_locked = True
+    return model
 
 
 def _get_model_name_from_config() -> str:
@@ -57,7 +75,15 @@ def get_embedding_model(device: Optional[str] = None, model_name: Optional[str] 
         logger.error("sentence-transformers not available")
         return None
     
-    # Auto-detect device if not provided
+    # Device from the caller, then config (embedding.device), then auto-detect
+    if device is None:
+        try:
+            from .config import get_config
+            configured = str(get_config().get("embedding", {}).get("device") or "auto").lower()
+        except Exception:
+            configured = "auto"
+        if configured != "auto":
+            device = configured
     if device is None:
         if torch.backends.mps.is_available():
             device = 'mps'
@@ -90,6 +116,7 @@ def get_embedding_model(device: Optional[str] = None, model_name: Optional[str] 
                     _model_cache = SentenceTransformer(model_name, device=device)
             else:
                 _model_cache = SentenceTransformer(model_name, device=device)
+            _serialize_encode(_model_cache)
             _model_device = device
             _model_name = model_name
             logger.info(f"Model loaded successfully on {device}")

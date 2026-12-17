@@ -397,6 +397,9 @@ is the place to suggest more.
   `index.allow_exts`, and run with `-vv` to see why files are skipped.
 - **Odd results after changing the model**: run `local-agent reset-db` and
   index again.
+- **`segmentation fault`**: run `LA_EMBEDDING_DEVICE=cpu local-agent serve --watch`
+  to rule out the GPU backend. If it still crashes, run it with
+  `PYTHONFAULTHANDLER=1` and include the printed trace in an issue.
 
 ## Contributing
 

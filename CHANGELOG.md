@@ -35,6 +35,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `watchdog` is now a required dependency.
 - Web UI tabs no longer add duplicate click handlers each time a folder is
   indexed, and the footer shows the real version.
+- `embedding.device` (and `LA_EMBEDDING_DEVICE`) picks where the model runs:
+  `auto`, `mps`, `cuda` or `cpu`.
+
+### Fixed
+- Indexing PDFs with `index.extraction_workers` above 0 could crash with a
+  segmentation fault, because the PDF libraries are not thread-safe. PDFs are
+  now read one at a time.
+- Calls to the embedding model are serialized, so the web server and the folder
+  watcher never run it at the same moment from two threads.
 
 ## [1.2.0] - 2026-12-17
 

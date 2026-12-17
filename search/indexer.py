@@ -16,6 +16,7 @@ import json
 import logging
 import os
 import re
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -27,6 +28,11 @@ from .model_loader import get_embedding_model
 from .ocr import get_ocr_extractor
 from .storage import create_storage
 from .types import Chunk, IndexStats
+
+# PDFium (pypdfium2) and MuPDF are not thread-safe: two threads opening PDFs at the
+# same time can crash the whole process with a segmentation fault. Text extraction
+# runs in a thread pool, so every PDF is read under this one lock.
+_PDF_LOCK = threading.Lock()
 
 logger = logging.getLogger(__name__)
 
@@ -483,6 +489,12 @@ class BFSIndexer:
         return re.sub(r"\s+", " ", text).strip()
 
     def _extract_pdf(self, file_path: str) -> Optional[str]:
+        """Extract text from a PDF. Holds _PDF_LOCK, because the PDF libraries crash
+        when two threads use them at once."""
+        with _PDF_LOCK:
+            return self._extract_pdf_unlocked(file_path)
+
+    def _extract_pdf_unlocked(self, file_path: str) -> Optional[str]:
         """Extract text from PDF with robust pipeline and proper resource cleanup."""
         text_parts = []
         
