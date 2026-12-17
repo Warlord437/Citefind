@@ -39,7 +39,9 @@ async function fetchStatus() {
 
     if (data.status === 'ok') {
       statusBadge.querySelector('.status-text').textContent =
-        `${data.files_indexed?.toLocaleString() || 0} files • ${data.vectors_count?.toLocaleString() || 0} vectors`;
+        `${data.files_indexed?.toLocaleString() || 0} files • ${data.vectors_count?.toLocaleString() || 0} vectors${data.live_updates ? ' • live' : ''}`;
+      const versionEl = document.getElementById('appVersion');
+      if (versionEl && data.version) versionEl.textContent = `Local-Agent v${data.version}`;
     } else {
       statusBadge.classList.remove('connected');
       statusBadge.classList.add('error');
@@ -253,9 +255,13 @@ async function runIndex() {
       throw new Error(data.detail || 'Indexing failed');
     }
 
-    indexHint.textContent = `Indexed ${data.files_processed} files (${data.files_skipped} unchanged, ${data.files_removed} removed), ${data.chunks_created} chunks in ${data.duration_seconds}s`;
+    if (data.status === 'queued') {
+      indexHint.textContent = `Indexing ${data.path} in the background. It stays up to date while live updates are on. Progress shows under Folders.`;
+    } else {
+      indexHint.textContent = `Indexed ${data.files_processed} files (${data.files_skipped} unchanged, ${data.files_removed} removed), ${data.chunks_created} chunks in ${data.duration_seconds}s`;
+    }
     fetchStatus();
-    if (typeof loadVisualization === 'function') loadVisualization();
+    if (typeof refreshVisualizations === 'function') refreshVisualizations();
   } catch (err) {
     indexHint.textContent = `Error: ${err.message}`;
   } finally {
@@ -282,7 +288,7 @@ async function runIndexBrowser() {
 
     indexHint.textContent = `Indexed ${data.links_indexed} links in ${data.duration_seconds}s${data.errors ? ` (${data.errors} errors)` : ''}`;
     fetchStatus();
-    if (typeof loadVisualization === 'function') loadVisualization();
+    if (typeof refreshVisualizations === 'function') refreshVisualizations();
   } catch (err) {
     indexHint.textContent = `Error: ${err.message}`;
   } finally {

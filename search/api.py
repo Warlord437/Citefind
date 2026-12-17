@@ -299,6 +299,14 @@ def get_api(config: Dict[str, Any] = None) -> SearchAPI:
         return _api_instance
 
 
+def clear_cache() -> None:
+    """Forget cached search results, for example after the index changed."""
+    with _api_lock:
+        api = _api_instance
+    if api is not None:
+        api.clear_cache()
+
+
 def reset_api() -> None:
     """Drop the process-wide API instance (used by tests and after config changes)."""
     global _api_instance
