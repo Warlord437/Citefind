@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Search results show the file type, file name and folder up front, with the
+  score as a pill; results now sit above the folder map and filters start
+  folded. Search time reads in milliseconds.
+- Snippets no longer highlight common words such as "the" and "is".
+- README and landing page: demo GIF, new screenshots made on sample files,
+  a screenshot grid and a how-it-works diagram.
+
 ### Added
 - Memory for any AI model: `search_memory`, `save_memory` and `forget_memory`
   tools that let Claude, OpenAI, Groq, Ollama and other models save notes,
