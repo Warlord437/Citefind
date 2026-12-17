@@ -127,13 +127,32 @@
             <span class="legend-dot" style="background:#0ea5e9" title="Browser links"></span> links
           </div>
           <div class="viz-tabs" role="tablist">
-            <button type="button" class="viz-tab active" data-view="3d" role="tab">3D Graph</button>
+            <button type="button" class="viz-tab active" data-view="folders" role="tab" title="Your folders, sized by number of files">Folders</button>
+            <button type="button" class="viz-tab" data-view="3d" role="tab">3D Graph</button>
             <button type="button" class="viz-tab" data-view="categories" role="tab" title="AI-categorized by content">Categories</button>
             <button type="button" class="viz-tab" data-view="analytics" role="tab" title="Metrics & analytics">Analytics</button>
           </div>
         </div>
         <div class="viz-container" id="vizContainer">
-          <div id="graph3d" class="graph-3d"></div>
+          <div id="foldersView" class="folders-view">
+            <div class="folders-top">
+              <nav class="folder-crumbs" id="folderCrumbs" aria-label="Folder path"></nav>
+              <div class="folder-legend" id="folderLegend"></div>
+            </div>
+            <div class="folders-body">
+              <div class="folder-map" id="folderMap"><div class="viz-empty">Loading...</div></div>
+              <aside class="folder-panel">
+                <div class="watch-bar">
+                  <span class="watch-status" id="watchStatus"></span>
+                  <button type="button" class="watch-toggle" id="watchToggle" data-running="0">Start live updates</button>
+                </div>
+                <div id="watchFeed"></div>
+                <h3 class="panel-title">Files in this folder</h3>
+                <div id="folderFiles"><p class="panel-empty">Click a block to open a folder.</p></div>
+              </aside>
+            </div>
+          </div>
+          <div id="graph3d" class="graph-3d" style="display: none;"></div>
           <div id="categoriesView" class="categories-view" style="display: none;"></div>
           <div id="analyticsView" class="analytics-view" style="display: none;"></div>
         </div>
@@ -158,7 +177,7 @@
     </main>
 
     <footer class="footer">
-      <span>Local-Agent v1.0</span>
+      <span id="appVersion">Local-Agent</span>
       <span>·</span>
       <span>100% local · No cloud · Your data stays on your machine</span>
     </footer>
@@ -166,6 +185,7 @@
 
   <script src="https://unpkg.com/3d-force-graph@1.73.3/dist/3d-force-graph.min.js"></script>
   <script src="/static/js/app.js"></script>
+  <script src="/static/js/folders.js"></script>
   <script src="/static/js/visualization.js"></script>
 </body>
 </html>

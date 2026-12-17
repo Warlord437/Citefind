@@ -13,7 +13,8 @@ let graphInstance = null;
 async function loadVisualization() {
   const container = document.getElementById('graph3d');
   const categoriesEl = document.getElementById('categoriesView');
-  const hint = document.getElementById('vizHint');
+  // The hint line belongs to the Folders tab while that tab is open.
+  const hint = currentView === 'folders' ? { textContent: '' } : document.getElementById('vizHint');
 
   try {
     // Phase 1: fast load without AI labels (instant display)
@@ -47,21 +48,6 @@ async function loadVisualization() {
       })
       .catch(() => {});
 
-    // Tab switching
-    const analyticsEl = document.getElementById('analyticsView');
-    document.querySelectorAll('.viz-tab').forEach((tab) => {
-      tab.addEventListener('click', () => {
-        document.querySelectorAll('.viz-tab').forEach((t) => t.classList.remove('active'));
-        tab.classList.add('active');
-        const view = tab.dataset.view;
-        document.getElementById('graph3d').style.display = view === '3d' ? 'block' : 'none';
-        document.getElementById('categoriesView').style.display = view === 'categories' ? 'block' : 'none';
-        if (analyticsEl) {
-          analyticsEl.style.display = view === 'analytics' ? 'block' : 'none';
-          if (view === 'analytics') loadAnalytics(analyticsEl);
-        }
-      });
-    });
   } catch (err) {
     hint.textContent = `Error: ${err.message}`;
     container.innerHTML = `<div class="viz-empty viz-error">${escapeHtml(err.message)}</div>`;
@@ -247,15 +233,53 @@ async function loadAnalytics(container) {
   }
 }
 
+let graphLoaded = false;
+let currentView = 'folders';
+
+function showView(view) {
+  currentView = view;
+  document.querySelectorAll('.viz-tab').forEach((t) => t.classList.toggle('active', t.dataset.view === view));
+  const panes = { folders: 'foldersView', '3d': 'graph3d', categories: 'categoriesView', analytics: 'analyticsView' };
+  Object.entries(panes).forEach(([name, id]) => {
+    const el = document.getElementById(id);
+    if (el) el.style.display = name === view ? (name === 'folders' ? 'flex' : 'block') : 'none';
+  });
+  const hint = document.getElementById('vizHint');
+  const legend = document.querySelector('.viz-legend');
+  if (legend) legend.style.visibility = view === '3d' ? 'visible' : 'hidden';
+  if (view === 'folders') {
+    if (hint) hint.textContent = 'Each block is a folder, sized by how many files it holds and colored by its most common file type. Click to open it.';
+    if (typeof loadFolders === 'function') loadFolders();
+    if (typeof startFolderPolling === 'function') startFolderPolling();
+  } else if (view === '3d' || view === 'categories') {
+    if (!graphLoaded) {
+      graphLoaded = true;
+      if (hint) hint.textContent = 'Loading...';
+      loadVisualization();
+    }
+  } else if (view === 'analytics') {
+    loadAnalytics(document.getElementById('analyticsView'));
+  }
+}
+
+// Called after indexing: redraw whatever has already been loaded.
+function refreshVisualizations() {
+  if (typeof loadFolders === 'function') loadFolders();
+  if (graphLoaded) loadVisualization();
+}
+
 // Lazy load when viz section scrolls into view (faster initial page load)
 function initVizWhenVisible() {
   const section = document.getElementById('vizSection');
   if (!section) return;
+  document.querySelectorAll('.viz-tab').forEach((tab) => {
+    tab.addEventListener('click', () => showView(tab.dataset.view));
+  });
   const io = new IntersectionObserver(
     (entries) => {
       if (entries[0].isIntersecting) {
         io.disconnect();
-        loadVisualization();
+        showView(currentView);
       }
     },
     { rootMargin: '100px', threshold: 0 }

@@ -994,6 +994,21 @@ class Catalog:
         return [(r["file_id"], r["path"]) for r in rows
                 if r["path"] == root or r["path"].startswith(prefix)]
 
+    def file_rows(self, under: Optional[str] = None) -> List[Dict[str, Any]]:
+        """path, size and mtime of every indexed local file, optionally only below ``under``."""
+        if under:
+            root = str(under).rstrip("/\\") or "/"
+            prefix = root if root.endswith(("/", "\\")) else root + os.sep
+            escaped = prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            rows = self.conn.execute(
+                "SELECT path, size, mtime FROM files WHERE path LIKE ? ESCAPE '\\'", (escaped + "%",)
+            ).fetchall()
+            return [dict(r) for r in rows if r["path"].startswith(prefix)]
+        rows = self.conn.execute(
+            "SELECT path, size, mtime FROM files WHERE path NOT LIKE 'browser:%'"
+        ).fetchall()
+        return [dict(r) for r in rows]
+
     def is_indexed_path(self, path: str) -> bool:
         return self.conn.execute("SELECT 1 FROM files WHERE path = ?", (path,)).fetchone() is not None
 

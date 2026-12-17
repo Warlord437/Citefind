@@ -1,0 +1,87 @@
+"""The MCP server that lets AI assistants search the index."""
+
+import asyncio
+import json
+
+import pytest
+
+pytest.importorskip("mcp")
+
+from search.indexer import run_complete_index  # noqa: E402
+from search.mcp_server import LocalBackend, build_server  # noqa: E402
+
+
+def _call(server, name, args):
+    result = asyncio.run(server.call_tool(name, args))
+    content = result.content if hasattr(result, "content") else result
+    if isinstance(content, tuple):  # mcp 1.x returns (content, structured)
+        content = content[0]
+    if getattr(result, "isError", False) or getattr(result, "is_error", False):
+        raise RuntimeError(content[0].text)
+    return [json.loads(c.text) for c in content]
+
+
+def test_tools_are_listed(config):
+    server = build_server(config, backend=LocalBackend(config))
+    names = {t.name for t in asyncio.run(server.list_tools())}
+    assert names == {"search_files", "read_file", "list_folders", "index_status"}
+
+
+def test_search_read_and_folders(config, docs):
+    run_complete_index([str(docs)], config=config)
+    server = build_server(config, backend=LocalBackend(config))
+
+    hits = _call(server, "search_files", {"query": "spaghetti basil", "limit": 3})
+    hits = hits[0] if hits and isinstance(hits[0], list) else hits
+    assert hits[0]["path"].endswith("pasta.txt")
+
+    text = _call(server, "read_file", {"path": hits[0]["path"]})[0]
+    assert "tomato" in text["text"]
+
+    tree = _call(server, "list_folders", {})[0]
+    assert tree["files"] == 3
+
+    status = _call(server, "index_status", {})[0]
+    assert status["files_indexed"] == 3
+
+
+def test_read_file_refuses_unindexed_paths(config, docs):
+    run_complete_index([str(docs)], config=config)
+    server = build_server(config, backend=LocalBackend(config))
+    with pytest.raises(Exception):
+        _call(server, "read_file", {"path": str(docs / ".hidden" / "secret.txt")})
+
+
+def test_http_backend_talks_to_a_running_server(config, docs):
+    """With `local-agent serve` running, the MCP server goes through its API."""
+    import socket
+    import threading
+    import time
+
+    import uvicorn
+
+    from search.mcp_server import HttpBackend
+    from web.server import app
+
+    run_complete_index([str(docs)], config=config)
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    try:
+        deadline = time.monotonic() + 20
+        while not server.started and time.monotonic() < deadline:
+            time.sleep(0.05)
+        backend = HttpBackend(f"http://127.0.0.1:{port}")
+        hits = backend.search("quarterly budget hiring", 3, {"file_ext": [".txt"]})
+        assert hits and hits[0]["path"].endswith("budget.txt")
+        assert "marketing" in backend.read(hits[0]["path"], 1000)["text"]
+        with pytest.raises(ValueError):
+            backend.read(str(docs / ".hidden" / "secret.txt"), 1000)
+        assert backend.folders(None, 2)["files"] == 3
+        assert backend.status()["files_indexed"] == 3
+    finally:
+        server.should_exit = True
+        thread.join(10)

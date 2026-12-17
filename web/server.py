@@ -34,9 +34,39 @@ from search import __version__
 from search.config import get_config
 
 
+_watcher = None  # LiveIndexer when the server keeps the index up to date
+
+
+def get_watcher():
+    return _watcher
+
+
+def start_watcher(roots: Optional[List[str]] = None):
+    """Start watching folders (index.paths and saved ones by default)."""
+    global _watcher
+    from search.watcher import LiveIndexer, load_watch_roots
+
+    if _watcher is not None:
+        return _watcher
+    config = get_config()
+    roots = roots or load_watch_roots(config)
+    if not roots:
+        raise ValueError("No folders to watch: set index.paths in config.yaml or index a folder first")
+    _watcher = LiveIndexer(roots, config).start()
+    return _watcher
+
+
+def stop_watcher():
+    global _watcher
+    if _watcher is not None:
+        _watcher.stop()
+        _watcher = None
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    """Warm up the embedding model so the first search is fast, and close storage on exit."""
+    """Warm up the embedding model so the first search is fast, start the folder
+    watcher when enabled, and close storage on exit."""
     try:
         from search.model_loader import get_embedding_model
         model = get_embedding_model(model_name=get_config().get("embedding", {}).get("model"))
@@ -44,7 +74,13 @@ async def lifespan(_app: FastAPI):
             model.encode(["warmup"], convert_to_tensor=False)
     except Exception:
         pass
+    if get_config().get("watch", {}).get("enabled"):
+        try:
+            start_watcher()
+        except Exception as e:
+            print(f"Folder watching is off: {e}", file=sys.stderr)
     yield
+    stop_watcher()
     try:
         from search.storage import close_storage
         close_storage()
@@ -103,8 +139,11 @@ def get_status() -> Dict[str, Any]:
         stats = catalog.get_file_stats()
         point_count = qdrant.count() if qdrant.client is not None else 0
 
+        watcher = get_watcher()
         return {
             "status": "ok",
+            "version": __version__,
+            "live_updates": bool(watcher and watcher.status().get("running")),
             "qdrant_connected": qdrant.client is not None,
             "qdrant_backend": qdrant.backend,
             "files_indexed": stats.get("total_files", 0),
@@ -203,6 +242,17 @@ def start_index(request: IndexRequest) -> Dict[str, Any]:
             raise HTTPException(status_code=400, detail=err)
         if not Path(resolved).is_dir():
             raise HTTPException(status_code=400, detail="Path must be a folder")
+
+        watcher = get_watcher()
+        if watcher is not None:
+            # Index in the background and keep the folder up to date from now on.
+            from search.watcher import remember_watch_root
+            remember_watch_root(get_config(), str(resolved))
+            if not watcher.add_root(str(resolved)):
+                watcher.notify(str(resolved))
+            return {"status": "queued", "path": str(resolved), "watching": True,
+                    "files_processed": 0, "files_skipped": 0, "files_removed": 0,
+                    "chunks_created": 0, "errors": 0, "duration_seconds": 0}
 
         stats = run_complete_index([str(resolved)], config=get_config())
         get_api().clear_cache()
@@ -508,6 +558,88 @@ def index_browser() -> Dict[str, Any]:
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+
+# --------------------------------------------------------------- folders
+
+@app.get("/api/folders")
+def get_folders(path: Optional[str] = None, depth: int = 4) -> Dict[str, Any]:
+    """Folder tree of indexed files, with counts, sizes and file types."""
+    from search.folders import build_folder_tree
+    from search.storage import create_storage
+
+    _, catalog = create_storage(get_config())
+    depth = max(1, min(depth, 8))
+    rows = catalog.file_rows(under=path) if path else catalog.file_rows()
+    tree = build_folder_tree(rows, start=path, max_depth=depth)
+    watcher = get_watcher()
+    return {"tree": tree, "watch_version": watcher.version if watcher else None}
+
+
+@app.get("/api/folder-files")
+def get_folder_files(path: str, limit: int = 500) -> Dict[str, Any]:
+    """Indexed files directly inside one folder."""
+    from search.folders import files_in_folder
+    from search.storage import create_storage
+
+    _, catalog = create_storage(get_config())
+    folder = os.path.abspath(os.path.expanduser(path))
+    files = files_in_folder(catalog.file_rows(under=folder), folder, limit=max(1, min(limit, 2000)))
+    return {"path": folder, "files": files}
+
+
+@app.get("/api/file-text")
+def get_file_text(path: str, max_chars: int = 20000) -> Dict[str, Any]:
+    """Text of an indexed file, for AI tools. Only indexed files can be read."""
+    from search.storage import create_storage
+
+    _, catalog = create_storage(get_config())
+    if not catalog.is_indexed_path(path):
+        raise HTTPException(status_code=404, detail="Not an indexed file")
+    from search.indexer import BFSIndexer
+
+    text = BFSIndexer(get_config())._extract_text(path) or ""
+    max_chars = max(100, min(max_chars, 200000))
+    return {"path": path, "text": text[:max_chars], "truncated": len(text) > max_chars, "chars": len(text)}
+
+
+# ----------------------------------------------------------------- watch
+
+class WatchRequest(BaseModel):
+    paths: Optional[List[str]] = None
+
+
+@app.get("/api/watch")
+def watch_status() -> Dict[str, Any]:
+    watcher = get_watcher()
+    if watcher is None:
+        return {"running": False, "state": "stopped", "roots": [], "recent_changes": [], "version": 0}
+    return watcher.status()
+
+
+@app.post("/api/watch/start")
+def watch_start(request: WatchRequest) -> Dict[str, Any]:
+    try:
+        roots = None
+        if request.paths:
+            from search.validation import sanitize_file_path
+            roots = []
+            for p in request.paths:
+                resolved, err = sanitize_file_path(p, must_exist=True)
+                if err or not Path(resolved).is_dir():
+                    raise HTTPException(status_code=400, detail=err or f"Not a folder: {p}")
+                roots.append(str(resolved))
+        return start_watcher(roots).status()
+    except HTTPException:
+        raise
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/watch/stop")
+def watch_stop() -> Dict[str, Any]:
+    stop_watcher()
+    return {"running": False}
 
 
 # Serve static files
