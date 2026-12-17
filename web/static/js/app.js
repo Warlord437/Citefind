@@ -102,7 +102,7 @@ async function search(page = 1) {
     // Update stats
     statsBar.textContent = data.error
       ? `Error: ${data.error}`
-      : `Found ${data.total_hits?.toLocaleString() || 0} results in ${(data.search_time || 0).toFixed(2)}s${data.cache_hit ? ' (cached)' : ''}`;
+      : `${(data.total_hits || 0).toLocaleString()} result${data.total_hits === 1 ? '' : 's'} in ${formatDuration(data.search_time || 0)}${data.cache_hit ? ' (cached)' : ''}`;
 
     // Render results
     if (!data.items || data.items.length === 0) {
@@ -153,6 +153,10 @@ function escapeHtml(text) {
 }
 
 // Snippets mark matched words as **word**. Escape first, then turn the markers into <mark>.
+function formatDuration(seconds) {
+  return seconds < 1 ? `${Math.max(1, Math.round(seconds * 1000))} ms` : `${seconds.toFixed(2)} s`;
+}
+
 function renderSnippet(text) {
   return escapeHtml(text).replace(/\*\*(.+?)\*\*/g, '<mark>$1</mark>');
 }
@@ -201,31 +205,51 @@ function getTargetUrl(path) {
   return null;
 }
 
+function splitPath(path) {
+  const clean = String(path || '').replace(/\\/g, '/');
+  const i = clean.lastIndexOf('/');
+  return i === -1 ? { name: clean, folder: '' } : { name: clean.slice(i + 1), folder: clean.slice(0, i) };
+}
+
+function shortenFolder(folder, maxLen = 64) {
+  let f = folder.replace(/^\/(Users|home)\/[^/]+/, '~');
+  if (f.length <= maxLen) return f;
+  return '…' + f.slice(-(maxLen - 1));
+}
+
+const TYPE_LABELS = { markdown: 'MD', text: 'TXT', pdf: 'PDF', docx: 'DOCX', html: 'HTML', rtf: 'RTF', image: 'IMG' };
+
 function renderResultCard(hit) {
   const type = getResultType(hit.path);
   const targetUrl = getTargetUrl(hit.path);
-  const displayPath = shortenPath(hit.path);
   const snippet = renderSnippet(hit.snippet || '(no snippet)');
+  const score = `<span class="result-score" title="Relevance">${Math.min(100, Number(hit.score) * 100).toFixed(0)}%</span>`;
+  const ft = String(hit.file_type || '').toLowerCase();
+  const badge = `<span class="result-type" data-type="${escapeHtml(ft)}">${escapeHtml(TYPE_LABELS[ft] || ft.slice(0, 4).toUpperCase() || 'FILE')}</span>`;
 
-  let pathEl;
+  let title;
+  let sub;
+  let action = '';
   if (type === 'web' && targetUrl) {
-    pathEl = `<a href="${escapeHtml(targetUrl)}" target="_blank" rel="noopener" class="result-path-link" title="${escapeHtml(hit.path)}">${escapeHtml(displayPath)} ↗</a>`;
+    title = `<a href="${escapeHtml(targetUrl)}" target="_blank" rel="noopener" class="result-title result-path-link" title="${escapeHtml(hit.path)}">${escapeHtml(shortenPath(hit.path))} ↗</a>`;
+    sub = '';
   } else if (type === 'local') {
-    pathEl = `<span class="result-path" title="${escapeHtml(hit.path)}">${escapeHtml(displayPath)}</span>
-              <button type="button" class="open-file-btn" data-path="${escapeHtml(hit.path)}" title="Open file">Open</button>`;
+    const { name, folder } = splitPath(hit.path);
+    title = `<span class="result-title" title="${escapeHtml(hit.path)}">${escapeHtml(name)}</span>`;
+    sub = `<span class="result-folder" title="${escapeHtml(folder)}">${escapeHtml(shortenFolder(folder))}</span>`;
+    action = `<button type="button" class="open-file-btn" data-path="${escapeHtml(hit.path)}" title="Open file">Open</button>`;
   } else {
-    // email: show context, no redirect link
-    pathEl = `<span class="result-path result-path-email" title="${escapeHtml(hit.path)}">${escapeHtml(displayPath)}</span>
-              <span class="result-badge">email</span>`;
+    title = `<span class="result-title result-path-email" title="${escapeHtml(hit.path)}">${escapeHtml(shortenPath(hit.path))}</span>`;
+    sub = '<span class="result-badge">email</span>';
   }
 
   return `
     <article class="result-card" data-type="${type}">
       <div class="result-header">
-        <span class="result-path-wrap">${pathEl}</span>
-        <span class="result-score">${(Number(hit.score) * 100).toFixed(0)}% match</span>
+        ${badge}
+        <div class="result-heading">${title}${sub}</div>
+        <div class="result-actions">${score}${action}</div>
       </div>
-      <div class="result-meta">${escapeHtml(hit.file_type)}</div>
       <div class="result-snippet">${snippet}</div>
     </article>
   `;
@@ -364,15 +388,22 @@ function resetFilters() {
   applyPreset('all');
 }
 
+function setFiltersOpen(open) {
+  filtersCard.classList.toggle('collapsed', !open);
+  filtersToggle.classList.toggle('expanded', open);
+  filtersToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+}
+
 if (filtersToggle && filtersCard) {
   filtersToggle.addEventListener('click', () => {
-    filtersCard.classList.toggle('collapsed');
-    const expanded = !filtersCard.classList.contains('collapsed');
-    filtersToggle.classList.toggle('expanded', expanded);
-    filtersToggle.setAttribute('aria-expanded', expanded);
+    const open = filtersCard.classList.contains('collapsed');
+    setFiltersOpen(open);
+    try { localStorage.setItem('la.filtersOpen', open ? '1' : '0'); } catch (e) { /* private mode */ }
   });
-  filtersToggle.classList.add('expanded');
-  filtersToggle.setAttribute('aria-expanded', 'true');
+  // Closed by default so results sit right under the search box; remember the user's choice.
+  let saved = null;
+  try { saved = localStorage.getItem('la.filtersOpen'); } catch (e) { /* private mode */ }
+  setFiltersOpen(saved === '1');
 }
 
 if (filtersReset) filtersReset.addEventListener('click', resetFilters);

@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="430" viewBox="0 0 1200 430" role="img" aria-label="How Local-Agent works: your files are watched and indexed on your computer, then searched by people in the web UI and command line, and by AI models through MCP, an OpenAPI tool server and the JSON API.">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0d1117"/>
+      <stop offset="1" stop-color="#151a2e"/>
+    </linearGradient>
+    <linearGradient id="core" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#6d5efc"/>
+      <stop offset="1" stop-color="#18b8a6"/>
+    </linearGradient>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#5c6b8a"/>
+    </marker>
+    <style>
+      .t { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #e6edf3; }
+      .s { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #8b949e; font-size: 14px; }
+      .h { font-size: 13px; font-weight: 700; letter-spacing: 1.5px; fill: #22d3c7; }
+      .box { fill: #161b22; stroke: #30363d; stroke-width: 1.5; }
+      .ln { stroke: #5c6b8a; stroke-width: 2; fill: none; }
+    </style>
+  </defs>
+  <rect width="1200" height="430" rx="20" fill="url(#bg)"/>
+
+  <!-- your computer boundary -->
+  <rect x="24" y="24" width="1152" height="382" rx="16" fill="none" stroke="#22d3c7" stroke-opacity="0.35" stroke-dasharray="7 7" stroke-width="1.5"/>
+  <text x="48" y="54" class="t h">EVERYTHING RUNS ON YOUR COMPUTER</text>
+
+  <!-- files -->
+  <text x="60" y="100" class="t h">YOUR FILES</text>
+  <g>
+    <rect x="60" y="116" width="230" height="46" rx="10" class="box"/>
+    <text x="80" y="145" class="t" font-size="16">PDF, Word, Markdown</text>
+    <rect x="60" y="174" width="230" height="46" rx="10" class="box"/>
+    <text x="80" y="203" class="t" font-size="16">HTML, text, RTF</text>
+    <rect x="60" y="232" width="230" height="46" rx="10" class="box"/>
+    <text x="80" y="261" class="t" font-size="16">Bookmarks, history</text>
+    <rect x="60" y="290" width="230" height="46" rx="10" class="box"/>
+    <text x="80" y="319" class="t" font-size="16">Scans (optional OCR)</text>
+  </g>
+
+  <path d="M300 226 H392" class="ln" marker-end="url(#ar)"/>
+  <text x="306" y="214" class="s">watch</text>
+
+  <!-- core -->
+  <rect x="402" y="92" width="396" height="268" rx="16" fill="#11151f" stroke="url(#core)" stroke-width="2.5"/>
+  <text x="430" y="128" class="t" font-size="20" font-weight="700">Local-Agent</text>
+  <g>
+    <rect x="430" y="146" width="164" height="58" rx="10" class="box"/>
+    <text x="446" y="171" class="t" font-size="15" font-weight="600">Live indexer</text>
+    <text x="446" y="192" class="s">updates on save</text>
+    <rect x="608" y="146" width="164" height="58" rx="10" class="box"/>
+    <text x="624" y="171" class="t" font-size="15" font-weight="600">Embeddings</text>
+    <text x="624" y="192" class="s">MiniLM, offline</text>
+    <rect x="430" y="216" width="164" height="58" rx="10" class="box"/>
+    <text x="446" y="241" class="t" font-size="15" font-weight="600">Hybrid search</text>
+    <text x="446" y="262" class="s">vectors + BM25</text>
+    <rect x="608" y="216" width="164" height="58" rx="10" class="box"/>
+    <text x="624" y="241" class="t" font-size="15" font-weight="600">AI memory</text>
+    <text x="624" y="262" class="s">notes per agent</text>
+    <rect x="430" y="286" width="342" height="52" rx="10" class="box"/>
+    <text x="446" y="317" class="t" font-size="15" font-weight="600">Qdrant (embedded) + SQLite FTS5</text>
+  </g>
+
+  <path d="M808 176 H900" class="ln" marker-end="url(#ar)"/>
+  <path d="M808 276 H900" class="ln" marker-end="url(#ar)"/>
+
+  <!-- people -->
+  <text x="910" y="100" class="t h">FOR YOU</text>
+  <rect x="910" y="116" width="240" height="46" rx="10" class="box"/>
+  <text x="930" y="145" class="t" font-size="16">Web UI, folder map, 3D map</text>
+  <rect x="910" y="170" width="240" height="46" rx="10" class="box"/>
+  <text x="930" y="199" class="t" font-size="16">Command line</text>
+
+  <!-- models -->
+  <text x="910" y="250" class="t h">FOR AI MODELS</text>
+  <rect x="910" y="264" width="240" height="46" rx="10" class="box"/>
+  <text x="930" y="293" class="t" font-size="16">MCP: Claude, Cursor</text>
+  <rect x="910" y="318" width="240" height="46" rx="10" class="box"/>
+  <text x="930" y="347" class="t" font-size="16">Tools API: Ollama, Groq</text>
+</svg>
