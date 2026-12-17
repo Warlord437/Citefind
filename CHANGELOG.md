@@ -35,6 +35,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `watchdog` is now a required dependency.
 - Web UI tabs no longer add duplicate click handlers each time a folder is
   indexed, and the footer shows the real version.
+- Indexing progress: while the watcher indexes, the web UI shows a progress
+  bar under the search box with files read and indexed and the file being
+  read, and the terminal prints a line every few seconds and a summary at the
+  end. `/api/watch` reports `progress` and `last_scan`.
 - `embedding.device` (and `LA_EMBEDDING_DEVICE`) picks where the model runs:
   `auto`, `mps`, `cuda` or `cpu`.
 
@@ -42,6 +46,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Indexing PDFs with `index.extraction_workers` above 0 could crash with a
   segmentation fault, because the PDF libraries are not thread-safe. PDFs are
   now read one at a time.
+- The terminal is no longer flooded with pdfminer font warnings, the Hugging
+  Face notice about unauthenticated downloads, or Qdrant's version warning
+  when no Qdrant server is running.
 - Calls to the embedding model are serialized, so the web server and the folder
   watcher never run it at the same moment from two threads.
 

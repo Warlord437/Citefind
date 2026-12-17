@@ -42,6 +42,15 @@
           <button type="button" id="searchBtn" class="btn-primary">Search</button>
         </div>
 
+        <div class="index-progress" id="indexProgress" role="status" aria-live="polite" hidden>
+          <div class="ip-head">
+            <span class="ip-title" id="ipTitle">Indexing</span>
+            <span class="ip-counts" id="ipCounts"></span>
+          </div>
+          <div class="ip-track"><div class="ip-bar"></div></div>
+          <div class="ip-current" id="ipCurrent"></div>
+        </div>
+
         <div class="index-section">
           <details class="index-details">
             <summary>Index folders or browser</summary>

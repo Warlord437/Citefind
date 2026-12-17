@@ -266,8 +266,9 @@ async function refreshWatch() {
     const w = await res.json();
     btn.dataset.running = w.running ? '1' : '0';
     btn.textContent = w.running ? 'Stop live updates' : 'Start live updates';
+    const prog = w.progress ? ` · ${w.progress.read || 0} read, ${w.progress.indexed || 0} indexed` : '';
     statusEl.innerHTML = w.running
-      ? `<span class="live-dot"></span> Live: ${escapeHtml(w.state || 'watching')} · ${(w.roots || []).length} folder${(w.roots || []).length === 1 ? '' : 's'}`
+      ? `<span class="live-dot"></span> Live: ${escapeHtml(w.state || 'watching')}${prog} · ${(w.roots || []).length} folder${(w.roots || []).length === 1 ? '' : 's'}`
       : 'Live updates are off. New and changed files are picked up when you index again.';
     const changes = w.recent_changes || [];
     feedEl.innerHTML = changes.length
@@ -305,6 +306,81 @@ async function toggleWatch() {
   }
 }
 
+const progressState = { timer: null, wasIndexing: false, doneUntil: 0, statusAt: 0 };
+
+function shortPath(path, folder) {
+  if (!path) return '';
+  let rel = path;
+  if (folder && path.startsWith(folder)) rel = path.slice(folder.length).replace(/^[\\/]/, '');
+  return rel.length > 80 ? `...${rel.slice(-77)}` : rel;
+}
+
+function fmtDuration(seconds) {
+  const s = Math.max(0, Math.round(seconds));
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  return m < 60 ? `${m}m ${s % 60}s` : `${Math.floor(m / 60)}h ${m % 60}m`;
+}
+
+const TASK_LABELS = {
+  'first scan': 'Indexing your files',
+  rescan: 'Checking for changes',
+  'new folder': 'Indexing a new folder',
+  update: 'Updating changed files',
+};
+
+function renderProgress(w) {
+  const el = document.getElementById('indexProgress');
+  if (!el) return;
+  const p = w && w.progress;
+  if (p) {
+    const folder = p.folder || '';
+    const label = TASK_LABELS[p.task] || 'Indexing';
+    el.hidden = false;
+    el.classList.remove('ip-done');
+    document.getElementById('ipTitle').textContent = `${label}: ${folder.split(/[\\/]/).pop() || folder}`;
+    document.getElementById('ipTitle').title = folder;
+    document.getElementById('ipCounts').textContent =
+      `${p.read || 0} read · ${p.indexed || 0} indexed · ${fmtDuration(Date.now() / 1000 - p.started)}`;
+    document.getElementById('ipCurrent').textContent = p.current ? `Reading ${shortPath(p.current, folder)}` : 'Looking through folders...';
+    progressState.wasIndexing = true;
+    // Keep the file count in the header moving while the index grows.
+    if (typeof fetchStatus === 'function' && Date.now() - progressState.statusAt > 10000) {
+      progressState.statusAt = Date.now();
+      fetchStatus();
+    }
+    return;
+  }
+  if (progressState.wasIndexing && w && w.last_scan) {
+    const s = w.last_scan;
+    progressState.wasIndexing = false;
+    progressState.doneUntil = Date.now() + 8000;
+    el.hidden = false;
+    el.classList.add('ip-done');
+    document.getElementById('ipTitle').textContent = 'Index up to date';
+    document.getElementById('ipCounts').textContent = `${s.indexed} indexed in ${fmtDuration(s.seconds)}`;
+    document.getElementById('ipCurrent').textContent = 'Watching for new and changed files.';
+    if (typeof fetchStatus === 'function') fetchStatus();
+    if (typeof refreshVisualizations === 'function') refreshVisualizations();
+    return;
+  }
+  progressState.wasIndexing = false;
+  if (Date.now() > progressState.doneUntil) el.hidden = true;
+}
+
+async function pollProgress() {
+  let w = null;
+  try {
+    const res = await fetch(folderApi('/api/watch'));
+    if (res.ok) w = await res.json();
+  } catch (err) {
+    w = null;
+  }
+  renderProgress(w);
+  const busy = w && w.progress;
+  progressState.timer = setTimeout(pollProgress, document.hidden ? 10000 : busy ? 1500 : 4000);
+}
+
 function startFolderPolling() {
   if (folderState.pollTimer) return;
   refreshWatch();
@@ -315,6 +391,7 @@ function startFolderPolling() {
 }
 
 function initFolders() {
+  if (!progressState.timer) pollProgress();
   const btn = document.getElementById('watchToggle');
   if (btn) btn.addEventListener('click', toggleWatch);
   let resizeTimer = null;

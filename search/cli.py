@@ -261,7 +261,7 @@ def _cmd_daemon(args) -> int:
 # --------------------------------------------------------------------- watch
 
 def _cmd_watch(args) -> int:
-    from .watcher import LiveIndexer, load_watch_roots
+    from .watcher import LiveIndexer, console_progress, load_watch_roots
 
     config = _load_config(args)
     if args.debounce is not None:
@@ -279,7 +279,7 @@ def _cmd_watch(args) -> int:
         detail = f"  ({change['detail']})" if change.get("detail") else ""
         print(f"{time.strftime('%H:%M:%S')}  {change['action']:<10} {change['path']}{detail}", flush=True)
 
-    watcher = LiveIndexer(roots, config, on_change=show).start(initial_scan=not args.no_initial_scan)
+    watcher = LiveIndexer(roots, config, on_change=show, on_progress=console_progress()).start(initial_scan=not args.no_initial_scan)
     print(f"Watching {', '.join(watcher.roots)} ({watcher.mode}). Press Ctrl+C to stop.")
     if not args.no_initial_scan:
         print("Checking for changes since the last run first...")
