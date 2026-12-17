@@ -193,3 +193,71 @@ def test_live_update_clears_cached_results(config, docs):
         assert _wait_for(lambda: str(note) in _paths(api.run("walrus iceberg expedition")))
     finally:
         live.stop()
+
+
+def test_first_scan_reports_progress_and_a_summary(config, docs):
+    import io
+
+    from search.watcher import LiveIndexer, console_progress
+
+    events = []
+    out = io.StringIO()
+    printer = console_progress(stream=out, every=0)
+
+    def on_progress(p):
+        events.append(p)
+        printer(p)
+
+    w = LiveIndexer([str(docs)], config, on_progress=on_progress).start()
+    try:
+        assert _wait_for(lambda: w.last_scan is not None)
+        assert w.status()["progress"] is None
+    finally:
+        w.stop()
+
+    assert events[0]["task"] == "first scan" and events[0]["read"] == 0
+    reading = [e for e in events if e.get("current") and not e.get("done")]
+    assert [e["read"] for e in reading] == list(range(1, len(reading) + 1))
+    assert events[-1]["done"] and events[-1]["indexed"] == 3
+    assert w.last_scan["indexed"] == 3 and w.last_scan["task"] == "first scan"
+    assert not any(k.startswith("_") for e in events for k in e)
+
+    text = out.getvalue()
+    assert "Indexing" in text and "files read, " in text
+    assert "Index up to date" in text and "3 new or changed files indexed" in text
+
+
+def test_progress_is_visible_while_a_scan_runs(config, docs, monkeypatch):
+    import threading
+
+    from search import indexer as indexer_mod
+    from search.watcher import LiveIndexer
+
+    gate = threading.Event()
+    real = indexer_mod.BFSIndexer._extract_text
+
+    def slow(self, path):
+        gate.wait(10)
+        return real(self, path)
+
+    monkeypatch.setattr(indexer_mod.BFSIndexer, "_extract_text", slow)
+    w = LiveIndexer([str(docs)], config).start()
+    try:
+        assert _wait_for(lambda: w.status()["progress"] is not None)
+        p = w.status()["progress"]
+        assert p["task"] == "first scan" and p["folder"] == str(docs.resolve())
+        assert w.status()["state"] == "indexing"
+        gate.set()
+        assert _wait_for(lambda: w.status()["progress"] is None)
+        assert w.status()["state"] == "watching"
+    finally:
+        gate.set()
+        w.stop()
+
+
+def test_pdfminer_warnings_are_quiet():
+    import logging
+
+    import search.indexer  # noqa: F401  (sets the level on import)
+
+    assert logging.getLogger("pdfminer.pdffont").getEffectiveLevel() >= logging.ERROR
