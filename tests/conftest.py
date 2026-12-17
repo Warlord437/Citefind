@@ -77,6 +77,15 @@ def config_file(tmp_path, monkeypatch):
 
     reset_api()
     close_storage()
+    from search.memory import close_memory_stores
+
+    close_memory_stores()
+    try:
+        from web.memory_api import memory_router
+
+        memory_router.reset()
+    except ImportError:
+        pass
 
 
 @pytest.fixture
