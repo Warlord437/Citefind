@@ -8,6 +8,8 @@
     local-agent watch                      index, then keep the index up to date as files change
     local-agent serve --watch              web UI that also keeps the index up to date
     local-agent mcp                        let AI assistants search your files (MCP server)
+    local-agent connect claude-desktop     set up an AI app to use your files and memory
+    local-agent memory search "travel"     search the notes AI agents saved
     local-agent daemon --idle-updates      re-index on a timer instead of watching
     local-agent reset-db                   delete everything that was indexed
     local-agent demo                       try it on bundled sample files (your index is untouched)
@@ -436,10 +438,116 @@ def _cmd_mcp(args) -> int:
         print(f"The MCP server needs the mcp package: pip install 'local-agent[mcp]' ({e})", file=sys.stderr)
         return 1
     config = _load_config(args)
-    server = build_server(config)
+    server = build_server(config, agent=args.agent, read_only=args.read_only)
     server.run(args.transport)
     return 0
 
+
+
+# -------------------------------------------------------------------- memory
+
+def _memory_store(args):
+    from .memory import get_memory_store
+
+    return get_memory_store(_load_config(args))
+
+
+def _cmd_memory(args) -> int:
+    import json as _json
+    from datetime import datetime
+
+    from .memory import MemoryRequestError
+    from .memory_tools import SYSTEM_PROMPT, tools_in_format
+
+    action = args.memory_cmd
+    if action == "tools":
+        print(_json.dumps({"system_prompt": SYSTEM_PROMPT, "tools": tools_in_format(args.format)}, indent=2))
+        return 0
+    store = _memory_store(args)
+    agent = args.agent
+    try:
+        if action == "save":
+            note = store.save(" ".join(args.text), namespace=agent, tags=args.tags, source="cli")
+            verb = "Saved" if note["created"] else "Already saved; tags updated for"
+            print(f"{verb} note {note['id']} for agent {note['agent']}.")
+            return 0
+        if action == "agents":
+            rows = store.namespaces()
+            if not rows:
+                print("No notes saved yet.")
+            for r in rows:
+                when = datetime.fromtimestamp(r["last_updated"]).strftime("%Y-%m-%d %H:%M")
+                print(f"{r['agent']:<24} {r['notes']:>6} notes   last change {when}")
+            return 0
+        if action == "forget":
+            if args.all:
+                ns = agent or store.default_namespace
+                if not args.yes:
+                    reply = input(f"Delete all {store.count(ns)} notes of agent {ns}? [y/N] ").strip().lower()
+                    if reply not in ("y", "yes"):
+                        print("Nothing deleted.")
+                        return 1
+                n = store.forget(namespace=agent, all=True)
+            else:
+                n = store.forget(ids=args.ids, namespace=agent)
+            print(f"Deleted {n} note{'s' if n != 1 else ''}.")
+            return 0
+        if action == "search":
+            notes = store.search(" ".join(args.query), namespace=agent, limit=args.limit, tags=args.tags)
+        else:  # list
+            notes = store.list(namespace=agent, limit=args.limit, tags=args.tags)
+    except MemoryRequestError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return 1
+    if args.json:
+        print(_json.dumps(notes, indent=2))
+        return 0
+    if not notes:
+        print("No matching notes." if action == "search" else "No notes saved yet.")
+        return 0
+    for n in notes:
+        when = datetime.fromtimestamp(n["created_at"]).strftime("%Y-%m-%d")
+        score = f"  {n['score']:.2f}" if "score" in n else ""
+        tags = f"  [{', '.join(n['tags'])}]" if n["tags"] else ""
+        print(f"{n['id']}  {when}{score}{tags}\n    {n['text']}")
+    return 0
+
+
+# ------------------------------------------------------------------- connect
+
+def _cmd_connect(args) -> int:
+    from . import connect
+
+    if args.list or not args.app:
+        print("Apps you can connect:")
+        for name, about in connect.TARGETS.items():
+            print(f"  {name:<15} {about}")
+        print("\nExample: local-agent connect claude-desktop --write")
+        return 0 if args.list else 1
+    config = _load_config(args)
+    from .memory import MemoryRequestError, check_namespace
+
+    try:
+        agent = check_namespace(args.agent) if args.agent else None
+    except MemoryRequestError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return 1
+    if args.write:
+        path = connect.config_file_for(args.app)
+        if path is None:
+            print(f"--write only works for apps with an MCP config file (claude-desktop, cursor). "
+                  f"For {args.app}, follow these steps:\n", file=sys.stderr)
+        else:
+            entry = connect.mcp_command(agent, args.read_only, getattr(args, "config", None))
+            result = connect.add_mcp_server(path, entry)
+            app = "Claude Desktop" if args.app == "claude-desktop" else "Cursor"
+            print(f"{'Updated' if result['replaced'] else 'Added'} the local-agent entry in {result['path']}.")
+            if result["backup"]:
+                print(f"Your previous file is saved as {result['backup']}.")
+            print(f"Quit and reopen {app} to use it.")
+            return 0
+    print(connect.describe(args.app, config, agent, args.read_only, getattr(args, "config", None)))
+    return 0
 
 # --------------------------------------------------------------------- serve
 
@@ -518,9 +626,47 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--no-initial-scan", action="store_true", help="Skip the catch-up pass at start")
     p.set_defaults(func=_cmd_watch)
 
-    p = sub.add_parser("mcp", help="Run an MCP server so AI assistants can search your files")
+    p = sub.add_parser("mcp", help="Run an MCP server so AI assistants can search your files and keep memory")
     p.add_argument("--transport", choices=["stdio", "streamable-http"], default="stdio")
+    p.add_argument("--agent", default=None, help="Whose notes to use (each agent has its own memory)")
+    p.add_argument("--read-only", action="store_true", help="Leave out the tools that save or forget notes")
     p.set_defaults(func=_cmd_mcp)
+
+    p = sub.add_parser("memory", help="Search, add or delete the notes AI agents keep")
+    msub = p.add_subparsers(dest="memory_cmd", metavar="action", required=True)
+    def _mem(name, help_text):
+        q = msub.add_parser(name, help=help_text)
+        q.add_argument("--agent", default=None, help="Whose notes (default: memory.default_agent)")
+        q.set_defaults(func=_cmd_memory)
+        return q
+    q = _mem("save", "Save a note")
+    q.add_argument("text", nargs="+")
+    q.add_argument("--tags", default=None, help="Comma-separated tags")
+    q = _mem("search", "Search notes by meaning and keywords")
+    q.add_argument("query", nargs="+")
+    q.add_argument("-n", "--limit", type=int, default=10)
+    q.add_argument("--tags", default=None, help="Only notes with one of these comma-separated tags")
+    q.add_argument("--json", action="store_true")
+    q = _mem("list", "Show notes, newest first")
+    q.add_argument("-n", "--limit", type=int, default=50)
+    q.add_argument("--tags", default=None, help="Only notes with one of these comma-separated tags")
+    q.add_argument("--json", action="store_true")
+    q = _mem("forget", "Delete notes by id, or all of an agent's notes")
+    q.add_argument("ids", nargs="*")
+    q.add_argument("--all", action="store_true", help="Delete every note of the agent")
+    q.add_argument("-y", "--yes", action="store_true", help="Do not ask for confirmation")
+    _mem("agents", "List agents that have notes")
+    q = _mem("tools", "Print the memory tool definitions as JSON")
+    q.add_argument("--format", default="openai", choices=["openai", "anthropic", "plain"])
+
+    p = sub.add_parser("connect", help="Set up an AI app (Claude, Cursor, Ollama, OpenAI, Groq...) to use local-agent")
+    p.add_argument("app", nargs="?", help="claude-desktop, claude-code, cursor, open-webui, ollama, openai, groq, "
+                                          "lmstudio or anthropic")
+    p.add_argument("--agent", default=None, help="Give this app its own notes, apart from other agents")
+    p.add_argument("--read-only", action="store_true", help="The app may search but not save or forget notes")
+    p.add_argument("--write", action="store_true", help="Add the entry to the app's config file for you")
+    p.add_argument("--list", action="store_true", help="List the apps you can connect")
+    p.set_defaults(func=_cmd_connect)
 
     p = sub.add_parser("index-browser", help="Index browser bookmarks and history")
     p.set_defaults(func=_cmd_index_browser)

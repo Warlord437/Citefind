@@ -1,11 +1,15 @@
 """MCP server: lets AI assistants (Claude Desktop, Claude Code, Cursor and other
-MCP clients) search and read your indexed files.
+MCP clients) search and read your indexed files, and keep long-term memory.
 
-    local-agent mcp            # stdio, for desktop assistants
+    local-agent mcp                     # stdio, for desktop assistants
+    local-agent mcp --agent research    # its own notes, apart from other agents
+    local-agent mcp --read-only         # no saving or forgetting notes
 
-The tools are read only: they search the index, read the text of files that
+The file tools only read: they search the index, read the text of files that
 are already indexed and describe the folder tree. They cannot index new
-folders, change files or open anything outside the index.
+folders, change files or open anything outside the index. The memory tools
+save and delete notes in the agent's own memory (<store>/memory.db), never
+in your files.
 
 When ``local-agent serve`` is already running, the tools go through its HTTP
 API, because embedded vector storage can only be opened by one process.
@@ -24,10 +28,12 @@ from typing import Any, Dict, List, Optional
 logger = logging.getLogger(__name__)
 
 INSTRUCTIONS = (
-    "Local-Agent indexes documents on this computer (PDF, Word, HTML, Markdown, text). "
-    "Use search_files to find documents by meaning or keywords, read_file to read one "
-    "of the results, and list_folders to see how the indexed files are organised. "
-    "Paths returned by search_files can be passed to read_file."
+    "Local-Agent indexes documents on this computer (PDF, Word, HTML, Markdown, text) and keeps "
+    "long-term memory. Use search_memory before answering anything that may depend on the user's "
+    "preferences, earlier conversations or their files; it returns saved notes and matching files. "
+    "When the user tells you something worth keeping, call save_memory with a short self-contained note. "
+    "Use search_files to search documents only, read_file to read a result, and list_folders to see how "
+    "the indexed files are organised."
 )
 
 
@@ -53,9 +59,9 @@ class LocalBackend:
         self.api = SearchAPI(config)
         _, self.catalog = create_storage(config)
 
-    def search(self, query: str, limit: int, filters: Dict[str, Any]) -> List[Dict[str, Any]]:
+    def search(self, query: str, limit: int, filters: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
         result = self.api.run(query=query, k=max(limit, 20), per_page=limit,
-                              opts={"filters": filters, "include_snippets": True})
+                              opts={"filters": filters or {}, "include_snippets": True})
         if result.get("error"):
             raise RuntimeError(result["error"])
         return [{"path": h.path, "score": round(h.score, 3), "file_type": h.file_type, "snippet": h.snippet}
@@ -75,6 +81,12 @@ class LocalBackend:
         rows = self.catalog.file_rows(under=path) if path else self.catalog.file_rows()
         return build_folder_tree(rows, start=path, max_depth=depth)
 
+    def memory_call(self, agent: str, name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
+        from .memory import get_memory_store
+        from .memory_tools import Toolbox
+
+        return Toolbox(get_memory_store(self.config), agent=agent, files=self).call(name, arguments)
+
     def status(self) -> Dict[str, Any]:
         stats = self.catalog.get_file_stats()
         return {"files_indexed": stats.get("total_files", 0), "chunks_indexed": stats.get("total_chunks", 0),
@@ -84,8 +96,9 @@ class LocalBackend:
 class HttpBackend:
     """Talks to a running `local-agent serve`."""
 
-    def __init__(self, base_url: str):
+    def __init__(self, base_url: str, api_key: Optional[str] = None):
         self.base = base_url.rstrip("/")
+        self.api_key = api_key
 
     def _get(self, endpoint: str, **params) -> Dict[str, Any]:
         query = urllib.parse.urlencode({k: v for k, v in params.items() if v is not None})
@@ -93,10 +106,26 @@ class HttpBackend:
             return json.loads(r.read().decode())
 
     def _post(self, endpoint: str, body: Dict[str, Any]) -> Dict[str, Any]:
+        headers = {"Content-Type": "application/json"}
+        if self.api_key and endpoint.startswith("/memory"):
+            headers["Authorization"] = f"Bearer {self.api_key}"
         req = urllib.request.Request(f"{self.base}{endpoint}", data=json.dumps(body).encode(),
-                                     headers={"Content-Type": "application/json"}, method="POST")
+                                     headers=headers, method="POST")
         with urllib.request.urlopen(req, timeout=60) as r:
             return json.loads(r.read().decode())
+
+    def memory_call(self, agent: str, name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
+        try:
+            data = self._post(f"/memory/agent/{urllib.parse.quote(agent)}/call",
+                              {"name": name, "arguments": arguments})
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                return {"error": "The running local-agent server is older than this one and has no memory API. "
+                                 "Restart `local-agent serve`."}
+            if e.code == 401:
+                return {"error": "The server asks for a memory API key. Set LA_API_KEY for the MCP server too."}
+            raise
+        return data.get("result", data)
 
     def search(self, query: str, limit: int, filters: Dict[str, Any]) -> List[Dict[str, Any]]:
         body = {"query": query, "per_page": limit,
@@ -145,7 +174,7 @@ def make_backend(config: Dict[str, Any]):
     url = _running_server(config)
     if url:
         logger.info("Using the running local-agent server at %s", url)
-        return HttpBackend(url)
+        return HttpBackend(url, api_key=(config.get("memory", {}) or {}).get("api_key"))
     return LocalBackend(config)
 
 
@@ -158,8 +187,13 @@ def _server_class():
         return FastMCP
 
 
-def build_server(config: Dict[str, Any], backend=None):
+def build_server(config: Dict[str, Any], backend=None, agent: Optional[str] = None, read_only: bool = False):
     from . import __version__
+    from .memory import check_namespace
+
+    mem_cfg = config.get("memory", {}) or {}
+    agent = check_namespace(agent, mem_cfg.get("default_agent") or "default")
+    memory_on = mem_cfg.get("enabled", True)
 
     Server = _server_class()
     for kwargs in ({"instructions": INSTRUCTIONS, "version": __version__}, {"instructions": INSTRUCTIONS}, {}):
@@ -210,6 +244,41 @@ def build_server(config: Dict[str, Any], backend=None):
         Each folder lists its number of files, total size and most common file types.
         """
         return _trim_tree(get_backend().folders(path.strip() or None, max(1, min(depth, 6))))
+
+    if memory_on:
+        @server.tool()
+        def search_memory(query: str, limit: int = 5, include_files: bool = True, tags: str = "") -> Dict[str, Any]:
+            """Search long-term memory: notes saved in earlier conversations and, unless include_files
+            is false, the user's indexed documents. Use it before answering anything that may depend
+            on the user's preferences, earlier decisions, past work or their files.
+
+            query: what to look for, in plain words.
+            limit: most results of each kind (1 to 20).
+            tags: optional comma-separated tags; only notes with one of them are returned.
+            """
+            args: Dict[str, Any] = {"query": query, "limit": limit, "include_files": include_files}
+            if tags.strip():
+                args["tags"] = [t.strip() for t in tags.split(",") if t.strip()]
+            return get_backend().memory_call(agent, "search_memory", args)
+
+        if not read_only:
+            @server.tool()
+            def save_memory(text: str, tags: str = "") -> Dict[str, Any]:
+                """Save a fact worth remembering in later conversations, such as a preference the user
+                stated, a decision or the outcome of a task. Write one or two sentences that make sense
+                on their own. Never save passwords, keys or other secrets.
+
+                tags: optional comma-separated short labels, for example "preference".
+                """
+                args: Dict[str, Any] = {"text": text}
+                if tags.strip():
+                    args["tags"] = [t.strip() for t in tags.split(",") if t.strip()]
+                return get_backend().memory_call(agent, "save_memory", args)
+
+            @server.tool()
+            def forget_memory(ids: List[str]) -> Dict[str, Any]:
+                """Delete saved notes by the ids that search_memory or save_memory returned."""
+                return get_backend().memory_call(agent, "forget_memory", {"ids": ids})
 
     @server.tool()
     def index_status() -> Dict[str, Any]:
