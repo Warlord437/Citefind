@@ -41,8 +41,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   end. `/api/watch` reports `progress` and `last_scan`.
 - `embedding.device` (and `LA_EMBEDDING_DEVICE`) picks where the model runs:
   `auto`, `mps`, `cuda` or `cpu`.
+- Faster search on large indexes. Measured on 25,000 files (58,000 chunks):
+  a warm search went from 250 to 370 ms to about 20 ms, and searches made
+  while files are being indexed stay under 0.1 s instead of waiting 1.4 s or
+  more for the model.
+  - Snippet text is found through the chunk's rowid instead of reading every
+    stored row of text, which made each search (and each file update) slower
+    as the index grew. Existing indexes are upgraded once at startup, which
+    can take a minute on a large index.
+  - In embedded mode, vectors are also kept in memory and searched with numpy
+    (about 3 ms at 58,000 chunks, against 80 to 170 ms for embedded Qdrant).
+    `qdrant.memory_index: false` turns this off.
+  - Indexing embeds in batches of 32 (`index.embed_batch`) and lets a waiting
+    search use the model between batches. Recent query vectors are cached.
 
 ### Fixed
+- The 3D Graph tab could draw in a small box in the corner (280 by 320) when
+  it loaded while its tab was hidden. It now fills its panel and follows
+  resizes, keeps one graph instead of making a new one on every refresh, and
+  uses the legend's colors. The caption says how many of your indexed files it
+  shows, and local files fill the slots that browser links don't use.
+- `/api/status` no longer reads all stored text to count it.
 - Indexing PDFs with `index.extraction_workers` above 0 could crash with a
   segmentation fault, because the PDF libraries are not thread-safe. PDFs are
   now read one at a time.
