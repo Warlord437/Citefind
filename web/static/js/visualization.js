@@ -30,7 +30,12 @@ async function loadVisualization() {
 
     const local = data.local_count ?? 0;
     const browser = data.browser_count ?? 0;
-    hint.textContent = `${data.total_files} files (${local} local, ${browser} links) • ${data.links.length} connections • Drag to rotate, scroll to zoom`;
+    const shown = data.total_files;
+    const all = data.indexed_files ?? shown;
+    const count = all > shown
+      ? `Showing ${shown.toLocaleString()} of ${all.toLocaleString()} indexed files`
+      : `${shown.toLocaleString()} files`;
+    hint.textContent = `${count} (${local} local, ${browser} links). Lines join files of the same kind. Drag to rotate, scroll to zoom, click a dot to open it.`;
 
     // 3D Graph
     init3DGraph(container, data);
@@ -54,34 +59,35 @@ async function loadVisualization() {
   }
 }
 
+// Colors match the legend above the tabs.
+const SOURCE_COLORS = { local: '#22d3c7', browser: '#0ea5e9' };
+let graphResizeObserver = null;
+
 function init3DGraph(container, data) {
-  if (graphInstance) {
-    graphInstance.graphData({ nodes: [], links: [] });
-    graphInstance = null;
-  }
-
-  const categoryIndex = {};
-  data.categories.forEach((c, i) => { categoryIndex[c.name] = i; });
-
-  // Local files: green tint; browser links: blue/orange tint
-  const sourceColors = { local: '#3fb950', browser: '#58a6ff' };
   const graphData = {
     nodes: data.nodes.map((n) => ({
       ...n,
       val: Math.max(2, Math.min(8, (n.chunk_count || 0) * 0.5 + 2)),
-      color: n.source === 'local'
-        ? sourceColors.local
-        : (CATEGORY_COLORS[categoryIndex[n.category] % CATEGORY_COLORS.length] || sourceColors.browser),
+      color: n.source === 'local' ? SOURCE_COLORS.local : SOURCE_COLORS.browser,
     })),
     links: data.links,
   };
 
   const Graph = window.ForceGraph3D;
   if (!Graph) {
-    container.innerHTML = '<div class="viz-empty">3D library not loaded</div>';
+    container.innerHTML = '<div class="viz-empty">The 3D library did not load. Check your internet connection and reload the page.</div>';
     return;
   }
 
+  // Reuse one graph. A new one per refresh adds a WebGL context each time,
+  // and browsers stop drawing once a page holds too many.
+  if (graphInstance) {
+    graphInstance.graphData(graphData);
+    sizeGraph(container);
+    return;
+  }
+
+  container.innerHTML = '';
   graphInstance = Graph()(container)
     .graphData(graphData)
     .nodeLabel((n) => {
@@ -89,7 +95,7 @@ function init3DGraph(container, data) {
       // The graph library renders labels as HTML, so escape everything that came from file names or titles.
       return `${escapeHtml(n.name)}<br>${escapeHtml(n.source)} • ${escapeHtml(catLabel)} • ${escapeHtml(n.file_type)}`;
     })
-    .nodeColor((n) => n.color || '#58a6ff')
+    .nodeColor((n) => n.color || SOURCE_COLORS.browser)
     .nodeVal((n) => n.val || 3)
     .linkWidth(0.5)
     .linkDirectionalParticles(0)
@@ -104,17 +110,25 @@ function init3DGraph(container, data) {
       }
     });
 
-  // Fit graph within container frame (respects .graph-3d CSS)
-  const resize = () => {
-    const rect = container.getBoundingClientRect();
-    const w = Math.max(rect.width, 280);
-    const h = Math.max(Math.min(rect.height, 420), 320);
-    graphInstance.width(w).height(h);
-  };
-  resize();
-  window.addEventListener('resize', resize);
-  const ro = new ResizeObserver(resize);
-  if (container.parentElement) ro.observe(container.parentElement);
+  sizeGraph(container);
+  // Watch the graph's own box: it is 0x0 while its tab is hidden, and gets
+  // its real size the moment the tab is shown.
+  if (!graphResizeObserver) {
+    graphResizeObserver = new ResizeObserver(() => sizeGraph(container));
+    graphResizeObserver.observe(container);
+    window.addEventListener('resize', () => sizeGraph(container));
+  }
+}
+
+// Make the canvas exactly fill its panel. Skipped while the tab is hidden,
+// since a hidden box measures 0x0.
+function sizeGraph(container) {
+  if (!graphInstance) return;
+  const w = Math.round(container.clientWidth);
+  const h = Math.round(container.clientHeight);
+  if (w < 10 || h < 10) return;
+  if (graphInstance.width() !== w) graphInstance.width(w);
+  if (graphInstance.height() !== h) graphInstance.height(h);
 }
 
 function renderCategories(el, categories) {
@@ -256,6 +270,8 @@ function showView(view) {
       graphLoaded = true;
       if (hint) hint.textContent = 'Loading...';
       loadVisualization();
+    } else if (view === '3d') {
+      sizeGraph(document.getElementById('graph3d'));
     }
   } else if (view === 'analytics') {
     loadAnalytics(document.getElementById('analyticsView'));
@@ -265,7 +281,12 @@ function showView(view) {
 // Called after indexing: redraw whatever has already been loaded.
 function refreshVisualizations() {
   if (typeof loadFolders === 'function') loadFolders();
-  if (graphLoaded) loadVisualization();
+  if (!graphLoaded) return;
+  if (currentView === '3d' || currentView === 'categories') {
+    loadVisualization();
+  } else {
+    graphLoaded = false;  // reload when the tab is next opened
+  }
 }
 
 // Lazy load when viz section scrolls into view (faster initial page load)
