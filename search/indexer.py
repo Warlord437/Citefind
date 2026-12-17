@@ -24,7 +24,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from .config import get_config
 from .ids import chunk_id, file_id
-from .model_loader import get_embedding_model
+from .model_loader import get_embedding_model, yield_to_queries
 from .ocr import get_ocr_extractor
 from .storage import create_storage
 from .types import Chunk, IndexStats
@@ -795,10 +795,11 @@ class BFSIndexer:
             return
         model = self._get_model()
         texts = [chunk.text for chunk in chunks]
-        batch_size = self.config["index"].get("embed_batch", 256)
+        batch_size = max(1, int(self.config["index"].get("embed_batch", 32)))
         normalize = self.config.get("embedding", {}).get("normalize_embeddings", True)
         embeddings = []
         for i in range(0, len(texts), batch_size):
+            yield_to_queries()  # let a waiting search use the model first
             batch = model.encode(
                 texts[i:i + batch_size],
                 convert_to_tensor=False,

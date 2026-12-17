@@ -2,6 +2,7 @@
 Storage layer: Qdrant client + SQLite catalog/FTS5 integration.
 """
 
+import re
 import sqlite3
 import hashlib
 import logging
@@ -34,6 +35,11 @@ class QdrantStore:
         self.init_error: Optional[str] = None
         self.collection_name = config["qdrant"]["collection"]
         self.dim = config["qdrant"]["dim"]
+        # Embedded Qdrant has no locking of its own, and the web server reads
+        # while the watcher writes, so every embedded call takes this lock.
+        self._client_lock = threading.RLock()
+        self.memvec = None
+        self._memvec_tried = 0.0
         self._init_client()
 
     def _init_client(self):
@@ -80,6 +86,11 @@ class QdrantStore:
             Path(embedded_path).mkdir(parents=True, exist_ok=True)
             self.client = QdrantClient(path=embedded_path)
             self.backend, self.location = "embedded", embedded_path
+            if q.get("memory_index", True):
+                from .memvec import MemoryVectors
+                # Loaded on the first search (or by preload()), so indexing-only
+                # commands never pay for it.
+                self.memvec = MemoryVectors(self.dim)
         except Exception as e:
             msg = str(e)
             if "already accessed by another instance" in msg or "lock" in msg.lower():
@@ -93,6 +104,44 @@ class QdrantStore:
     def _require_client(self):
         if not self.client:
             raise RuntimeError(self.init_error or "Qdrant client not available")
+
+    @contextmanager
+    def _guard(self):
+        """Hold the client lock in embedded mode (a server handles its own)."""
+        if self.backend == "embedded":
+            with self._client_lock:
+                yield
+        else:
+            yield
+
+    def preload(self) -> None:
+        """Start loading the in-memory vector copy now (the web server does this)."""
+        self._start_memvec()
+
+    def _start_memvec(self) -> None:
+        """Load the in-memory copy of the vectors in the background."""
+        if self.memvec is None or self.memvec.ready:
+            return
+        now = time.time()
+        if now - self._memvec_tried < 30:
+            return
+        self._memvec_tried = now
+
+        def pages():
+            offset = None
+            while True:
+                with self._guard():
+                    if not self.client or not self.client.collection_exists(self.collection_name):
+                        return
+                    records, offset = self.client.scroll(
+                        collection_name=self.collection_name, limit=2000, offset=offset,
+                        with_payload=["file_id", "path"], with_vectors=True)
+                yield [(r.id, r.vector, (r.payload or {}).get("file_id"),
+                        (r.payload or {}).get("path", "")) for r in records]
+                if offset is None or not records:
+                    return
+
+        self.memvec.start_build(pages)
 
     def ensure_collection(self):
         """Ensure the collection exists with the configured vector size."""
@@ -126,22 +175,27 @@ class QdrantStore:
         from qdrant_client.models import Filter, FieldCondition, MatchAny, FilterSelector
         ids = list(file_ids)
         for i in range(0, len(ids), 500):
-            self.client.delete(
-                collection_name=self.collection_name,
-                points_selector=FilterSelector(filter=Filter(must=[
-                    FieldCondition(key="file_id", match=MatchAny(any=ids[i:i + 500]))
-                ])),
-            )
+            with self._guard():
+                self.client.delete(
+                    collection_name=self.collection_name,
+                    points_selector=FilterSelector(filter=Filter(must=[
+                        FieldCondition(key="file_id", match=MatchAny(any=ids[i:i + 500]))
+                    ])),
+                )
+        if self.memvec is not None:
+            self.memvec.delete_file_ids(ids)
 
     def count(self) -> int:
         if not self.client:
             return 0
         try:
-            return self.client.count(self.collection_name, exact=True).count
+            with self._guard():
+                return self.client.count(self.collection_name, exact=True).count
         except Exception:
             return 0
 
     def close(self):
+        self.memvec = None
         if self.client is not None:
             try:
                 self.client.close()
@@ -171,10 +225,15 @@ class QdrantStore:
             
             for i in range(0, len(qdrant_points), batch_size):
                 batch = qdrant_points[i:i + batch_size]
-                self.client.upsert(
-                    collection_name=self.collection_name,
-                    points=batch
-                )
+                with self._guard():
+                    self.client.upsert(
+                        collection_name=self.collection_name,
+                        points=batch
+                    )
+            if self.memvec is not None:
+                self.memvec.upsert(
+                    (p["id"], p["vector"], (p.get("payload") or {}).get("file_id"),
+                     (p.get("payload") or {}).get("path", "")) for p in points)
             
             logger.info(f"Upserted {len(points)} vectors to Qdrant")
             return True
@@ -189,14 +248,24 @@ class QdrantStore:
         
         try:
             start_time = time.time()
-            
+
+            if self.memvec is not None:
+                hits = self.memvec.search(embedding, limit)
+                if hits is not None:
+                    logger.debug(f"In-memory vector search returned {len(hits)} results in "
+                                 f"{time.time() - start_time:.3f}s")
+                    return hits
+                self._start_memvec()
+
             # Use query_points (replaces deprecated search() in qdrant-client 1.7+)
-            response = self.client.query_points(
-                collection_name=self.collection_name,
-                query=embedding,
-                limit=limit,
-                timeout=max(1, int(timeout)) if (timeout and self.backend == "server") else None
-            )
+            with self._guard():
+                response = self.client.query_points(
+                    collection_name=self.collection_name,
+                    query=embedding,
+                    limit=limit,
+                    with_payload=False,
+                    timeout=max(1, int(timeout)) if (timeout and self.backend == "server") else None
+                )
             
             # Convert to our format (response.points = list of ScoredPoint)
             hits = []
@@ -227,14 +296,15 @@ class QdrantStore:
             ids = []
             offset = None
             while True:
-                result, offset = self.client.scroll(
-                    collection_name=self.collection_name,
-                    scroll_filter=None,
-                    limit=2000,
-                    offset=offset,
-                    with_payload=["path"],
-                    with_vectors=False,
-                )
+                with self._guard():
+                    result, offset = self.client.scroll(
+                        collection_name=self.collection_name,
+                        scroll_filter=None,
+                        limit=2000,
+                        offset=offset,
+                        with_payload=["path"],
+                        with_vectors=False,
+                    )
                 for rec in result:
                     path_val = (rec.payload or {}).get("path", "")
                     if isinstance(path_val, str) and path_val.startswith(path_prefix):
@@ -242,10 +312,13 @@ class QdrantStore:
                 if offset is None or not result:
                     break
             if ids:
-                self.client.delete(
-                    collection_name=self.collection_name,
-                    points_selector=ids,
-                )
+                with self._guard():
+                    self.client.delete(
+                        collection_name=self.collection_name,
+                        points_selector=ids,
+                    )
+                if self.memvec is not None:
+                    self.memvec.delete_ids(ids)
                 logger.info(f"Deleted {len(ids)} Qdrant points with path prefix '{path_prefix}'")
             return len(ids)
         except Exception as e:
@@ -295,12 +368,61 @@ class Catalog:
             self._local.conn = conn
         return conn
 
+    # 2: chunks_fts rows share their chunk's rowid (fast text lookups).
+    SCHEMA_VERSION = 2
+    _FTS_VIEWS = ("db_stats", "orphaned_fts", "missing_fts")
+
     def _init_db(self):
-        """Ensure the schema exists."""
+        """Ensure the schema exists and is current."""
         cursor = self.conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='files'")
         if not cursor.fetchone():
             logger.info("Database schema not found. Creating schema...")
             self._create_schema()
+            self.conn.execute(f"PRAGMA user_version = {self.SCHEMA_VERSION}")
+            return
+        version = self.conn.execute("PRAGMA user_version").fetchone()[0]
+        if version < 2:
+            self._migrate_fts_rowids()
+
+    def _migrate_fts_rowids(self):
+        """Give every FTS row its chunk's rowid, once, for indexes made before 1.3.
+
+        Before this, finding a chunk's text meant reading every row of text,
+        which made searches and file updates slow on large indexes.
+        """
+        started = time.time()
+        logger.warning("Updating the search index to a faster format. This runs once and "
+                       "can take a minute on a large index.")
+        conn = self.conn
+        with self.transaction():
+            for name in ("chunks_fts_update_chunk", "chunks_fts_update_file",
+                         "chunks_fts_delete", "chunks_fts_delete_file"):
+                conn.execute(f"DROP TRIGGER IF EXISTS {name}")
+            for name in self._FTS_VIEWS:
+                conn.execute(f"DROP VIEW IF EXISTS {name}")
+            conn.execute("DROP TABLE IF EXISTS chunks_fts_new")
+            conn.execute("""CREATE VIRTUAL TABLE chunks_fts_new USING fts5(
+                chunk_id, text, path, tokenize = 'porter')""")
+            # CROSS JOIN keeps the FTS table as the outer loop (one pass over the
+            # text). Later rows replace earlier ones, so the newest text wins if
+            # a chunk was ever stored twice. Rows with no chunk are dropped.
+            conn.execute("""
+                INSERT OR REPLACE INTO chunks_fts_new (rowid, chunk_id, text, path)
+                SELECT c.rowid, t.chunk_id, t.text, t.path
+                FROM chunks_fts t CROSS JOIN chunks c ON c.chunk_id = t.chunk_id
+                ORDER BY t.rowid
+            """)
+            conn.execute("DROP TABLE chunks_fts")
+            conn.execute("ALTER TABLE chunks_fts_new RENAME TO chunks_fts")
+        schema = (Path(__file__).parent / "schemas.sql").read_text(encoding="utf-8")
+        statements = re.findall(r"CREATE TRIGGER IF NOT EXISTS chunks_fts.*?END;", schema, re.S)
+        statements += re.findall(r"CREATE VIEW IF NOT EXISTS (?:%s) AS.*?;" % "|".join(self._FTS_VIEWS),
+                                 schema, re.S)
+        with self.transaction():
+            for sql in statements:
+                conn.execute(sql)
+        conn.execute(f"PRAGMA user_version = {self.SCHEMA_VERSION}")
+        logger.warning(f"Search index updated in {time.time() - started:.1f}s.")
     
     def _create_schema(self):
         """Create database schema from schemas.sql file."""
@@ -463,6 +585,12 @@ class Catalog:
             logger.error(f"Failed to insert chunks for file {file_id}: {e}")
             return False
     
+    # The text row takes its chunk's rowid; see SCHEMA_VERSION.
+    _FTS_INSERT = """
+        INSERT OR REPLACE INTO chunks_fts (rowid, chunk_id, text, path)
+        VALUES ((SELECT rowid FROM chunks WHERE chunk_id = ?), ?, ?, ?)
+    """
+
     def fts_insert(self, chunk_id: str, text: str, path: str, 
                    in_transaction: bool = False) -> bool:
         """
@@ -480,17 +608,11 @@ class Catalog:
         try:
             if in_transaction:
                 # Part of larger transaction, don't commit here
-                self.conn.execute("""
-                    INSERT OR REPLACE INTO chunks_fts (chunk_id, text, path)
-                    VALUES (?, ?, ?)
-                """, (chunk_id, text, path))
+                self.conn.execute(self._FTS_INSERT, (chunk_id, chunk_id, text, path))
             else:
                 # Standalone operation, use transaction
                 with self.transaction():
-                    self.conn.execute("""
-                        INSERT OR REPLACE INTO chunks_fts (chunk_id, text, path)
-                        VALUES (?, ?, ?)
-                    """, (chunk_id, text, path))
+                    self.conn.execute(self._FTS_INSERT, (chunk_id, chunk_id, text, path))
             
             return True
             
@@ -538,8 +660,10 @@ class Catalog:
             limited_paths = paths[:20]
             placeholders = ",".join("?" * len(limited_paths))
             cursor = self.conn.execute(f"""
-                SELECT text FROM chunks_fts
-                WHERE path IN ({placeholders})
+                SELECT t.text FROM files f
+                JOIN chunks c ON c.file_id = f.file_id
+                JOIN chunks_fts t ON t.rowid = c.rowid
+                WHERE f.path IN ({placeholders})
                 LIMIT 5
             """, limited_paths)
             texts = []
@@ -559,7 +683,8 @@ class Catalog:
         """Get chunk text from FTS5 index."""
         try:
             cursor = self.conn.execute("""
-                SELECT text FROM chunks_fts WHERE chunk_id = ?
+                SELECT t.text FROM chunks c JOIN chunks_fts t ON t.rowid = c.rowid
+                WHERE c.chunk_id = ?
             """, (chunk_id,))
             
             row = cursor.fetchone()
@@ -621,20 +746,17 @@ class Catalog:
             chunk_ids = list(seen)
             placeholders = ",".join("?" * len(chunk_ids))
 
-            # Single query for metadata
+            # One query: the text row shares the chunk's rowid, so this is an
+            # index lookup per chunk, not a scan of all stored text.
             meta_rows = self.conn.execute(f"""
-                SELECT c.chunk_id, c.file_id, c.idx, c.token_start, c.token_end, f.path
+                SELECT c.chunk_id, c.file_id, c.idx, c.token_start, c.token_end, f.path,
+                       t.text AS text
                 FROM chunks c
                 JOIN files f ON c.file_id = f.file_id
+                LEFT JOIN chunks_fts t ON t.rowid = c.rowid
                 WHERE c.chunk_id IN ({placeholders})
             """, chunk_ids).fetchall()
-
-            # Single query for text
-            text_rows = self.conn.execute(f"""
-                SELECT chunk_id, text FROM chunks_fts WHERE chunk_id IN ({placeholders})
-            """, chunk_ids).fetchall()
-
-            text_map = {r["chunk_id"]: (r["text"] or "") for r in text_rows}
+            text_map = {r["chunk_id"]: (r["text"] or "") for r in meta_rows}
             result = {}
             for row in meta_rows:
                 cid = row["chunk_id"]
@@ -661,26 +783,18 @@ class Catalog:
         try:
             # Balanced sampling: get ~half from local, ~half from browser (if both exist)
             half = max(limit // 2, 50)
-            local_rows = []
-            browser_rows = []
-            cursor = self.conn.execute("""
+            query = """
                 SELECT f.file_id, f.path, f.size,
                        (SELECT COUNT(*) FROM chunks c WHERE c.file_id = f.file_id) as chunk_count
                 FROM files f
-                WHERE f.path NOT LIKE 'browser:%'
+                WHERE f.path {op} LIKE 'browser:%'
                 ORDER BY f.indexed_at DESC
                 LIMIT ?
-            """, (half,))
-            local_rows = [dict(r) for r in cursor.fetchall()]
-            cursor = self.conn.execute("""
-                SELECT f.file_id, f.path, f.size,
-                       (SELECT COUNT(*) FROM chunks c WHERE c.file_id = f.file_id) as chunk_count
-                FROM files f
-                WHERE f.path LIKE 'browser:%'
-                ORDER BY f.indexed_at DESC
-                LIMIT ?
-            """, (half,))
-            browser_rows = [dict(r) for r in cursor.fetchall()]
+            """
+            browser_rows = [dict(r) for r in self.conn.execute(query.format(op=""), (half,))]
+            # Local files get every slot the browser links don't use.
+            local_rows = [dict(r) for r in self.conn.execute(
+                query.format(op="NOT"), (max(limit - len(browser_rows), half),))]
             # Interleave: local first, then browser, up to limit
             rows = (local_rows + browser_rows)[:limit]
             result = []

@@ -9,6 +9,7 @@ import logging
 import warnings
 from typing import Optional
 import threading
+from contextlib import contextmanager
 
 logger = logging.getLogger(__name__)
 
@@ -26,6 +27,33 @@ _model_name: Optional[str] = None
 # One encode at a time. The web server and the folder watcher run in different
 # threads, and the Apple GPU backend (MPS) is not safe to call from two at once.
 _encode_lock = threading.RLock()
+
+# Searches wait for the model too. Indexing encodes in small batches and calls
+# yield_to_queries() between them, so a search never waits behind more than one
+# small batch, even while a large folder is being indexed.
+_waiting_queries = 0
+_waiting_cond = threading.Condition()
+
+
+@contextmanager
+def query_priority():
+    """Mark a search as waiting for the model, so indexing lets it go first."""
+    global _waiting_queries
+    with _waiting_cond:
+        _waiting_queries += 1
+    try:
+        yield
+    finally:
+        with _waiting_cond:
+            _waiting_queries -= 1
+            _waiting_cond.notify_all()
+
+
+def yield_to_queries(timeout: float = 5.0) -> None:
+    """Called by indexing between batches: wait while a search needs the model."""
+    with _waiting_cond:
+        if _waiting_queries:
+            _waiting_cond.wait_for(lambda: _waiting_queries == 0, timeout=timeout)
 
 
 def _serialize_encode(model):
