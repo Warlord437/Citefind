@@ -5,7 +5,10 @@
     local-agent serve                      start the web UI on http://127.0.0.1:8000
     local-agent status                     show what is indexed and where it is stored
     local-agent index-browser              index browser bookmarks and history
-    local-agent daemon --idle-updates      keep the index up to date in the background
+    local-agent watch                      index, then keep the index up to date as files change
+    local-agent serve --watch              web UI that also keeps the index up to date
+    local-agent mcp                        let AI assistants search your files (MCP server)
+    local-agent daemon --idle-updates      re-index on a timer instead of watching
     local-agent reset-db                   delete everything that was indexed
     local-agent demo                       try it on bundled sample files (your index is untouched)
 """
@@ -255,6 +258,49 @@ def _cmd_daemon(args) -> int:
     return 0
 
 
+# --------------------------------------------------------------------- watch
+
+def _cmd_watch(args) -> int:
+    from .watcher import LiveIndexer, load_watch_roots
+
+    config = _load_config(args)
+    if args.debounce is not None:
+        config["watch"]["debounce_seconds"] = args.debounce
+    if args.rescan is not None:
+        config["watch"]["rescan_minutes"] = args.rescan
+    if args.polling:
+        config["watch"]["use_polling"] = True
+    roots = [str(Path(p).expanduser()) for p in args.paths] if args.paths else load_watch_roots(config)
+    if not roots:
+        print("Nothing to watch: pass a folder, or set index.paths in config.yaml.", file=sys.stderr)
+        return 2
+
+    def show(change):
+        detail = f"  ({change['detail']})" if change.get("detail") else ""
+        print(f"{time.strftime('%H:%M:%S')}  {change['action']:<10} {change['path']}{detail}", flush=True)
+
+    watcher = LiveIndexer(roots, config, on_change=show).start(initial_scan=not args.no_initial_scan)
+    print(f"Watching {', '.join(watcher.roots)} ({watcher.mode}). Press Ctrl+C to stop.")
+    if not args.no_initial_scan:
+        print("Checking for changes since the last run first...")
+    stop = {"now": False}
+
+    def _on_signal(signum, frame):
+        stop["now"] = True
+
+    signal.signal(signal.SIGINT, _on_signal)
+    signal.signal(signal.SIGTERM, _on_signal)
+    try:
+        while not stop["now"]:
+            time.sleep(0.5)
+    finally:
+        print("\nStopping...")
+        watcher.stop()
+        from .storage import close_storage
+        close_storage()
+    return 0
+
+
 # ------------------------------------------------------------------- reset
 
 def _cmd_reset_db(args) -> int:
@@ -381,6 +427,20 @@ def _cmd_demo(args) -> int:
     return 0
 
 
+# ----------------------------------------------------------------------- mcp
+
+def _cmd_mcp(args) -> int:
+    try:
+        from .mcp_server import build_server
+    except ImportError as e:
+        print(f"The MCP server needs the mcp package: pip install 'local-agent[mcp]' ({e})", file=sys.stderr)
+        return 1
+    config = _load_config(args)
+    server = build_server(config)
+    server.run(args.transport)
+    return 0
+
+
 # --------------------------------------------------------------------- serve
 
 def _cmd_serve(args) -> int:
@@ -392,6 +452,9 @@ def _cmd_serve(args) -> int:
     config = _load_config(args)
     if getattr(args, "config", None):
         os.environ["LOCAL_AGENT_CONFIG"] = str(Path(args.config).expanduser().resolve())
+    if getattr(args, "watch", False):
+        os.environ["LA_WATCH_ENABLED"] = "1"
+        print("Keeping the index up to date while files change (index.paths and folders you index).")
     host = args.host or config["web"]["host"]
     port = args.port or config["web"]["port"]
     if host not in ("127.0.0.1", "localhost", "::1"):
@@ -444,7 +507,20 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("serve", help="Start the web UI (local only by default)")
     p.add_argument("--host", default=None)
     p.add_argument("--port", type=int, default=None)
+    p.add_argument("--watch", action="store_true", help="Also keep the index up to date as files change")
     p.set_defaults(func=_cmd_serve)
+
+    p = sub.add_parser("watch", help="Index, then keep the index up to date as files change")
+    p.add_argument("paths", nargs="*", help="Folders to watch (default: index.paths and folders added in the web UI)")
+    p.add_argument("--debounce", type=float, default=None, help="Seconds to wait after the last change")
+    p.add_argument("--rescan", type=float, default=None, help="Minutes between full safety rescans (0 = off)")
+    p.add_argument("--polling", action="store_true", help="Poll instead of OS file events (network drives)")
+    p.add_argument("--no-initial-scan", action="store_true", help="Skip the catch-up pass at start")
+    p.set_defaults(func=_cmd_watch)
+
+    p = sub.add_parser("mcp", help="Run an MCP server so AI assistants can search your files")
+    p.add_argument("--transport", choices=["stdio", "streamable-http"], default="stdio")
+    p.set_defaults(func=_cmd_mcp)
 
     p = sub.add_parser("index-browser", help="Index browser bookmarks and history")
     p.set_defaults(func=_cmd_index_browser)

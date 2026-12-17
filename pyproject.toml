@@ -37,6 +37,8 @@ dependencies = [
     "python-docx>=0.8.11",
     "beautifulsoup4>=4.11",
     "lxml>=4.9",
+    # live folder watching (FSEvents, inotify, ReadDirectoryChangesW)
+    "watchdog>=3.0",
     # web UI
     "fastapi>=0.110",
     "uvicorn>=0.24",
@@ -50,6 +52,8 @@ pymupdf = ["PyMuPDF>=1.23"]
 synonyms = ["nltk>=3.8"]
 ai-labels = ["ollama>=0.1"]
 rtf = ["striprtf>=0.0.26"]
+# MCP server so AI assistants can search your files (local-agent mcp)
+mcp = ["mcp>=1.2"]
 dev = ["pytest>=7.4", "httpx>=0.25", "ruff>=0.5"]
 
 [project.scripts]

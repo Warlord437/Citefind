@@ -59,6 +59,15 @@ DEFAULT: Dict[str, Any] = {
         "idle_interval_minutes": 30,
         "max_items_per_slice": 1000,
     },
+    "watch": {
+        # Keep the index up to date while files change (local-agent watch,
+        # or local-agent serve --watch). Folders: index.paths plus any folder
+        # indexed from the web UI while watching.
+        "enabled": False,
+        "debounce_seconds": 2.0,  # wait this long after the last change before indexing
+        "rescan_minutes": 60,  # full pass as a safety net for missed events; 0 turns it off
+        "use_polling": False,  # poll instead of OS events (network drives, some containers)
+    },
     "search": {
         "top_k": 50,
         "lex_k": 100,
@@ -196,6 +205,7 @@ _ENV_OVERRIDES = [
     ("LA_QDRANT_COLLECTION", "qdrant", "collection", str),
     ("LA_EMBEDDING_MODEL", "embedding", "model", str),
     ("LA_STORE_PATH", "paths", "store", str),
+    ("LA_WATCH_ENABLED", "watch", "enabled", _env_bool),
 ]
 
 

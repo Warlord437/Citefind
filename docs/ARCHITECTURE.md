@@ -100,6 +100,58 @@ The new hybrid search system with clean separation of concerns:
   - `index_stats`: Indexing performance metrics
   - `search_stats`: Search performance metrics
 
+## Live Updates (`search/watcher.py`)
+
+`LiveIndexer` keeps the index in step with the file system. It is used by
+`local-agent watch`, by `local-agent serve --watch` and by `POST /api/watch/start`.
+
+```
+OS file events (watchdog: FSEvents / inotify / ReadDirectoryChangesW, or polling)
+        │  created, modified, moved (old and new path), deleted
+        ▼
+pending {path: last event time}      ← debounce: wait until a burst is over
+        │
+        ▼  one worker thread (the only writer)
+BFSIndexer.update_paths(paths, roots)
+        ├─ file exists      → skip if (path, mtime, size) unchanged, else extract → chunk → embed → store
+        ├─ folder exists    → walk it with the normal rules, index its files, drop entries that are gone
+        ├─ path is gone     → remove the file, or everything under the folder, from Qdrant and SQLite
+        └─ hidden/excluded  → ignored, or removed if it was indexed before
+        │
+        ▼
+recent_changes feed + version counter + search cache cleared
+```
+
+Safety nets: a catch-up pass when watching starts, and a full
+`run_complete_index` every `watch.rescan_minutes` (60 by default) for events the
+operating system dropped. Folders added at run time (`add_root`, or indexing a
+folder in the web UI while watching) are saved in `<store>/watched_folders.json`
+and watched again next time.
+
+Settings (`watch:` in config.yaml): `enabled`, `debounce_seconds`,
+`rescan_minutes`, `use_polling`. `LA_WATCH_ENABLED=1` turns it on.
+
+## Using Local-Agent as a Component
+
+Local-Agent is meant to be the file layer that other tools, agents or an "AI
+OS" build on. It offers the same index through four interfaces:
+
+| Interface | Use it for | Entry point |
+| --- | --- | --- |
+| Python | Embedding search in your own app | `search.api.SearchAPI`, `search.indexer.run_complete_index`, `search.watcher.LiveIndexer` |
+| CLI with JSON | Scripts and shell pipelines | `local-agent find ... --json` |
+| HTTP | Other processes and languages | `local-agent serve`: `/api/search`, `/api/folders`, `/api/folder-files`, `/api/file-text`, `/api/watch`, `/graphql` |
+| MCP | AI assistants and agents | `local-agent mcp` (`search/mcp_server.py`): `search_files`, `read_file`, `list_folders`, `index_status` |
+
+The MCP server prefers a running `local-agent serve` and talks to it over HTTP,
+so a single process owns the embedded index and every client sees live updates.
+With no server running it opens the index itself. All MCP tools are read-only,
+and `read_file` only returns files that are already in the index, so an
+assistant cannot use it to read arbitrary paths.
+
+`search/folders.py` turns the catalog into a folder tree (files, size and file
+types per folder), which feeds both the web UI's folder map and `list_folders`.
+
 ## Data Flow
 
 ### Indexing Flow
@@ -460,13 +512,14 @@ SELECT * FROM file_chunk_counts;
 - **Improved Ranking**: ML-based relevance scoring
 
 #### Phase 3: Automation & Real-time
-- **File System Watcher**: Real-time indexing of changes
+- ✅ **File System Watcher**: Real-time indexing of changes (`local-agent watch`, `serve --watch`)
 - **Auto-Indexing Daemon**: Background indexing with idle detection
 - **Incremental Updates**: Re-index only changed portions
 - **Root Scanning**: Safe system-wide indexing with exclusions
 - **Smart Scheduling**: Load-aware indexing
 
 #### Phase 4: Interfaces & APIs
+- ✅ **MCP Server**: Search and read files from AI assistants (`local-agent mcp`)
 - **Web UI**: Browser-based search interface
 - **REST API**: HTTP endpoints for integrations
 - **GraphQL API**: Flexible query interface

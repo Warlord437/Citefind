@@ -8,6 +8,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Live updates: `local-agent watch` and `local-agent serve --watch` keep the
+  index in sync as files and folders are added, changed, moved or deleted.
+  Uses the operating system's file events (watchdog), waits for bursts to end,
+  and runs a catch-up pass at start plus an hourly rescan as a safety net.
+  Folders indexed from the web UI are indexed in the background and watched
+  from then on. New `watch:` config section and `LA_WATCH_ENABLED`.
+- Folder map in the web UI: a zoomable treemap of indexed folders, the files in
+  each folder and a live feed of changes. It is now the first tab.
+- `local-agent mcp`: a Model Context Protocol server so Claude Desktop, Claude
+  Code and other AI assistants can search, read and browse the index
+  (`pip install -e ".[mcp]"`). It goes through a running `serve` when there is
+  one.
+- API: `GET /api/folders`, `/api/folder-files`, `/api/file-text`, `/api/watch`,
+  `POST /api/watch/start`, `/api/watch/stop`. `/api/status` reports the version
+  and whether live updates are on.
 - `local-agent demo`: indexes eight bundled sample files into a separate demo
   index, asks example questions and reports how many found the right file.
   `--query` asks your own question, `--serve` opens the web UI on the samples.
@@ -16,7 +31,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - README: one-minute trial, comparison with other tools, privacy notes and a
-  roadmap.
+  roadmap, plus sections on live updates, the folder map and MCP.
+- `watchdog` is now a required dependency.
+- Web UI tabs no longer add duplicate click handlers each time a folder is
+  indexed, and the footer shows the real version.
 
 ## [1.2.0] - 2026-12-17
 

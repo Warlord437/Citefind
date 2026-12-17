@@ -102,12 +102,18 @@ upload them anywhere.
 - **Documents it reads**: PDF, Word (`.docx`), HTML, Markdown, plain text and
   RTF out of the box. Other text formats (code, CSV, JSON...) can be added in
   config. Images via optional OCR.
+- **Live updates**: `local-agent serve --watch` (or `local-agent watch`) keeps the
+  index in sync as files and folders are added, changed, moved or deleted.
 - **Incremental indexing**: running `index` again skips unchanged files, updates
   changed ones and drops deleted ones.
+- **Folder map**: see how your indexed files are spread across folders, zoom
+  into any folder and watch new files arrive.
+- **A tool for AI assistants**: `local-agent mcp` lets Claude Desktop, Claude
+  Code, Cursor and other MCP clients search and read your files, on your machine.
 - **No server needed**: vectors are stored on disk by an embedded Qdrant. If you
   already run a Qdrant server, it is used automatically.
-- **Web UI** with a 3D map of your indexed files, plus a GraphQL endpoint for
-  index and search metrics.
+- **Web UI** with the folder map, a 3D map of your indexed files, plus a GraphQL
+  endpoint for index and search metrics.
 - **Browser bookmarks and history** (Chrome, Firefox) can be indexed too.
 
 ## Quick start
@@ -145,6 +151,13 @@ local-agent find "invoice" --file-type pdf --path-contains /Work/
 local-agent find "meeting notes" --per-file 3 --per-page 20 --page 2
 local-agent find "travel" --json                    # machine-readable output
 
+# Keep the index up to date as files change
+local-agent serve --watch          # web UI with live updates
+local-agent watch ~/Documents      # live updates without the web UI
+
+# Let AI assistants search your files (pip install -e ".[mcp]")
+local-agent mcp
+
 # Everything else
 local-agent status                 # where the index lives and how big it is
 local-agent serve --port 8080      # web UI
@@ -156,6 +169,95 @@ local-agent demo                   # try it on bundled sample files
 
 Put `-v` (or `-vv`) before the command for more logging, and
 `--config path/to/config.yaml` to use a specific config file.
+
+## Live updates: new and changed files
+
+Start the web UI with `--watch`, or run `local-agent watch` on its own, and the
+index follows your folders as they change:
+
+```bash
+local-agent serve --watch                    # watches index.paths and folders you index
+local-agent watch ~/Documents ~/Downloads    # same, without the web UI
+```
+
+What happens when a file appears:
+
+1. **The operating system tells us.** File events come from FSEvents on macOS,
+   inotify on Linux and ReadDirectoryChangesW on Windows (through `watchdog`),
+   so nothing is polled. Use `--polling` for network drives that send no events.
+2. **We wait for the burst to end.** Events are collected for a couple of
+   seconds (`watch.debounce_seconds`), so a download or a save in several steps
+   is read once, when it is finished.
+3. **Only what changed is touched.** A new or changed file is read with the
+   parser for its type (PDF, Word, HTML, Markdown, text, RTF, OCR for images),
+   split into chunks, embedded and stored. A file whose size and modified time
+   did not change is skipped. A new folder is walked with the same rules as a
+   full index, so hidden and excluded folders stay out.
+4. **Deletes and moves are cleaned up.** A deleted file, or everything under a
+   deleted folder, is removed from both the vector and keyword index. A move is
+   a delete of the old path and an add of the new one.
+5. **A safety net catches the rest.** Watching starts with a quick catch-up pass
+   for changes made while it was off, and a full rescan runs every hour
+   (`watch.rescan_minutes`), in case the operating system dropped events, for
+   example after sleep.
+
+All writes happen on one background thread, so searches keep working while
+files are indexed. Folders you index from the web UI are remembered and
+watched from then on.
+
+## Folder map
+
+The web UI opens on **Folders**: every indexed folder is a block, sized by how
+many files it holds and colored by its most common file type. Click a block to
+zoom in, use the path above the map to go back, and see the files in the
+folder on the right. With live updates on, new, changed and deleted files show
+up in the feed next to the map, and the map redraws itself.
+
+![Folder map with live updates](assets/folder-map.png)
+
+The same tree is available as JSON from `GET /api/folders` and to AI tools
+through MCP.
+
+## Use it from AI assistants (MCP)
+
+Local-Agent can be the file memory of an AI assistant. `local-agent mcp` runs a
+[Model Context Protocol](https://modelcontextprotocol.io) server with four
+read-only tools:
+
+| Tool | What it does |
+| --- | --- |
+| `search_files` | Hybrid search, with optional file type and folder filters |
+| `read_file` | Text of a file that is in the index |
+| `list_folders` | The folder tree with counts, sizes and file types |
+| `index_status` | How much is indexed and whether live updates are on |
+
+Install the extra and add it to your client. For Claude Desktop, put this in
+`claude_desktop_config.json` (use the full path to `local-agent` if your client
+does not see your shell's `PATH`, for example the one `which local-agent` prints):
+
+```json
+{
+  "mcpServers": {
+    "local-agent": {
+      "command": "local-agent",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+```bash
+pip install -e ".[mcp]"
+claude mcp add local-agent -- local-agent mcp     # Claude Code
+```
+
+If `local-agent serve` is running, the MCP server talks to it over HTTP, so the
+assistant sees live updates and the two never fight over the index. Otherwise it
+opens the index itself. It can only read files that are already indexed, and
+nothing leaves your computer unless your AI client sends it.
+
+`local-agent mcp --transport streamable-http` serves the same tools over HTTP
+for clients that prefer that.
 
 ## Configuration
 
@@ -202,6 +304,7 @@ Install with `pip install -e ".[extra1,extra2]"`.
 | `rtf` | Better RTF parsing with `striprtf` |
 | `synonyms` | Query expansion with WordNet (`find --expand`) |
 | `ai-labels` | Names for clusters in the 3D view from a local Ollama model |
+| `mcp` | `local-agent mcp`, the server for AI assistants |
 | `dev` | pytest, httpx and ruff for development |
 
 For GPU OCR backends (PaddleOCR, EasyOCR) see `requirements-ocr-ai.txt`.
@@ -243,9 +346,13 @@ More detail in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 `local-agent serve` starts a FastAPI app on `127.0.0.1:8000`:
 
-- `/` search page, folder indexing and the 3D file map
+- `/` search page, folder indexing, the folder map and the 3D file map
 - `POST /api/search`, `POST /api/index`, `GET /api/status` JSON API
   (interactive docs at `/docs`)
+- `GET /api/folders`, `GET /api/folder-files`, `GET /api/file-text` for the
+  folder tree and file text
+- `GET /api/watch`, `POST /api/watch/start`, `POST /api/watch/stop` for live
+  updates
 - `/graphql` metrics: index runs, search latency, top queries, file types
 
 The web UI has no login. Keep it on localhost unless you put your own
@@ -255,8 +362,12 @@ authentication in front of it. See [SECURITY.md](SECURITY.md).
 
 - With embedded storage only one process can open the index at a time. Stop the
   web UI before indexing from the command line, or run a Qdrant server.
-- Indexing from the web UI runs inside the request, so very large folders are
-  better indexed with `local-agent index`.
+- Without live updates on, indexing from the web UI runs inside the request,
+  so very large folders are better indexed with `local-agent index` or with
+  `serve --watch`, which indexes in the background.
+- `local-agent watch` and the MCP server open the index themselves when no web
+  UI is running, so with embedded storage run either `serve --watch` (and MCP
+  goes through it) or `watch`, not both.
 - Old Word `.doc`, spreadsheets and slides are not parsed yet.
 - Scanned PDFs need OCR, which is slow and off by default.
 - The default embedding model is English-focused. Multilingual models work but
@@ -268,7 +379,8 @@ These are the next things that would make Local-Agent better. Pull requests
 are welcome, and the [issue tracker](https://github.com/Warlord437/Context-Based-File-Search/issues)
 is the place to suggest more.
 
-- Index in the background from the web UI, with progress.
+- Progress bars for big background indexing jobs.
+- MCP tools that write, such as tagging or moving files, behind a confirmation.
 - Read spreadsheets, slides and old `.doc` files.
 - Ship the web UI's fonts and 3D library with the package, so it works fully offline.
 - A packaged release on PyPI, so `pip install local-agent` works without cloning.
