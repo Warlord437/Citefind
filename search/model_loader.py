@@ -6,10 +6,17 @@ the SentenceTransformer model to avoid reloading on every operation.
 """
 
 import logging
+import warnings
 from typing import Optional
 import threading
 
 logger = logging.getLogger(__name__)
+
+# The Hugging Face hub warns on every start that requests are unauthenticated.
+# A token only raises download rate limits, which a 90 MB one-time download
+# does not need, so keep that notice out of the terminal.
+logging.getLogger("huggingface_hub").setLevel(logging.ERROR)
+warnings.filterwarnings("ignore", message=".*unauthenticated requests to the HF Hub.*")
 
 # Module-level cache for the model
 _model_cache: Optional[object] = None

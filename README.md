@@ -180,6 +180,13 @@ local-agent serve --watch                    # watches index.paths and folders y
 local-agent watch ~/Documents ~/Downloads    # same, without the web UI
 ```
 
+The first pass reads every document once, so on a large Documents folder it
+takes a while. A progress bar under the search box shows how many files have
+been read and indexed and which file is being read, and the terminal prints the
+same every few seconds and a summary when the index is up to date. Search works
+during the pass and finds files as they are added. Later starts skip files whose
+size and modified time did not change.
+
 What happens when a file appears:
 
 1. **The operating system tells us.** File events come from FSEvents on macOS,

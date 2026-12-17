@@ -1156,3 +1156,53 @@ body {
   .folders-body { grid-template-columns: 1fr; }
   .folder-map { height: 300px; }
 }
+
+/* Indexing progress banner */
+.index-progress {
+  background: var(--bg-card);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  padding: 0.7rem 0.9rem;
+  margin-bottom: 1rem;
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+}
+.index-progress[hidden] { display: none; }
+.index-progress.ip-done { border-color: rgba(52, 211, 153, 0.4); }
+.ip-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 0.45rem;
+}
+.ip-title { color: var(--text-primary); font-weight: 600; }
+.ip-counts { font-variant-numeric: tabular-nums; }
+.ip-track {
+  position: relative;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--accent-muted);
+  overflow: hidden;
+}
+.ip-bar {
+  position: absolute;
+  top: 0;
+  left: -40%;
+  width: 40%;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--accent);
+  animation: ip-slide 1.4s ease-in-out infinite;
+}
+.ip-done .ip-bar { left: 0; width: 100%; animation: none; background: var(--success); }
+@keyframes ip-slide { 0% { left: -40%; } 100% { left: 100%; } }
+@media (prefers-reduced-motion: reduce) {
+  .ip-bar { animation: none; left: 0; width: 100%; opacity: 0.6; }
+}
+.ip-current {
+  margin-top: 0.4rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

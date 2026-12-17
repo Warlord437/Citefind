@@ -5,6 +5,7 @@ Storage layer: Qdrant client + SQLite catalog/FTS5 integration.
 import sqlite3
 import hashlib
 import logging
+import warnings
 from pathlib import Path
 from typing import List, Dict, Any, Optional, Tuple
 from contextlib import contextmanager
@@ -56,8 +57,12 @@ class QdrantStore:
 
         if mode in ("auto", "server"):
             try:
-                client = QdrantClient(url=url, prefer_grpc=q.get("prefer_grpc", False),
-                                      timeout=2 if mode == "auto" else 10)
+                with warnings.catch_warnings():
+                    # In auto mode a missing server is normal: don't warn that its
+                    # version could not be checked.
+                    warnings.simplefilter("ignore")
+                    client = QdrantClient(url=url, prefer_grpc=q.get("prefer_grpc", False),
+                                          timeout=2 if mode == "auto" else 10)
                 client.get_collections()
                 self.client, self.backend, self.location = client, "server", url
                 logger.info(f"Connected to Qdrant server at {url}")
