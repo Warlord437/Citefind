@@ -44,7 +44,7 @@ DEFAULT: Dict[str, Any] = {
         "max_tokens": 1200,
         "overlap": 80,
         "sentence_chunking": True,
-        "embed_batch": 256,
+        "embed_batch": 32,
         "upsert_batch": 2000,
         "max_items": 1000,
         "max_file_size_mb": 50,
@@ -106,6 +106,7 @@ DEFAULT: Dict[str, Any] = {
         "url": "http://localhost:6333",
         "prefer_grpc": False,
         "path": None,  # embedded storage dir; default <store>/qdrant
+        "memory_index": True,  # embedded mode: also search vectors in memory
         "collection": "local_agent_vectors",
         "dim": 384,
         "hnsw_config": {"m": 32, "ef_construct": 256},
