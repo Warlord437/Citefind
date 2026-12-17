@@ -74,6 +74,13 @@ async def lifespan(_app: FastAPI):
             model.encode(["warmup"], convert_to_tensor=False)
     except Exception:
         pass
+    try:
+        # Open the index now: a one-time format upgrade runs here, and the
+        # in-memory vector copy starts loading before the first search.
+        from search.api import get_api
+        get_api().retriever.qdrant.preload()
+    except Exception:
+        pass
     if get_config().get("watch", {}).get("enabled"):
         try:
             start_watcher()
@@ -462,11 +469,16 @@ def get_visualization(limit: int = 400, ai_labels: Optional[bool] = None) -> Dic
 
         local_count = sum(1 for n in nodes if n.get("source") == "local")
         browser_count = len(nodes) - local_count
+        try:
+            indexed_files = int(catalog.get_file_stats().get("total_files", 0) or 0)
+        except Exception:
+            indexed_files = len(nodes)
         return {
             "nodes": nodes,
             "links": links,
             "categories": categories,
             "total_files": len(nodes),
+            "indexed_files": max(indexed_files, len(nodes)),
             "local_count": local_count,
             "browser_count": browser_count,
         }

@@ -17,7 +17,7 @@ from urllib.parse import urlparse
 
 from .config import get_config
 from .ids import chunk_id
-from .model_loader import get_embedding_model
+from .model_loader import get_embedding_model, yield_to_queries
 from .storage import create_storage
 from .types import Chunk, IndexStats
 
@@ -425,7 +425,10 @@ def run_browser_index(config: Dict[str, Any] = None) -> IndexStats:
 
         try:
             texts = [c.text for c in chunks]
-            embeddings = model.encode(texts, convert_to_tensor=False).tolist()
+            embeddings = []
+            for j in range(0, len(texts), 32):
+                yield_to_queries()  # let a waiting search use the model first
+                embeddings.extend(model.encode(texts[j:j + 32], convert_to_tensor=False).tolist())
 
             points = []
             for chunk, emb, entry in zip(chunks, embeddings, batch_entries):
