@@ -19,6 +19,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - PDFs: the first 500 pages are read (was 50).
 
 ### Changed
+- Docs only say what has been measured. Removed the "246,000x faster" model
+  loading figure and the "tested up to 10M files / 100M chunks" claims from
+  the architecture guide, which no test supported. Its performance section
+  now lists measured numbers with their setup. The environment variables,
+  batch sizes, error handling and roadmap in that guide now match the code,
+  and the performance notes were rewritten the same way. The old development
+  notes in `docs/history` carry a warning about their figures.
 - Changing chunk settings now re-indexes files on the next run. After this
   update, the first index run re-reads every file once and takes longer than
   usual.

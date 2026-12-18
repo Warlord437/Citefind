@@ -1,10 +1,10 @@
 # 🏗️ Local-Agent Architecture Guide
 
-This document provides a comprehensive technical overview of the Local-Agent system architecture, designed for developers and AI assistants like ChatGPT.
+This document gives a technical overview of the Local-Agent system for developers and AI assistants.
 
 ## System Overview
 
-Local-Agent is a high-performance, hybrid document search engine built with Python that combines vector similarity search with lexical (BM25) search. It uses BFS streaming indexing, concurrent processing, and modern database technologies including Qdrant and SQLite FTS5.
+Local-Agent is a hybrid document search engine built with Python that combines vector similarity search with lexical (BM25) search. It uses BFS streaming indexing, concurrent processing, and modern database technologies including Qdrant and SQLite FTS5.
 
 ## Core Components
 
@@ -55,7 +55,7 @@ The new hybrid search system with clean separation of concerns:
   - Thread-safe with locks
   - Automatic device detection (MPS/CUDA/CPU)
   - Lazy loading on first use
-  - 246,000x faster subsequent access
+  - Loaded once per process (a few seconds); later calls reuse it instead of reloading
 
 #### BFS Indexer (`search/indexer.py`)
 - **Purpose**: Level-by-level, checkpointable indexing
@@ -79,7 +79,7 @@ The new hybrid search system with clean separation of concerns:
   - **Score Fusion**: Weighted combination with exact match boosts
   - **Deduplication**: File-level result aggregation
 - **v1.0.1 Improvements**:
-  - Uses cached model loader for instant embeddings
+  - Reuses the loaded model, and caches recent query vectors
   - Context manager support for proper cleanup
   - `close()` method for explicit resource cleanup
 
@@ -237,8 +237,8 @@ Level 1: ~/Documents/Projects
 Level 2: [Process all files in this level]
 ├── Extract text from files
 ├── Chunk documents (180 words, 30 overlap, sized to the model)
-├── Generate embeddings (1024 batch)
-└── Upsert to storage (4000 batch)
+├── Generate embeddings (32 per batch, index.embed_batch)
+└── Upsert to storage (2000 per batch, index.upsert_batch)
 ```
 
 ### Checkpointing System
@@ -287,89 +287,85 @@ def extract_pdf_text(path: Path, ocr_enabled: bool = False) -> str:
 ## Configuration System
 
 ### Environment Variables
+Each one overrides the matching setting in `config.yaml`.
 ```bash
-# Qdrant Configuration
-QDRANT_URL=http://localhost:6333
-QDRANT_PREFER_GRPC=true
-
-# Search Configuration  
-SEARCH_TOP_K=50
-SEARCH_TIMEOUT_SEC=2.5
-SEARCH_BM25_WEIGHT=0.55
-SEARCH_COSINE_WEIGHT=0.45
-
-# Indexing Configuration
-INDEX_MAX_TOKENS=1200
-INDEX_OVERLAP=80
-INDEX_EMBED_BATCH=1024
-INDEX_UPSERT_BATCH=4000
+LOCAL_AGENT_HOME=~/.local-agent        # where the index and config live
+LOCAL_AGENT_CONFIG=/path/to/config.yaml
+LA_STORE_PATH=~/.local-agent/store
+LA_QDRANT_MODE=auto                    # auto | server | embedded
+LA_QDRANT_URL=http://localhost:6333
+LA_QDRANT_COLLECTION=local_agent_vectors
+LA_EMBEDDING_MODEL=sentence-transformers/all-MiniLM-L6-v2
+LA_EMBEDDING_DEVICE=auto               # auto | mps | cuda | cpu
+LA_INDEX_MAX_TOKENS=180                # words per chunk
+LA_INDEX_OCR_ENABLED=false
+LA_INDEX_OCR_BACKEND=tesseract
+LA_INDEX_OCR_PATHS=
+LA_SEARCH_TIMEOUT=2.5
+LA_SEARCH_BM25_WEIGHT=0.55
+LA_SEARCH_COSINE_WEIGHT=0.45
+LA_WATCH_ENABLED=false
+LA_API_KEY=                            # protects the memory API when set
 ```
 
 ### Config File (`config.yaml`)
+[`config.yaml.example`](../config.yaml.example) lists every option with its
+default and a short note. The ones that matter most:
 ```yaml
 index:
-  max_tokens: 180   # words per chunk
+  max_tokens: 180      # words per chunk, capped to what the model reads
   overlap: 30
-  embed_batch: 1024
-  upsert_batch: 4000
-  allow_exts: [".txt", ".md", ".pdf", ".docx", ".html", ".htm", ".rtf"]
-  ocr_enabled: false
-  max_pdf_pages: 50
-  file_extract_timeout_sec: 10
+  embed_batch: 32
+  upsert_batch: 2000
+  max_pdf_pages: 500
 
 search:
   top_k: 50
-  lex_k: 200
-  vec_k: 300
-  merge_k: 400
-  timeout_sec: 2.5
   bm25_weight: 0.55
   cosine_weight: 0.45
-  exact_boost: 0.20
-  early_pos_boost: 0.10
-  snippet_radius: 50
+
+embedding:
+  model: sentence-transformers/all-MiniLM-L6-v2
+  max_seq_tokens: 256  # word pieces the model reads
 
 qdrant:
-  url: "http://localhost:6333"
-  prefer_grpc: true
-  collection: "local_agent_vectors"
-  dim: 384
-  hnsw_config:
-    m: 32
-    ef_construct: 256
-  optimizers_config:
-    default_segment_number: 4
+  mode: auto           # server if it answers, otherwise embedded storage
 ```
 
 ## Performance Characteristics
 
-### Indexing Performance
-- **BFS Processing**: ~300 files/minute (level-by-level)
-- **PDF Extraction**: ~100 files/minute (with robust pipeline)
-- **Embedding Generation**: ~6,000 chunks/minute (MPS-accelerated)
-- **Vector Upserts**: ~2,000 vectors/second (gRPC batch)
-- **FTS Indexing**: ~50,000 chunks/second (SQLite)
+These are the numbers we have measured. Anything not listed here has not
+been measured, so it is left out rather than guessed.
 
-### Search Performance
-- **Vector Search**: ~66,000 vectors/second (Qdrant HNSW)
-- **Lexical Search**: ~1,000,000 chunks/second (SQLite FTS5)
-- **Hybrid Fusion**: ~1,000 results/second (score calculation)
-- **Memory Usage**: ~1.2GB total (including Qdrant server)
+| What | Measured | Setup |
+| --- | --- | --- |
+| Warm search | about 20 ms | 25,000 files, 58,000 chunks, embedded mode |
+| Vector search in memory | about 3 ms | same index, numpy over 58,000 vectors |
+| Vector search in embedded Qdrant | 80 to 170 ms | same index, before the in-memory search was added |
+| Search while indexing runs | under 0.1 s | same index |
 
-### Scalability Limits
-- **Maximum Files**: ~10M files (tested with BFS)
-- **Maximum Chunks**: ~100M chunks (tested)
-- **Vector Dimensions**: 384 (fixed by model)
-- **Batch Sizes**: Configurable (recommended: 1024/4000)
+Indexing speed depends mostly on the mix of files: PDFs and OCR are much
+slower than text. The `index_stats` table keeps the file count and time of
+each of your own indexing runs.
+
+### Limits we know about
+- **Chunk size**: the default model reads about 256 word pieces, so chunks
+  hold about 180 words. Use a model with a longer window to change this.
+- **Vector dimensions**: 384, set by the default model.
+- **Index size**: the largest index we have tried is the one above
+  (25,000 files). Larger indexes should work but have not been tested.
+- **PDFs**: the first 500 pages of each file are read
+  (`index.max_pdf_pages`).
 
 ## Error Handling
 
 ### Graceful Degradation
-1. **Qdrant Unavailable**: Automatic fallback to local mode
-2. **PDF Parsing Failures**: Multiple extraction attempts with fallbacks
-3. **Embedding Model Missing**: Dummy embeddings with warning
-4. **File Access Errors**: Skip problematic files, continue processing
-5. **Memory Pressure**: Automatic batch size reduction
+1. **Qdrant server not running**: with `qdrant.mode: auto`, vectors are stored
+   in embedded storage on disk instead
+2. **PDF parsing failures**: the next extractor in the pipeline is tried
+3. **Embedding model missing**: indexing stops with a message that says how to
+   install it; search returns no results rather than wrong ones
+4. **File access errors**: the file is skipped and indexing continues
 
 ### Robust PDF Pipeline
 ```python
@@ -461,19 +457,17 @@ local-agent find "query"
 docker compose up -d   # optional: only needed for a Qdrant server
 ```
 
-### Production Deployment
-- **Qdrant Server**: Separate container or dedicated instance
-- **Load Balancing**: Multiple embedding workers
-- **Monitoring**: Prometheus metrics integration
-- **Backup**: Regular vector database backups
+### Running it for other programs
+`local-agent serve` starts the web UI and the HTTP API on your machine. It is
+meant for one person's files on one machine. Put it behind your own
+authentication before you expose it on a network.
 
 ## Monitoring and Observability
 
-### Built-in Metrics
-- **Indexing Stats**: Files processed, chunks created, errors
-- **Search Stats**: Query performance, result counts, cache hits
-- **Performance Timing**: Detailed operation timing
-- **Database Stats**: Vector counts, FTS index size
+### Built-in Records
+- **Indexing runs**: files processed, chunks created, errors (`index_stats`)
+- **Searches**: query time and result counts (`search_stats`)
+- **Database counts**: files, chunks and text rows (`db_stats`)
 
 ### Database Tables for Monitoring
 ```sql
@@ -496,7 +490,7 @@ SELECT * FROM file_chunk_counts;
 - **Multi-Format Support**: PDF, DOCX, HTML, Markdown, Code, Images (OCR)
 - **Robust PDF Pipeline**: pypdfium2 → pdfminer.six → OCR fallback
 - **Apple Silicon MPS**: GPU acceleration for embeddings
-- **Batch Processing**: 1024 embedding batch, 4000 upsert batch
+- **Batch Processing**: 32 texts per embedding batch, 2000 vectors per upsert
 - **Smart Cataloging**: SHA256-based change detection
 - **CLI Interface**: `bfs-index`, `find`, `status`, `reset-db` commands
 - **Score Fusion**: BM25 + cosine + exact match + position bonuses
@@ -520,9 +514,9 @@ SELECT * FROM file_chunk_counts;
 
 #### Phase 4: Interfaces & APIs
 - ✅ **MCP Server**: Search and read files from AI assistants (`local-agent mcp`)
-- **Web UI**: Browser-based search interface
-- **REST API**: HTTP endpoints for integrations
-- **GraphQL API**: Flexible query interface
+- ✅ **Web UI**: Browser-based search interface (`local-agent serve`)
+- ✅ **REST API**: HTTP endpoints for integrations
+- ✅ **GraphQL API**: `/graphql`
 - **Browser Extension**: Quick search from browser
 - **Mobile App**: iOS/Android apps
 
@@ -544,11 +538,10 @@ SELECT * FROM file_chunk_counts;
 
 ### 🐛 Known Limitations
 1. **Single-threaded BFS**: Sequential level processing (future: parallel)
-2. **No File Watching**: Manual re-indexing required
-3. **Large PDF Memory**: Intensive for PDFs >100 pages
-4. **OCR Speed**: Image OCR is slow
-5. **No LLM Q&A**: Placeholder only (priority for Phase 2)
-6. **No Root Scanning**: Safety features incomplete
+2. **Large PDFs**: only the first 500 pages are read, and big PDFs use a lot of memory while they are read
+3. **OCR Speed**: Image OCR is slow
+4. **No LLM Q&A**: search returns quotes and citations, and answering is left to the AI that calls it
+5. **No Root Scanning**: Safety features incomplete
 
 ### Performance Improvements (Future)
 - **Parallel BFS**: Process multiple levels simultaneously
@@ -558,20 +551,12 @@ SELECT * FROM file_chunk_counts;
 - **Compression**: Vector quantization for storage efficiency
 - **Database Sharding**: Horizontal scaling for massive datasets
 
-## 📊 Technical Metrics
+## 📊 Measuring It Yourself
 
-### Current Performance (v1.0)
-- **Indexing**: ~300 files/min (level-by-level)
-- **Search**: ~150ms average latency
-- **Memory**: ~1.2GB total usage
-- **Max Files**: Tested up to 10M files
-- **Max Chunks**: Tested up to 100M chunks
-
-### Target Performance (v2.0)
-- **Indexing**: 1,000 files/min (parallel BFS)
-- **Search**: <50ms average latency
-- **Memory**: <2GB total usage
-- **Max Files**: 100M files
-- **Max Chunks**: 1B chunks
-
-This hybrid architecture provides a solid foundation for a production-ready document search system. The modular design allows for incremental improvements and feature additions while maintaining stability and performance.
+The performance table above lists what has been measured so far. To measure
+on your own files, index a folder and search from the web UI
+(`local-agent serve`), which shows each search's time in milliseconds;
+`/api/search` returns it as `search_time` in seconds. The `index_stats` and
+`search_stats` tables keep the time of every indexing run and search. A
+repeatable search quality score is planned so changes can be compared on the
+same questions.

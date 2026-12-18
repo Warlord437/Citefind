@@ -1,91 +1,58 @@
-# Performance Optimizations
+# Performance Notes
 
-This document describes the optimizations implemented to reduce indexing time, search latency, and AI category labeling by ~80-90%.
+What the code does to keep indexing and search fast, and the settings that
+control it. Only measured numbers are given; see the performance table in
+[ARCHITECTURE.md](ARCHITECTURE.md#performance-characteristics) for those.
 
-## Indexing Optimizations
+## Indexing
 
-### 1. Batch Embedding Accumulation
-- **Before**: Each file's chunks were embedded and upserted immediately (many small batches).
-- **After**: Chunks are accumulated across files; embedding runs when buffer reaches 2048 chunks.
-- **Config**: `index.embed_accumulate_batch: 2048`
-- **Impact**: Fewer model forward passes, better GPU utilization.
+### Chunks are embedded in batches
+- Chunks from several files are collected and embedded together once 512 are
+  waiting (`index.embed_accumulate_batch`), instead of one small batch per file.
+- The model is called with 32 texts at a time (`index.embed_batch`). Between
+  batches, a search that is waiting can use the model, so searches stay quick
+  while indexing runs.
+- Vectors are written 2000 at a time (`index.upsert_batch`).
 
-### 2. Larger Embed & Upsert Batches
-- **embed_batch**: 1024 → 2048 (larger batches for embedding model)
-- **upsert_batch**: 4000 → 8000 (fewer Qdrant round-trips)
-- **Impact**: ~2x faster embedding phase, ~30% fewer Qdrant calls.
+### Optional ONNX backend
+- `embedding.use_onnx: true` in `config.yaml`, after
+  `pip install sentence-transformers[onnx]`.
+- ONNX is often faster on CPU. We have not measured it for this project, so
+  try it on your machine and compare search times.
 
-### 3. Optional ONNX Backend
-- **Config**: `embedding.use_onnx: true` (set in config.yaml)
-- **Requires**: `pip install sentence-transformers[onnx]`
-- **Impact**: 2-3x faster CPU inference for embeddings.
+## Search
 
-## Search Optimizations
+### Vectors kept in memory
+- In embedded mode, vectors are also kept in memory and searched with numpy
+  (about 3 ms at 58,000 chunks, against 80 to 170 ms for embedded Qdrant).
+  `qdrant.memory_index: false` turns this off.
 
-### 1. Parallel Vector + Lexical Search
-- **Status**: Disabled (SQLite catalog is not thread-safe; would cause errors).
-- Batch fetch and reduced k provide the main search speedup.
+### Text found by rowid
+- Each chunk's text row shares the chunk's rowid, so a snippet is one lookup
+  instead of a scan. Older indexes are upgraded once at startup.
 
-### 2. Batch Chunk Fetch
-- **Before**: N SQL queries for N chunks (one per result).
-- **After**: 2 queries total (metadata + text) via `chunks_meta_and_text_batch()`.
-- **Impact**: ~80% fewer DB round-trips during merge.
+### Fewer database round trips
+- Chunk metadata and text for all candidates are fetched in two queries
+  (`chunks_meta_and_text_batch()`), not one query per chunk.
 
-### 3. Reduced Search Breadth
-- **vec_k**: 300 → 150
-- **lex_k**: 200 → 100
-- **merge_k**: 400 → 200
-- **Impact**: Less work in merge phase with minimal quality impact.
+### Vector and keyword search side by side
+- With `search.parallel_search: true` (the default), the vector search runs in
+  a worker thread while the keyword search runs.
 
-### 4. Query Expansion Disabled by Default
-- **Config**: `search.expand_query: false`
-- **Impact**: Saves ~50-200ms (no WordNet synonym lookup).
+### Search breadth
+- `search.vec_k: 150`, `search.lex_k: 100` and `search.merge_k: 200` set how
+  many candidates each side returns before they are merged.
 
-## AI Category Label Optimizations
+### Query expansion off by default
+- `search.expand_query: false` skips the WordNet synonym lookup.
 
-### 1. Heuristic Labels First
-- Common paths (Documents, Downloads, Desktop, Code, PDFs) get instant labels.
-- **Impact**: Skips Ollama for ~30-50% of categories.
+### Query vectors cached
+- Recent query vectors are cached, so repeating a search skips the model.
 
-### 2. Shorter Prompt & Snippet
-- Snippet: 300 → 200 chars
-- Prompt: "Topic in 2-4 words: {snippet}\nLabel:"
-- **Impact**: Faster Ollama inference.
+## Folder labels in the web UI (optional, with Ollama)
 
-### 3. Token Limit
-- `num_predict: 10` limits output length.
-- **Impact**: Ollama stops sooner.
-
-### 4. Faster Timeout
-- **Config**: `llm.timeout_seconds: 15` (was 30)
-
-## Enabling ONNX (Optional)
-
-For 2-3x faster embedding inference on CPU:
-
-```bash
-pip install sentence-transformers[onnx]
-```
-
-Then in `config.yaml`:
-```yaml
-embedding:
-  use_onnx: true
-```
-
-## Search Time Guarantee
-
-- **Target**: Results in < 20 seconds (20s = max for heavy queries).
-- **Config**: `search.max_search_sec: 20` enforces this limit.
-- **Web server**: Preloads embedding model on startup so first search is fast (~0.1-0.2s vs ~12s cold).
-
-## Expected Improvements
-
-| Operation      | Before (est.) | After (est.) | Improvement |
-|----------------|---------------|--------------|-------------|
-| Index 1000 files | ~10 min    | ~2-3 min     | 70-80%      |
-| Search (warm)  | ~800ms        | ~100-200ms   | 75-87%      |
-| Search (cold)  | ~50s          | ~12s (< 20s) | 76%+        |
-| AI labels (5 cats) | ~8s       | ~2-3s        | 60-70%      |
-
-Actual results depend on hardware (GPU vs CPU), file types, and index size.
+- Common folder names (Documents, Downloads, Desktop, Code, PDFs) get a label
+  without asking the model.
+- Other folders send a short prompt with a 200 character snippet, and the
+  model's answer is capped at 10 tokens.
+- `llm.timeout_seconds: 15` stops a slow model from holding up the page.
