@@ -88,7 +88,7 @@ def load_questions(path) -> tuple[str, List[Question], Optional[str]]:
 def bundled_questions_path() -> Path:
     from importlib.resources import files
 
-    return Path(str(files("search").joinpath("eval_sets", "samples.yaml")))
+    return Path(str(files("citefind").joinpath("eval_sets", "samples.yaml")))
 
 
 def _matches(path: str, expected: str) -> bool:

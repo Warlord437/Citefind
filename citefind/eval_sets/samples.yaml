@@ -7,7 +7,7 @@
 #   keyword  - an exact name, number or phrase from the file
 #   detail   - a specific fact, asked in plain words
 #
-# `local-agent eval` runs these and prints the score. Add questions here when
+# `citefind eval` runs these and prints the score. Add questions here when
 # you find a search that should work and does not.
 name: samples
 docs: demo_docs

@@ -1,5 +1,5 @@
 """
-FastAPI server for Local-Agent web UI.
+FastAPI server for Citefind web UI.
 
 Serves the search API and static frontend.
 Run with: uvicorn web.server:app --reload
@@ -13,9 +13,6 @@ import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
-# Add project root to path
-project_root = Path(__file__).parent.parent
-sys.path.insert(0, str(project_root))
 
 from contextlib import asynccontextmanager
 
@@ -28,10 +25,10 @@ from typing import Optional, List, Dict, Any
 
 # GraphQL
 from strawberry.fastapi import GraphQLRouter
-from web.graphql_schema import schema
+from citefind.web.graphql_schema import schema
 
-from search import __version__
-from search.config import get_config
+from citefind import __version__
+from citefind.config import get_config
 
 
 _watcher = None  # LiveIndexer when the server keeps the index up to date
@@ -44,7 +41,7 @@ def get_watcher():
 def start_watcher(roots: Optional[List[str]] = None):
     """Start watching folders (index.paths and saved ones by default)."""
     global _watcher
-    from search.watcher import LiveIndexer, console_progress, load_watch_roots
+    from citefind.watcher import LiveIndexer, console_progress, load_watch_roots
 
     if _watcher is not None:
         return _watcher
@@ -68,7 +65,7 @@ async def lifespan(_app: FastAPI):
     """Warm up the embedding model so the first search is fast, start the folder
     watcher when enabled, and close storage on exit."""
     try:
-        from search.model_loader import get_embedding_model
+        from citefind.model_loader import get_embedding_model
         model = get_embedding_model(model_name=get_config().get("embedding", {}).get("model"))
         if model:
             model.encode(["warmup"], convert_to_tensor=False)
@@ -77,7 +74,7 @@ async def lifespan(_app: FastAPI):
     try:
         # Open the index now: a one-time format upgrade runs here, and the
         # in-memory vector copy starts loading before the first search.
-        from search.api import get_api
+        from citefind.api import get_api
         get_api().retriever.qdrant.preload()
     except Exception:
         pass
@@ -89,19 +86,19 @@ async def lifespan(_app: FastAPI):
     yield
     stop_watcher()
     try:
-        from search.storage import close_storage
+        from citefind.storage import close_storage
         close_storage()
     except Exception:
         pass
     try:
-        from search.memory import close_memory_stores
+        from citefind.memory import close_memory_stores
         close_memory_stores()
     except Exception:
         pass
 
 
 app = FastAPI(
-    title="Local-Agent Search",
+    title="Citefind Search",
     description="Hybrid document search engine - semantic + lexical",
     version=__version__,
     lifespan=lifespan,
@@ -121,7 +118,7 @@ app.include_router(graphql_app, prefix="/graphql")
 
 # Long-term memory for AI models: /memory (default agent) and
 # /memory/agent/<name>. See web/memory_api.py.
-from web.memory_api import memory_router  # noqa: E402
+from citefind.web.memory_api import memory_router  # noqa: E402
 
 app.mount("/memory", memory_router)
 
@@ -150,7 +147,7 @@ class OpenFileRequest(BaseModel):
 def get_status() -> Dict[str, Any]:
     """Get system status (files indexed, Qdrant connection, etc.)."""
     try:
-        from search.storage import create_storage
+        from citefind.storage import create_storage
 
         config = get_config()
         qdrant, catalog = create_storage(config)
@@ -183,7 +180,7 @@ def get_status() -> Dict[str, Any]:
 def search(request: SearchRequest) -> Dict[str, Any]:
     """Perform hybrid search."""
     try:
-        from search.api import run
+        from citefind.api import run
 
         filters = {}
         if request.file_type:
@@ -255,9 +252,9 @@ def start_index(request: IndexRequest) -> Dict[str, Any]:
     Unchanged files are skipped, so running this again on the same folder is cheap.
     """
     try:
-        from search.validation import sanitize_file_path
-        from search.indexer import run_complete_index
-        from search.api import get_api
+        from citefind.validation import sanitize_file_path
+        from citefind.indexer import run_complete_index
+        from citefind.api import get_api
 
         resolved, err = sanitize_file_path(request.path, must_exist=True)
         if err:
@@ -268,7 +265,7 @@ def start_index(request: IndexRequest) -> Dict[str, Any]:
         watcher = get_watcher()
         if watcher is not None:
             # Index in the background and keep the folder up to date from now on.
-            from search.watcher import remember_watch_root
+            from citefind.watcher import remember_watch_root
             remember_watch_root(get_config(), str(resolved))
             if not watcher.add_root(str(resolved)):
                 watcher.notify(str(resolved))
@@ -384,7 +381,7 @@ def _ai_category_label_impl(category: str, sample_text: str, config: dict) -> st
 def get_visualization(limit: int = 400, ai_labels: Optional[bool] = None) -> Dict[str, Any]:
     """Get file graph data for 3D visualization and category breakdown."""
     try:
-        from search.storage import create_storage
+        from citefind.storage import create_storage
         from collections import defaultdict
 
         config = get_config()
@@ -507,7 +504,7 @@ def get_visualization(limit: int = 400, ai_labels: Optional[bool] = None) -> Dic
 def open_file(request: OpenFileRequest) -> Dict[str, Any]:
     """Open a local file in the system default application."""
     try:
-        from search.validation import sanitize_file_path
+        from citefind.validation import sanitize_file_path
 
         path_str = request.path.strip()
         if not path_str:
@@ -533,7 +530,7 @@ def open_file(request: OpenFileRequest) -> Dict[str, Any]:
             raise HTTPException(status_code=400, detail=f"Invalid path: {e}")
         if not resolved.is_relative_to(home):
             raise HTTPException(status_code=403, detail="Path must be within your home directory")
-        from search.storage import create_storage
+        from citefind.storage import create_storage
         _, catalog = create_storage(get_config())
         if not (catalog.is_indexed_path(str(resolved)) or catalog.is_indexed_path(path_str)):
             raise HTTPException(status_code=403, detail="Only indexed files can be opened")
@@ -565,8 +562,8 @@ def open_file(request: OpenFileRequest) -> Dict[str, Any]:
 def index_browser() -> Dict[str, Any]:
     """Index browser bookmarks and history (Chrome, Firefox)."""
     try:
-        from search.browser_indexer import run_browser_index
-        from search.api import get_api
+        from citefind.browser_indexer import run_browser_index
+        from citefind.api import get_api
 
         config = get_config()
         if not config.get("browser", {}).get("enabled", True):
@@ -592,8 +589,8 @@ def index_browser() -> Dict[str, Any]:
 @app.get("/api/folders")
 def get_folders(path: Optional[str] = None, depth: int = 4) -> Dict[str, Any]:
     """Folder tree of indexed files, with counts, sizes and file types."""
-    from search.folders import build_folder_tree
-    from search.storage import create_storage
+    from citefind.folders import build_folder_tree
+    from citefind.storage import create_storage
 
     _, catalog = create_storage(get_config())
     depth = max(1, min(depth, 8))
@@ -606,8 +603,8 @@ def get_folders(path: Optional[str] = None, depth: int = 4) -> Dict[str, Any]:
 @app.get("/api/folder-files")
 def get_folder_files(path: str, limit: int = 500) -> Dict[str, Any]:
     """Indexed files directly inside one folder."""
-    from search.folders import files_in_folder
-    from search.storage import create_storage
+    from citefind.folders import files_in_folder
+    from citefind.storage import create_storage
 
     _, catalog = create_storage(get_config())
     folder = os.path.abspath(os.path.expanduser(path))
@@ -618,12 +615,12 @@ def get_folder_files(path: str, limit: int = 500) -> Dict[str, Any]:
 @app.get("/api/file-text")
 def get_file_text(path: str, max_chars: int = 20000) -> Dict[str, Any]:
     """Text of an indexed file, for AI tools. Only indexed files can be read."""
-    from search.storage import create_storage
+    from citefind.storage import create_storage
 
     _, catalog = create_storage(get_config())
     if not catalog.is_indexed_path(path):
         raise HTTPException(status_code=404, detail="Not an indexed file")
-    from search.indexer import BFSIndexer
+    from citefind.indexer import BFSIndexer
 
     text = BFSIndexer(get_config())._extract_text(path) or ""
     max_chars = max(100, min(max_chars, 200000))
@@ -649,7 +646,7 @@ def watch_start(request: WatchRequest) -> Dict[str, Any]:
     try:
         roots = None
         if request.paths:
-            from search.validation import sanitize_file_path
+            from citefind.validation import sanitize_file_path
             roots = []
             for p in request.paths:
                 resolved, err = sanitize_file_path(p, must_exist=True)

@@ -10,11 +10,11 @@ The same four tools are offered everywhere:
 ``openai_tools()`` gives them in the function-calling format used by OpenAI,
 Groq, Ollama, vLLM, LM Studio, llama.cpp and other OpenAI-compatible servers.
 ``anthropic_tools()`` gives the Claude Messages API format. Claude Desktop,
-Claude Code and Cursor get them through MCP (``local-agent mcp``).
+Claude Code and Cursor get them through MCP (``citefind mcp``).
 
 When the model asks for a tool, pass its name and arguments to
 ``Toolbox.call`` (in Python) or POST them to ``/memory/call`` on a running
-``local-agent serve``, and send the result back to the model.
+``citefind serve``, and send the result back to the model.
 
 Every toolbox belongs to one agent. The agent's name is set by whoever
 connects the model, not by the model, so a model can only read and change its

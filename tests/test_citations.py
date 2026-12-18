@@ -2,12 +2,12 @@
 
 import pytest
 
-from search.api import SearchAPI
-from search.config import chunk_sizes
-from search.indexer import BFSIndexer, run_complete_index
-from search.snippets import best_quote
-from search.storage import create_storage
-from search.types import format_citation
+from citefind.api import SearchAPI
+from citefind.config import chunk_sizes
+from citefind.indexer import BFSIndexer, run_complete_index
+from citefind.snippets import best_quote
+from citefind.storage import create_storage
+from citefind.types import format_citation
 
 
 def pdf_with_pages(path, pages):
@@ -63,7 +63,7 @@ def test_best_quote_is_the_matching_sentence_word_for_word():
 
 
 def test_pdf_chunks_know_their_page(paper):
-    from search.config import get_config
+    from citefind.config import get_config
 
     ix = BFSIndexer.__new__(BFSIndexer)
     ix.config = get_config()
@@ -84,7 +84,7 @@ def test_pdf_chunks_know_their_page(paper):
 
 
 def test_text_files_have_no_pages(tmp_path):
-    from search.config import get_config
+    from citefind.config import get_config
 
     ix = BFSIndexer.__new__(BFSIndexer)
     ix.config = get_config()
@@ -118,7 +118,7 @@ def test_old_indexes_get_page_columns(config, docs):
 def test_mcp_cite_sources(config, docs, paper):
     pytest.importorskip("mcp")
     from tests.test_mcp import _call
-    from search.mcp_server import LocalBackend, build_server
+    from citefind.mcp_server import LocalBackend, build_server
 
     run_complete_index([str(docs)], config=config)
     server = build_server(config, backend=LocalBackend(config))
@@ -130,14 +130,14 @@ def test_mcp_cite_sources(config, docs, paper):
 
 
 def test_quote_keeps_abbreviations_whole():
-    from search.snippets import best_quote
+    from citefind.snippets import best_quote
 
     text = "Notes from Tuesday. Dr. Okafor reviewed the ECG. Bring the log next time."
     assert best_quote(text, "Dr. Okafor").startswith("Dr. Okafor reviewed the ECG.")
 
 
 def test_quote_prefers_the_more_specific_word():
-    from search.snippets import best_quote
+    from citefind.snippets import best_quote
 
     text = ("Your policy renews on the 15th of next month. "
             "Collision cover stays the same, with a 500 deductible. Roadside help is included.")

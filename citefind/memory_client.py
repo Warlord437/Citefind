@@ -1,8 +1,8 @@
-"""A small client for the memory API of a running `local-agent serve`.
+"""A small client for the memory API of a running `citefind serve`.
 
 It only uses the standard library, so it works next to any model SDK:
 
-    from search.memory_client import MemoryClient
+    from citefind.memory_client import MemoryClient
 
     memory = MemoryClient("http://127.0.0.1:8000", agent="research-bot")
     tools = memory.tools("openai")         # or "anthropic"
@@ -30,7 +30,9 @@ class MemoryClient:
             self.url = base
         else:
             self.url = base + "/memory" + (f"/agent/{urllib.parse.quote(agent)}" if agent else "")
-        self.api_key = api_key if api_key is not None else os.environ.get("LA_API_KEY")
+        if api_key is None:
+            api_key = os.environ.get("CITEFIND_API_KEY") or os.environ.get("LA_API_KEY")
+        self.api_key = api_key
         self.timeout = timeout
         self._tools: Dict[str, Any] = {}
 
@@ -60,7 +62,7 @@ class MemoryClient:
             raise RuntimeError(f"Memory API {e.code}: {detail or e.reason}") from None
         except urllib.error.URLError as e:
             raise RuntimeError(f"Can't reach the memory API at {self.url} ({e.reason}). "
-                               "Is `local-agent serve` running?") from None
+                               "Is `citefind serve` running?") from None
 
     # ---------------------------------------------------------------- tools
 

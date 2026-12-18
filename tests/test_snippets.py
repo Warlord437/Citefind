@@ -1,4 +1,4 @@
-from search.snippets import highlight_query
+from citefind.snippets import highlight_query
 
 
 def test_stopwords_are_not_highlighted():

@@ -2,15 +2,15 @@
 
 PDFium (pypdfium2) crashes the process with a segmentation fault when two threads
 use it at the same time. Before the fix, indexing a folder with a few PDFs crashed
-`local-agent index` and `local-agent serve --watch`.
+`citefind index` and `citefind serve --watch`.
 """
 
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from search.indexer import BFSIndexer, run_complete_index
-from search.storage import create_storage
+from citefind.indexer import BFSIndexer, run_complete_index
+from citefind.storage import create_storage
 
 pytest.importorskip("pypdfium2")
 
@@ -80,7 +80,7 @@ def test_model_encode_runs_one_call_at_a_time():
     import threading
     import time
 
-    from search.model_loader import _serialize_encode
+    from citefind.model_loader import _serialize_encode
 
     class Model:
         active = 0
@@ -104,7 +104,7 @@ def test_model_encode_runs_one_call_at_a_time():
 
 
 def test_embedding_device_can_be_set_from_the_environment(monkeypatch):
-    from search.config import load_config
+    from citefind.config import load_config
 
-    monkeypatch.setenv("LA_EMBEDDING_DEVICE", "CPU")
+    monkeypatch.setenv("CITEFIND_EMBEDDING_DEVICE", "CPU")
     assert load_config()["embedding"]["device"] == "cpu"
