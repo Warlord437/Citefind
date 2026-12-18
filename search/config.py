@@ -19,7 +19,7 @@ import copy
 import logging
 import os
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Tuple
 
 import yaml
 
@@ -41,14 +41,17 @@ DEFAULT: Dict[str, Any] = {
             # Hidden directories *inside* an indexed root are skipped.
             "**/.*/**",
         ],
-        "max_tokens": 1200,
-        "overlap": 80,
+        # Words per chunk. The embedding model reads only so many word pieces
+        # (see embedding.max_seq_tokens), so chunks are capped to fit it and
+        # every word of every file is searchable.
+        "max_tokens": 180,
+        "overlap": 30,
         "sentence_chunking": True,
         "embed_batch": 32,
         "upsert_batch": 2000,
         "max_items": 1000,
         "max_file_size_mb": 50,
-        "max_pdf_pages": 50,
+        "max_pdf_pages": 500,
         "extraction_timeout": 10,
         "extraction_workers": 0,
         "ocr_enabled": False,
@@ -91,6 +94,9 @@ DEFAULT: Dict[str, Any] = {
     },
     "embedding": {
         "model": "sentence-transformers/all-MiniLM-L6-v2",
+        # How many word pieces the model reads; the rest of a longer text is
+        # cut off. 256 for all-MiniLM-L6-v2. Raise it for a model that reads more.
+        "max_seq_tokens": 256,
         "normalize_embeddings": True,
         "use_onnx": False,
         # auto picks the Apple GPU (mps), then cuda, then cpu. Set cpu if the
@@ -280,6 +286,34 @@ def _resolve_paths(config: Dict, base_dir: Optional[Path]) -> Dict:
 def get_config(config_path: Optional[str] = None) -> Dict[str, Any]:
     """Get the current configuration."""
     return load_config(config_path)
+
+
+# Words in English text come out as about 1.3 word pieces on average, so a
+# chunk of this share of the model's limit fits inside it with room to spare.
+WORDS_PER_MODEL_TOKEN = 0.7
+_warned_chunk_cap = False
+
+
+def chunk_sizes(config: Dict) -> Tuple[int, int]:
+    """Return (words per chunk, overlap words), capped to what the embedding
+    model reads. Longer chunks would be cut off by the model unseen."""
+    global _warned_chunk_cap
+    idx = config.get("index", {})
+    words = int(idx.get("max_tokens", 180))
+    overlap = int(idx.get("overlap", 30))
+    seq = int(config.get("embedding", {}).get("max_seq_tokens", 256) or 256)
+    cap = max(10, int(seq * WORDS_PER_MODEL_TOKEN))
+    if words > cap:
+        if not _warned_chunk_cap:
+            logger.warning(
+                f"index.max_tokens is {words} words, but the embedding model reads only "
+                f"about {cap} words ({seq} word pieces). Using {cap} words per chunk so "
+                f"no text is cut off. Raise embedding.max_seq_tokens for a model that reads more."
+            )
+            _warned_chunk_cap = True
+        words = cap
+    overlap = max(0, min(overlap, words // 2))
+    return words, overlap
 
 
 def validate_config(config: Dict) -> bool:

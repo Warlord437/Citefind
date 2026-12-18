@@ -371,8 +371,8 @@ class HybridRetriever:
         scored_chunks = self._apply_filters(scored_chunks, filters)
         if exact_match or case_sensitive:
             scored_chunks = self._apply_text_match(scored_chunks, query, exact_match, case_sensitive)
-        scored_chunks = scored_chunks[: max(self.search_config["merge_k"], k)]
-
+        # Group by file before trimming: a long document has many chunks, and
+        # trimming first could let one file crowd others out of the results.
         per_file = max_results_per_file or self.search_config.get("max_results_per_file", 1)
         deduped_chunks = self.dedupe_by_file(scored_chunks, max(1, int(per_file)))
         results = deduped_chunks[:k]
