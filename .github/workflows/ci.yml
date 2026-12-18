@@ -37,3 +37,29 @@ jobs:
         run: ruff check .
       - name: Test
         run: pytest
+
+  # Runs the bundled search quality questions with the real embedding model,
+  # so a change that makes search worse shows up here.
+  search-quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: hf-all-MiniLM-L6-v2
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -e .
+      - name: Score
+        run: |
+          local-agent eval | tee eval.txt
+          { echo '```'; cat eval.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          local-agent eval --min-found 0.75 > /dev/null

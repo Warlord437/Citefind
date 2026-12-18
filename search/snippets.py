@@ -3,7 +3,7 @@ Snippet generation utilities for search results.
 """
 
 import re
-from typing import List, Tuple
+from typing import Dict, List, Tuple
 
 # Common words that would otherwise be highlighted all over a snippet.
 _STOPWORDS = frozenset(
@@ -143,18 +143,48 @@ if __name__ == "__main__":
 
 _SENTENCE_END = re.compile(r'(?<=[.!?])\s+')
 _WORD = re.compile(r"[\w'-]+")
+# A full stop after these does not end a sentence ("Dr. Okafor", "Fig. 3").
+_ABBREVIATIONS = {
+    "dr", "mr", "mrs", "ms", "prof", "st", "no", "fig", "figs", "eq", "vs", "etc",
+    "al", "e.g", "i.e", "approx", "vol", "pp", "p", "ch", "sec", "jr", "sr", "inc", "ltd",
+}
+
+
+def _sentences(text: str) -> List[str]:
+    """Split text into sentences, keeping "Dr. Okafor" and "et al. found" whole."""
+    parts = [p for p in _SENTENCE_END.split(text) if p.strip()]
+    out: List[str] = []
+    for part in parts:
+        if out:
+            last = out[-1].rstrip()
+            tail = last.split()[-1].rstrip(".").lower() if last.split() else ""
+            # An abbreviation, or a single initial like "J.", joins the next piece.
+            if tail in _ABBREVIATIONS or (len(tail) == 1 and tail.isalpha()):
+                out[-1] = f"{last} {part.strip()}"
+                continue
+        out.append(part.strip())
+    return out
+
+
+def _term_matches(word: str, term: str) -> bool:
+    """A term matches a word that shares its first five letters (or all four
+    of a four-letter term), so "regenerate" finds "regeneration" and "cost"
+    finds "costs"."""
+    if word == term:
+        return True
+    if len(term) >= 5:
+        return word.startswith(term[:5])
+    return len(term) == 4 and word.startswith(term)
 
 
 def _term_hits(sentence: str, terms: List[str]) -> int:
-    """How many query terms appear in the sentence. A term matches a word that
-    shares its first five letters, so "regenerate" finds "regeneration"."""
+    """How many query terms appear in the sentence."""
     words = [w.lower() for w in _WORD.findall(sentence)]
-    hits = 0
-    for t in terms:
-        stem = t[:5] if len(t) >= 5 else None
-        if any(w == t or (stem and w.startswith(stem)) for w in words):
-            hits += 1
-    return hits
+    return sum(1 for t in terms if any(_term_matches(w, t) for w in words))
+
+
+def _weighted_hits(words: List[str], terms: List[str], weights: Dict[str, float]) -> float:
+    return sum(weights[t] for t in terms if any(_term_matches(w, t) for w in words))
 
 
 def best_quote(chunk_text: str, query: str, max_chars: int = 320) -> str:
@@ -168,11 +198,15 @@ def best_quote(chunk_text: str, query: str, max_chars: int = 320) -> str:
     terms = [t for t in (_WORD.findall(w)[0] for w in _terms(query.lower()) if _WORD.findall(w))]
     if not terms:
         return ""
-    sentences = [s.strip() for s in _SENTENCE_END.split(chunk_text) if s.strip()]
-    best, best_hits = -1, 0
-    for i, s in enumerate(sentences):
-        h = _term_hits(s, terms)
-        if h > best_hits:
+    sentences = _sentences(chunk_text)
+    sentence_words = [[w.lower() for w in _WORD.findall(s)] for s in sentences]
+    # Longer query words are usually rarer and say more about where the
+    # answer is ("deductible" beats "policy" in a policy letter).
+    weights = {t: float(min(len(t), 12)) for t in terms}
+    best, best_hits = -1, 0.0
+    for i, words in enumerate(sentence_words):
+        h = _weighted_hits(words, terms, weights)
+        if h > best_hits + 1e-9:
             best, best_hits = i, h
     if best < 0:
         return ""
