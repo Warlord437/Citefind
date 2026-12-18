@@ -7,7 +7,7 @@
 
 ## Overview
 
-Citefind stores document chunks as vectors in Qdrant. Each chunk is a 384-dimensional embedding. Similar documents cluster together in this space—so you can explore how your files relate to each other and visualize them in the Qdrant dashboard.
+Citefind stores document chunks as vectors in Qdrant. Each chunk is a 384-dimensional embedding. Similar documents cluster together in this space, so you can explore how your files relate to each other and visualize them in the Qdrant dashboard.
 
 ---
 
@@ -132,4 +132,4 @@ citefind bfs-index ~/Documents --max-items 1000
 |------|---------|
 | `citefind/storage.py` | Vector search via `query_points` |
 | `citefind/indexer.py` | Payload with `text` snippet |
-| `requirements.txt` | `qdrant-client>=1.7.0` for compatibility |
+| `pyproject.toml` | `qdrant-client>=1.9` |

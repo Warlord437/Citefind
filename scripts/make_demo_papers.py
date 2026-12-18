@@ -3,7 +3,7 @@
 Maintainers only: run it after editing citefind/demo_papers/library.yaml.
 
     pip install fpdf2
-    python tools/make_demo_papers.py
+    python scripts/make_demo_papers.py
 
 Each entry in `pages` becomes exactly one PDF page, so the page numbers in
 the demo and its eval questions stay fixed.
@@ -27,7 +27,7 @@ def build(paper: dict) -> Path:
     pdf.set_title(paper["title"])
     pdf.set_author("; ".join(paper["authors"]))
     pdf.set_subject(f'{paper["venue"]} ({paper["year"]}). {NOTE}')
-    pdf.set_creator("citefind tools/make_demo_papers.py")
+    pdf.set_creator("citefind scripts/make_demo_papers.py")
     pdf.set_creation_date(FIXED_DATE)
 
     for number, text in enumerate(paper["pages"], 1):

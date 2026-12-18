@@ -1,4 +1,0 @@
-# Installs citefind with its required dependencies (see pyproject.toml).
-# Optional extras: ocr, pymupdf, synonyms, ai-labels, rtf, dev
-#   pip install -e ".[ocr]"
--e .

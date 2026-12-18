@@ -1,7 +1,7 @@
 # Installation
 
-The short version is in the [README](../README.md#quick-start). This page adds
-platform notes and optional pieces.
+The short version is `pip install citefind`. This page adds platform notes
+and optional pieces.
 
 ## Requirements
 
@@ -78,3 +78,21 @@ Delete the checkout (or `~/.citefind/app` if you used `install.sh`), the
 `~/.local/bin/citefind` link, and the index in `~/.citefind/store` (or
 `store/` next to your config file). The embedding model is cached by Hugging
 Face in `~/.cache/huggingface`.
+
+## Moving from local-agent
+
+Citefind is the new name of `local-agent`. Updating keeps everything you had:
+
+- **Command**: `local-agent` still runs and prints a short note. Use `citefind`
+  instead; the old command goes away in the next release.
+- **Your index and settings**: if `~/.local-agent` exists and `~/.citefind`
+  does not, Citefind keeps using `~/.local-agent`, so nothing is re-indexed.
+- **Environment variables**: `LA_*` names still work, and `CITEFIND_*` names
+  win when both are set. `LOCAL_AGENT_HOME` and `LOCAL_AGENT_CONFIG` still work
+  too.
+- **AI apps**: a Claude Desktop or Cursor entry made by `local-agent connect`
+  keeps working. Run `citefind connect claude-desktop --write` once and it
+  replaces the old entry with a `citefind` one.
+- **Python code**: the package is now `citefind`. The old `search` package
+  is kept only so `python -m search.cli`, which older AI app entries run,
+  still starts.
