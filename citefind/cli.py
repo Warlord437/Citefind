@@ -722,8 +722,13 @@ def _cmd_serve(args) -> int:
     host = args.host or config["web"]["host"]
     port = args.port or config["web"]["port"]
     if host not in ("127.0.0.1", "localhost", "::1"):
-        print(f"Warning: serving on {host} makes your indexed files searchable by anyone who can "
-              "reach this port. There is no login.", file=sys.stderr)
+        if (config.get("memory", {}) or {}).get("api_key"):
+            print(f"Serving on {host}. Other machines must send your API key "
+                  "(Authorization: Bearer <key>) on every request.", file=sys.stderr)
+        else:
+            print(f"Warning: serving on {host}, but no API key is set, so requests from other "
+                  "machines will be refused. Set memory.api_key in config.yaml or "
+                  "CITEFIND_API_KEY to allow them.", file=sys.stderr)
     print(f"Citefind web UI: http://{'127.0.0.1' if host in ('0.0.0.0', '::') else host}:{port}")
     uvicorn.run("citefind.web.server:app", host=host, port=port, log_level="warning" if args.verbose == 0 else "info")
     return 0
