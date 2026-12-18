@@ -114,6 +114,14 @@ def _display_path(path: str) -> str:
     return path
 
 
+def _paper_line(hit) -> str:
+    """'Okafor et al. 2021. Short Sleep and Next-Day Recall...' for a paper."""
+    from .metadata import author_year
+
+    who = author_year(hit.authors, hit.year) or ", ".join(hit.authors[:3])
+    return ". ".join(part for part in (who, hit.title) if part)
+
+
 def _cmd_find(args) -> int:
     from .api import SearchAPI
 
@@ -161,6 +169,8 @@ def _cmd_find(args) -> int:
     for i, hit in enumerate(result["items"], start + 1):
         page = f"  ({hit.citation.split(', ', 1)[1]})" if hit.page_start else ""
         print(f"\n{i}. {_display_path(hit.path)}{page}")
+        if hit.title or (hit.authors and hit.year):
+            print(f"   {_paper_line(hit)}")
         b = hit.score_breakdown
         print(f"   score {hit.score:.3f}  (semantic {b.cosine:.2f}, keyword {b.bm25:.2f}, exact {b.exact:.2f})  {hit.file_type}")
         if hit.snippet and not args.no_snippets:
@@ -192,6 +202,46 @@ def _cmd_status(args) -> int:
 
 
 # ------------------------------------------------------------------- browser
+
+def _cmd_zotero(args) -> int:
+    """Index the PDFs in a Zotero library. Titles, authors and years then show in results."""
+    from .indexer import run_complete_index
+    from .zotero import attachments
+
+    config = _load_config(args)
+    z = config.get("zotero") or {}
+    configured = Path(str(z.get("data_dir") or "~/Zotero")).expanduser()
+    folder = Path(args.data_dir).expanduser() if args.data_dir else configured
+    if not (folder / "zotero.sqlite").is_file():
+        print(f"No Zotero library found in {folder}. Zotero shows its data folder under "
+              "Settings > Advanced > Files and Folders; pass it with --data-dir.", file=sys.stderr)
+        return 2
+    if str(z.get("enabled", "auto")).lower() in ("false", "no", "off", "0"):
+        print("Zotero is turned off in config (zotero.enabled), so results will not show "
+              "paper details. Indexing the files anyway.")
+
+    files = attachments(folder)
+    storage = folder / "storage"
+    linked = sorted({str(Path(f).parent) for f in files if not Path(f).is_relative_to(storage)})
+    print(f"Zotero library: {folder} ({len(files)} attached files on disk)")
+    roots = [str(storage)] if storage.is_dir() else []
+    if args.linked:
+        roots += linked
+    elif linked:
+        print(f"{len(linked)} folders hold linked files outside Zotero's storage. "
+              "Add --linked to index those folders too.")
+    if not roots:
+        print("Nothing to index yet.")
+        return 0
+    stats = run_complete_index(roots, config=config)
+    print(f"Indexed {stats.files_processed} new or changed files into {stats.chunks_created} chunks "
+          f"in {stats.duration_seconds:.1f}s ({stats.files_skipped} unchanged or skipped).")
+    if folder.resolve() != configured.resolve():
+        print(f"To show titles and authors in every search, set zotero.data_dir: {folder} "
+              "in config.yaml, or the CITEFIND_ZOTERO_DIR environment variable.")
+    print('Search with: citefind find "your question"')
+    return 0
+
 
 def _cmd_index_browser(args) -> int:
     from .browser_indexer import run_browser_index
@@ -326,7 +376,7 @@ def _cmd_reset_db(args) -> int:
     except Exception as e:
         logger.warning("Could not delete vector collection: %s", e)
     with catalog.transaction():
-        for table in ("chunks", "files", "index_stats", "search_stats"):
+        for table in ("chunks", "files", "doc_meta", "index_stats", "search_stats"):
             catalog.conn.execute(f"DELETE FROM {table}")
         catalog.conn.execute("DELETE FROM chunks_fts")
     close_storage()
@@ -358,38 +408,80 @@ def _demo_home() -> Path:
     return default_home() / "demo"
 
 
-def _copy_demo_docs(target: Path) -> List[str]:
+# Questions a researcher might ask of their reading list, in words the papers
+# mostly do not use. Each names the paper and page that should be cited.
+PAPER_QUERIES = [
+    ("how much did short sleep hurt recall", "sleep-and-word-pair-recall.pdf"),
+    ("does planting trees cool down cities and by how much", "tree-canopy-and-street-heat.pdf"),
+    ("why do mistakes compound in chains of AI agents", "error-propagation-in-agent-chains.pdf"),
+    ("plastic particles found in lake fish guts", "microplastics-in-lake-fish.pdf"),
+    ("did people get more done working from home", "remote-work-and-output.pdf"),
+    ("do cover crops store carbon in farmland", "cover-crops-and-soil-carbon.pdf"),
+]
+
+
+def _copy_demo_docs(target: Path, folder: str = "demo_docs") -> List[str]:
     """Copy the bundled sample files into ``target`` and return their names."""
     from importlib.resources import files
 
     target.mkdir(parents=True, exist_ok=True)
     names = []
-    for item in files("citefind").joinpath("demo_docs").iterdir():
+    for item in files("citefind").joinpath(folder).iterdir():
         if item.is_file() and not item.name.startswith("."):
-            (target / item.name).write_bytes(item.read_bytes())
+            data = item.read_bytes()
+            dest = target / item.name
+            if not dest.is_file() or dest.read_bytes() != data:  # unchanged files skip re-indexing
+                dest.write_bytes(data)
             names.append(item.name)
     return sorted(names)
 
 
-def _index_samples(args, label: str, quiet: bool = False) -> Dict[str, Any]:
+def _demo_papers() -> List[Dict[str, Any]]:
+    import yaml
+    from importlib.resources import files
+
+    text = files("citefind").joinpath("demo_papers", "library.yaml").read_text(encoding="utf-8")
+    return yaml.safe_load(text)["papers"]
+
+
+def _index_samples(args, label: str, quiet: bool = False, papers: bool = False) -> Dict[str, Any]:
     """Index the bundled sample files into their own store and return the config.
 
-    The samples keep their own index so they never touch yours."""
+    The samples keep their own index so they never touch yours. With
+    ``papers``, the samples are six sample research papers (PDFs) kept in a
+    small Zotero library, so results carry titles, authors and years."""
+    from importlib.resources import files
+
     from .indexer import run_complete_index
 
     home = _demo_home()
-    docs = home / "docs"
-    os.environ["CITEFIND_STORE_PATH"] = str(home / "store")
+    os.environ["CITEFIND_STORE_PATH"] = str(home / ("papers-store" if papers else "store"))
     os.environ["CITEFIND_QDRANT_MODE"] = "embedded"
-    for var in ("CITEFIND_QDRANT_URL", "LA_QDRANT_URL", "LA_STORE_PATH", "LA_QDRANT_MODE"):
+    for var in ("CITEFIND_QDRANT_URL", "LA_QDRANT_URL", "LA_STORE_PATH", "LA_QDRANT_MODE",
+                "CITEFIND_ZOTERO_DIR", "LA_ZOTERO_DIR"):
         os.environ.pop(var, None)
 
     config = _load_config(args)
-    config["index"]["allow_exts"] = [".md", ".txt", ".html"]
-    names = _copy_demo_docs(docs)
+    if papers:
+        from .zotero import build_sample_library
+
+        library = home / "zotero"
+        entries = _demo_papers()
+        build_sample_library(library, entries, Path(str(files("citefind").joinpath("demo_papers"))))
+        config["zotero"] = {"enabled": True, "data_dir": str(library)}
+        os.environ["CITEFIND_ZOTERO_DIR"] = str(library)  # so --serve finds it too
+        config["index"]["allow_exts"] = [".pdf"]
+        docs = library / "storage"
+        count, kind = len(entries), "sample papers (PDF) in a sample Zotero library"
+    else:
+        config["index"]["allow_exts"] = [".md", ".txt", ".html"]
+        docs = home / "docs"
+        count, kind = len(_copy_demo_docs(docs)), "sample files"
 
     say = (lambda *a, **k: None) if quiet else print
-    say(f"citefind {label}: {len(names)} sample files in {docs}")
+    say(f"citefind {label}: {count} {kind} in {docs}")
+    if papers:
+        say("The studies, authors and numbers in these papers are invented for the demo.")
     say("Indexing them. The first run downloads the embedding model (about 90 MB), later runs are quick.\n")
     stats = run_complete_index([str(docs)], config=config)
     say(f"Indexed {stats.files_processed} new or changed files into {stats.chunks_created} chunks "
@@ -401,10 +493,11 @@ def _cmd_demo(args) -> int:
     from .api import SearchAPI, reset_api
     from .storage import close_storage
 
-    config = _index_samples(args, "demo")
+    papers = bool(getattr(args, "papers", False))
+    config = _index_samples(args, "demo", papers=papers)
 
     api = SearchAPI(config)
-    queries = [(args.query, None)] if args.query else DEMO_QUERIES
+    queries = [(args.query, None)] if args.query else (PAPER_QUERIES if papers else DEMO_QUERIES)
     found = 0
     for query, expected in queries:
         result = api.run(query=query, k=5, per_page=3, opts={"filters": {}})
@@ -420,9 +513,16 @@ def _cmd_demo(args) -> int:
                 ok = name == expected
                 found += ok
                 mark = "  [ok]" if ok else f"  [expected {expected}]"
-            print(f"   {rank}. {name}  score {hit.score:.2f}{mark}")
-            if hit.snippet:
-                print(f"      {_format_snippet(hit.snippet)[:160]}")
+            if papers:
+                print(f"   {rank}. {hit.citation}  score {hit.score:.2f}{mark}")
+                if hit.title:
+                    print(f"      {hit.title}")
+                if hit.quote:
+                    print(f'      "{hit.quote[:220]}"')
+            else:
+                print(f"   {rank}. {name}  score {hit.score:.2f}{mark}")
+                if hit.snippet:
+                    print(f"      {_format_snippet(hit.snippet)[:160]}")
         print()
 
     if not args.query:
@@ -430,9 +530,14 @@ def _cmd_demo(args) -> int:
         if found * 2 < len(queries):
             print("Most questions missed. If you changed search.embedding_model, try the default "
                   "all-MiniLM-L6-v2, and if that does not help please open an issue with this output.")
-    print("\nTry your own question:  citefind demo --query \"your words\"")
-    print("Open the web UI on the samples:  citefind demo --serve")
-    print("Search your own files:  citefind index ~/Documents  then  citefind find \"...\"")
+    flag = " --papers" if papers else ""
+    print(f"\nTry your own question:  citefind demo{flag} --query \"your words\"")
+    print(f"Open the web UI on the samples:  citefind demo{flag} --serve")
+    if papers:
+        print("Search your own Zotero library:  citefind zotero  then  citefind find \"...\"")
+    else:
+        print("See citations from research papers:  citefind demo --papers")
+        print("Search your own files:  citefind index ~/Documents  then  citefind find \"...\"")
 
     if args.serve:
         reset_api()
@@ -449,7 +554,7 @@ def _cmd_eval(args) -> int:
     from .api import SearchAPI
     from .evaluate import bundled_questions_path, format_report, load_questions, run_eval
 
-    path = Path(args.questions).expanduser() if args.questions else bundled_questions_path()
+    path = Path(args.questions).expanduser() if args.questions else bundled_questions_path(args.set)
     try:
         name, questions, docs = load_questions(path)
     except (OSError, ValueError) as e:
@@ -460,7 +565,7 @@ def _cmd_eval(args) -> int:
         # Your own questions run against your own index.
         config = _load_config(args)
     else:
-        config = _index_samples(args, "eval", quiet=args.json)
+        config = _index_samples(args, "eval", quiet=args.json, papers=docs == "demo_papers")
 
     score = run_eval(SearchAPI(config), questions, name=name, k=args.k)
     if args.json:
@@ -716,6 +821,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--list", action="store_true", help="List the apps you can connect")
     p.set_defaults(func=_cmd_connect)
 
+    p = sub.add_parser("zotero", help="Index the PDFs in your Zotero library, with titles, authors and years")
+    p.add_argument("--data-dir", help="Zotero data folder (default ~/Zotero, or zotero.data_dir in config)")
+    p.add_argument("--linked", action="store_true",
+                   help="Also index the folders that hold linked files outside Zotero's storage")
+    p.set_defaults(func=_cmd_zotero)
+
     p = sub.add_parser("index-browser", help="Index browser bookmarks and history")
     p.set_defaults(func=_cmd_index_browser)
 
@@ -732,6 +843,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("demo", help="Index bundled sample files and run example searches")
     p.add_argument("-q", "--query", help="Search the sample files for your own question")
+    p.add_argument("--papers", action="store_true",
+                   help="Use sample research papers in a sample Zotero library, with page citations")
     p.add_argument("--serve", action="store_true", help="Then open the web UI on the sample index")
     p.add_argument("--host", default=None)
     p.add_argument("--port", type=int, default=None)
@@ -740,6 +853,8 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("eval", help="Score search quality on questions with known answers")
     p.add_argument("--questions", help="Your own question file (YAML) to run against your index. "
                                        "Without it, the bundled questions run on the sample files.")
+    p.add_argument("--set", default="samples", choices=["samples", "papers"],
+                   help="Which bundled questions to run: everyday files (samples) or research papers")
     p.add_argument("-k", type=int, default=5, help="How many results count as found (default 5)")
     p.add_argument("--json", action="store_true", help="Print the full result as JSON")
     p.add_argument("--min-found", type=float, default=None,

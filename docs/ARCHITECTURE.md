@@ -305,6 +305,7 @@ CITEFIND_SEARCH_TIMEOUT=2.5
 CITEFIND_SEARCH_BM25_WEIGHT=0.55
 CITEFIND_SEARCH_COSINE_WEIGHT=0.45
 CITEFIND_WATCH_ENABLED=false
+CITEFIND_ZOTERO_DIR=~/Zotero                 # Zotero data folder for paper details
 CITEFIND_API_KEY=                            # protects the memory API when set
 ```
 

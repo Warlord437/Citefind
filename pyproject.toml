@@ -69,7 +69,7 @@ Changelog = "https://github.com/Warlord437/Context-Based-File-Search/blob/main/C
 [tool.setuptools]
 # "search" is the old package name, kept for one release so old MCP settings
 # (python -m search.cli mcp) keep working.
-packages = ["citefind", "search", "citefind.demo_docs", "citefind.eval_sets", "citefind.web", "citefind.web.static",
+packages = ["citefind", "search", "citefind.demo_docs", "citefind.demo_papers", "citefind.eval_sets", "citefind.web", "citefind.web.static",
             "citefind.web.static.css", "citefind.web.static.js"]
 
 [tool.setuptools.dynamic]
@@ -78,6 +78,7 @@ version = { attr = "citefind.__version__" }
 [tool.setuptools.package-data]
 citefind = ["schemas.sql"]
 "citefind.demo_docs" = ["*.md", "*.txt", "*.html"]
+"citefind.demo_papers" = ["*.pdf", "*.yaml"]
 "citefind.eval_sets" = ["*.yaml"]
 "citefind.web.static" = ["*.html"]
 "citefind.web.static.css" = ["*.css"]

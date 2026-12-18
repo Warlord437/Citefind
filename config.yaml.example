@@ -99,6 +99,13 @@ llm:
   use_ollama: false
   model: llama3.2:3b
 
+# Paper details from Zotero. Results show the title, authors and year, and
+# citations read "Okafor et al. 2021, p. 3". Citefind only reads the library.
+# Index the PDFs Zotero stores with: citefind zotero
+zotero:
+  enabled: auto        # auto: use it when data_dir has a zotero.sqlite
+  data_dir: ~/Zotero   # Zotero > Settings > Advanced > Files and Folders shows yours
+
 browser:
   enabled: true
   enabled_browsers: [chrome, firefox]

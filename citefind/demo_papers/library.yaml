@@ -1,0 +1,102 @@
+# Sample papers for `citefind demo --papers`.
+#
+# The studies, authors, journals and numbers below are invented for the demo.
+# They are not real research. tools/make_demo_papers.py turns each entry into
+# the PDF next to this file, one page per item in `pages`, and the demo builds
+# a small Zotero library from the same entries.
+papers:
+  - file: sleep-and-word-pair-recall.pdf
+    key: DEMO0001
+    title: Short Sleep and Next-Day Recall of Word Pairs in University Students
+    authors: [Amara Okafor, Nils Lindqvist, Mei Chen]
+    year: 2021
+    venue: Journal of Sample Sleep Research
+    pages:
+      - |
+        Abstract. We asked whether a single night of short sleep changes how well students remember material they learned the evening before. Ninety-six undergraduates learned 60 word pairs at 9 pm, slept at home with a wrist actigraph, and were tested at 10 am the next morning. Students were not told how long to sleep. We compared those who slept less than six hours with those who slept seven hours or more.
+        1. Introduction. Memory for newly learned material is thought to be strengthened during sleep, a process often called consolidation. Most laboratory studies restrict sleep on purpose. Fewer look at the short nights students choose for themselves during term, when deadlines, part-time jobs and social plans compete with bedtime. Our aim was to measure the size of the effect in that everyday setting.
+      - |
+        2. Methods. Participants were recruited from introductory courses and paid a small fee. Each learned 60 pairs of unrelated nouns, shown one pair at a time for four seconds, until they could recall at least half. Sleep was measured with an actigraph worn on the wrist and checked against a sleep diary. The morning test showed the first word of each pair and asked for the second. We excluded four students whose actigraph failed overnight.
+        Analysis. Recall was scored as the share of pairs remembered in the morning out of those learned the night before. Groups were compared with a linear model that included the evening learning score, age and caffeine intake on the test morning.
+      - |
+        3. Results. Students who slept less than six hours recalled 23 percent fewer word pairs than students who slept seven hours or more, after accounting for how well they had learned the pairs in the evening. The difference held when caffeine intake was included. Students who slept between six and seven hours fell in between.
+        4. Discussion. A single short night was enough to produce a loss large enough to matter for an exam. Because students chose their own sleep, the result shows an association, not proof that short sleep caused the loss. We suggest that study plans place review sessions before a full night of sleep rather than before an early morning exam.
+  - file: tree-canopy-and-street-heat.pdf
+    key: DEMO0002
+    title: Tree Canopy Cover and Afternoon Street Temperature in a Hot Dry City
+    authors: [Rohan Mehta, Lucia Duarte]
+    year: 2019
+    venue: Sample Journal of Urban Climate
+    pages:
+      - |
+        Abstract. City streets with more trees are often said to be cooler, but the size of the effect in hot dry cities is less well measured. We mounted temperature sensors on bicycles and recorded air temperature along 140 kilometres of streets on twelve summer afternoons. Each street segment was matched to its tree canopy cover from aerial images.
+        1. Introduction. Paved surfaces and buildings store heat during the day, making cities warmer than the land around them. Planting street trees is one of the most common responses, because trees shade the ground and release water from their leaves. Planners need to know how much cooling to expect for a given amount of planting.
+      - |
+        2. Results. Every 10 percentage points of extra tree canopy along a street was linked to an air temperature about 0.9 degrees Celsius lower at 3 pm. Streets with more than 40 percent canopy were on average 3.6 degrees cooler than streets with almost none. The cooling was strongest on the hottest afternoons and weaker at night, when trees also slow the loss of heat to the sky.
+        Wind and the width of the street changed the size of the effect but did not remove it. Narrow streets with tall buildings gained less from trees, because the buildings already shaded the road for much of the afternoon.
+      - |
+        3. Discussion. The relation between canopy and temperature was close to a straight line up to about 40 percent cover and flattened after that. This suggests that the first trees planted on a bare street give the most cooling for each tree. Irrigation matters in a dry climate: trees under water stress cooled the air less than well watered trees of the same size.
+        Limitations. Bicycle sensors measure the air at about one metre above the ground. They do not capture how hot surfaces feel to people standing in the sun, which can differ from the air temperature by much more.
+  - file: error-propagation-in-agent-chains.pdf
+    key: DEMO0003
+    title: How Small Errors Grow in Multi-Step Chains of Language Model Agents
+    authors: [Eszter Varga, Kenji Ito, Ritu Banerjee]
+    year: 2024
+    venue: Sample Workshop on Agent Systems
+    pages:
+      - |
+        Abstract. Software built from several language model agents, each passing its output to the next, can fail even when every single step looks reliable on its own. We built pipelines of two to eight steps for three tasks and measured how often the final answer was wrong as the chain grew longer.
+        1. Introduction. Agent pipelines split a task into steps such as planning, searching, writing and checking. Each step is usually tested by itself. Teams then assume the whole pipeline will be about as reliable as its weakest step. We test that assumption.
+      - |
+        2. Results. Errors did not simply add up. A step that received a slightly wrong input often produced a confident and more wrong output, so a mistake made early in the chain was carried forward and enlarged by later steps. With eight steps that were each correct 95 percent of the time on clean input, the final answer was correct only 51 percent of the time, below the 66 percent that independent errors would predict.
+        Steps that checked the previous output against the original task caught about a third of these carried errors. Checks that only looked at the previous step alone caught very few.
+      - |
+        3. Discussion. Testing each step on clean input overstates how reliable a long pipeline will be. We suggest testing steps on the kind of imperfect input that earlier steps actually produce, and placing checks that compare each output with the original request rather than with the step before it.
+        When a pipeline fails, the record of what each step received and produced is what lets a team find where the error began. Pipelines that kept this record were fixed faster in our follow-up interviews with the teams that built them.
+  - file: microplastics-in-lake-fish.pdf
+    key: DEMO0004
+    title: Microplastic Particles in the Digestive Tracts of Freshwater Fish from Three Lakes
+    authors: [Ingrid Haugen, Tomas Berg, Sofia Lund, Arne Dahl]
+    year: 2022
+    venue: Sample Freshwater Ecology Letters
+    pages:
+      - |
+        Abstract. We examined 312 perch and roach caught in three lakes that differ in how close they are to towns. The digestive tract of each fish was dissolved in a solution that leaves plastic intact, and the remaining particles were counted and identified under a microscope.
+        1. Introduction. Small plastic fragments and fibres reach lakes through rivers, storm drains and the air. Fish can swallow them with food. Most counts so far come from the sea, and fewer from lakes used for drinking water and fishing.
+      - |
+        2. Results. Plastic particles were found in the gut of 41 percent of the fish. Fish from the lake next to a town of 20,000 people carried on average 2.8 particles each, against 0.6 in the most remote lake. Most particles were fibres, which we traced to clothing and fishing line by their shape and material.
+        Larger fish did not carry more particles than smaller fish of the same species, which suggests the particles pass through rather than build up over the life of the fish.
+      - |
+        3. Discussion. The higher counts near the town point to waste water and storm drains as the main source. Because the particles seem to pass through the gut, the fillet eaten by people is unlikely to contain many of them, though we did not test the flesh directly.
+        Monitoring at the outflow of the town's treatment plant would show whether filters on that plant could reduce what reaches the lake.
+  - file: remote-work-and-output.pdf
+    key: DEMO0005
+    title: Working from Home and Measured Output in a Customer Support Team
+    authors: [Daniela Silva]
+    year: 2020
+    venue: Sample Review of Work and Organisation
+    pages:
+      - |
+        Abstract. A customer support company let staff choose whether to work from home for nine months. Because the company already logged every ticket each person closed, we could compare output before and after the change for 220 staff, 130 of whom chose to work from home.
+        1. Introduction. Claims about home working and productivity often rest on how productive people feel. Here output was measured directly as tickets resolved, with customer ratings used to check that speed did not come at the cost of quality.
+      - |
+        2. Method. We compared each person with themselves over time, so that differences in skill between people did not affect the result. Tickets were assigned at random by the routing system, so staff at home and in the office received the same mix of easy and hard requests.
+        Customer ratings were collected after every resolved ticket on a five point scale. We also recorded sick days and the number of people who left the company.
+      - |
+        3. Results. Staff who worked from home resolved 9 percent more tickets per hour than before the change, while customer ratings stayed the same. Staff who stayed in the office showed no change. Sick days fell for the home workers, and fewer of them left the company during the study.
+        Not everyone gained. Staff who had joined in the last six months resolved fewer tickets at home than in the office, which suggests new staff learn more from sitting near experienced colleagues.
+  - file: cover-crops-and-soil-carbon.pdf
+    key: DEMO0006
+    title: Soil Carbon After Six Years of Winter Cover Crops on Arable Farms
+    authors: [Chidi Abara, Marta Kowalczyk]
+    year: 2018
+    venue: Sample Journal of Soil Management
+    pages:
+      - |
+        Abstract. Cover crops are planted between main crops so that the soil is not left bare over winter. We measured soil carbon on 18 farms where half of each field had grown a winter cover crop of rye and vetch for six years, and the other half had been left bare.
+        1. Introduction. Soil that stays covered loses less to wind and rain and gains organic matter from roots. Farmers are increasingly paid to store carbon in their soil, which makes reliable measurements important.
+      - |
+        2. Results. The top 30 centimetres of soil under cover crops held on average 4.1 tonnes more carbon per hectare than the bare halves of the same fields. That is about 0.7 tonnes per hectare for each year of cover cropping. The gain was larger on sandy soils, which started with less carbon, than on clay soils.
+        Yields of the main crop did not fall. On four farms they rose slightly, likely because the vetch added nitrogen to the soil.
+      - |
+        3. Discussion. Six years is short compared with how slowly soil carbon changes, and some of the extra carbon may be lost if cover cropping stops. We also measured only the top 30 centimetres. Deeper sampling is needed before the gain can be counted as stored for the long term.

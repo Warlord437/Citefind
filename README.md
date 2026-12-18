@@ -120,6 +120,25 @@ citefind demo --query "plants are turning yellow"   # ask the samples your own q
 citefind demo --serve                                # open the web UI on the samples
 ```
 
+### The research demo
+
+```bash
+citefind demo --papers
+```
+
+This one indexes six short sample papers (PDFs) kept in a small sample Zotero
+library, and answers each question with a citation and the exact sentence:
+
+```
+"how much did short sleep hurt recall"
+   1. Okafor et al. 2021, p. 3
+      Short Sleep and Next-Day Recall of Word Pairs in University Students
+      "Students who slept less than six hours recalled 23 percent fewer word pairs ..."
+```
+
+The studies, authors and numbers in the sample papers are invented for the
+demo, and each PDF says so on its first page.
+
 The first run downloads the embedding model (`all-MiniLM-L6-v2`, about 90 MB)
 from Hugging Face. After that everything works offline.
 
@@ -222,12 +241,44 @@ citefind serve --port 8080      # web UI
 citefind index-browser          # Chrome and Firefox bookmarks + history
 citefind daemon --startup-index --idle-updates --interval 30
 citefind reset-db               # delete the index (asks first; -y to skip)
+citefind zotero                 # index your Zotero library's PDFs (see below)
 citefind demo                   # try it on bundled sample files
+citefind demo --papers          # try it on sample research papers
 citefind eval                   # score search quality (see below)
 ```
 
 Put `-v` (or `-vv`) before the command for more logging, and
 `--config path/to/config.yaml` to use a specific config file.
+
+## Zotero and paper details
+
+If you keep papers in [Zotero](https://www.zotero.org), Citefind can index the
+PDFs Zotero stores and show each result with its title, authors and year.
+Citations then read `Okafor et al. 2021, p. 3` instead of a file name.
+
+```bash
+citefind zotero                          # index the PDFs in ~/Zotero/storage
+citefind zotero --data-dir /path/Zotero  # a library somewhere else
+citefind zotero --linked                 # also index folders of linked files
+citefind find "sleep and memory consolidation"
+```
+
+- Citefind only reads `zotero.sqlite`, without locking it, so Zotero can stay
+  open. It never writes to your library.
+- Details are read from Zotero each time you search, so a title or author you
+  fix in Zotero shows in the next search, with no re-index.
+- PDFs outside Zotero still show their title and authors when the PDF itself
+  records them. The year comes only from Zotero, because a PDF's own dates say
+  when the file was made, not when the paper came out.
+- Zotero shows its data folder under Settings > Advanced > Files and Folders.
+  Set it once in `config.yaml` (`zotero.data_dir`) or in
+  `CITEFIND_ZOTERO_DIR` if it is not `~/Zotero`.
+- Linked files stored relative to Zotero's "linked attachment base directory"
+  are skipped, because that setting is kept in Zotero's preferences, not in
+  its database.
+
+The AI tools (`search_files` and `cite_sources`) return the same title,
+authors, year and citation, so an assistant can cite papers properly.
 
 ## Live updates: new and changed files
 
@@ -478,6 +529,7 @@ The settings people change most:
 | `qdrant.mode` | `auto` | `auto`, `server` or `embedded` |
 | `embedding.model` | `all-MiniLM-L6-v2` | Any sentence-transformers model (re-index after changing) |
 | `web.host` / `web.port` | `127.0.0.1` / `8000` | Where the web UI listens |
+| `zotero.data_dir` | `~/Zotero` | Zotero library to read paper details from (`zotero.enabled: false` turns it off) |
 
 Environment variables override the file. The most useful ones:
 `CITEFIND_STORE_PATH`, `CITEFIND_QDRANT_MODE`, `CITEFIND_QDRANT_URL`,
@@ -541,8 +593,10 @@ right file and answer, and reports how often the right file comes first, how
 often it is in the top 5, and whether the quoted sentence holds the answer.
 Questions come in three kinds: meaning (different words from the file),
 keyword (an exact name or number) and detail (a fact asked in plain words).
-CI runs it with the real embedding model on every pull request, so a change
-that makes search worse shows up there.
+`citefind eval --set papers` asks 15 questions about the sample research
+papers and also checks that each citation gives the right page. CI runs both
+with the real embedding model on every pull request, so a change that makes
+search worse shows up there.
 
 To check search on your own files, write your own questions and run them
 against your index:
