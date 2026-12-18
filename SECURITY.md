@@ -17,12 +17,17 @@ Please include what you found, how to reproduce it and which version you used
 - Everything runs on your machine. Your files, the index and the embedding model
   stay local. The only network access is the one-time model download from
   Hugging Face and, if you configure one, your own Qdrant server or Ollama.
-- The web UI listens on `127.0.0.1` by default and has **no login**. Anyone who
-  can reach the port can search your indexed files. Don't expose it to a network
-  (`--host 0.0.0.0`) unless you put your own authentication in front of it.
+- The web UI listens on `127.0.0.1` by default and has no login for requests
+  from your own computer.
+- Requests from other machines (when you serve on `--host 0.0.0.0`, or for
+  Docker) must send the API key from `memory.api_key` or `CITEFIND_API_KEY` as
+  `Authorization: Bearer <key>`, on every route. With no key set they are
+  refused. The browser UI doesn't send the key, so use it from your own
+  computer.
 - The server only answers requests whose `Host` header is `localhost` or
   `127.0.0.1` (plus anything you add to `web.allowed_hosts`). This blocks DNS
-  rebinding attacks from websites you visit.
+  rebinding attacks from websites you visit. A program on another machine can
+  send any host name, which is why those requests also need the key.
 - "Open file" in the web UI only opens files that are in the index and inside
   your home folder.
 - The index (`store/` or `~/.citefind/store`) contains text from your files.
