@@ -1,31 +1,26 @@
 """
-GraphQL API for Local-Agent metrics and analytics.
+GraphQL API for Citefind metrics and analytics.
 Exposes indexing stats, search stats, database metrics, and analytics.
 """
 
-import sys
-from pathlib import Path
 from typing import List, Optional
 
-# Add project root
-project_root = Path(__file__).parent.parent
-sys.path.insert(0, str(project_root))
 
 import strawberry
 
 
 def get_catalog():
     """Get catalog instance for resolvers."""
-    from search.storage import create_storage
-    from search.config import get_config
+    from citefind.storage import create_storage
+    from citefind.config import get_config
     _, catalog = create_storage(get_config())
     return catalog
 
 
 def get_qdrant():
     """Get Qdrant store for vector count."""
-    from search.storage import create_storage
-    from search.config import get_config
+    from citefind.storage import create_storage
+    from citefind.config import get_config
     qdrant, _ = create_storage(get_config())
     return qdrant
 
@@ -291,7 +286,7 @@ class Metrics:
 
 @strawberry.type
 class Query:
-    """GraphQL root query for Local-Agent metrics and analytics."""
+    """GraphQL root query for Citefind metrics and analytics."""
 
     @strawberry.field
     def system_status(self) -> SystemStatus:

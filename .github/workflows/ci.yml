@@ -60,6 +60,6 @@ jobs:
           pip install -e .
       - name: Score
         run: |
-          local-agent eval | tee eval.txt
+          citefind eval | tee eval.txt
           { echo '```'; cat eval.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          local-agent eval --min-found 0.75 > /dev/null
+          citefind eval --min-found 0.75 > /dev/null

@@ -8,9 +8,9 @@ import time
 
 import pytest
 
-from search.indexer import run_complete_index
-from search.memory import MemoryRequestError, MemoryStore, fts_query, get_memory_store
-from search.memory_tools import LocalFiles, Toolbox, anthropic_tools, openai_tools
+from citefind.indexer import run_complete_index
+from citefind.memory import MemoryRequestError, MemoryStore, fts_query, get_memory_store
+from citefind.memory_tools import LocalFiles, Toolbox, anthropic_tools, openai_tools
 
 
 @pytest.fixture
@@ -119,7 +119,7 @@ def test_toolbox_runs_model_tool_calls(config, docs, store):
 def client(config_file):
     from fastapi.testclient import TestClient
 
-    from web.server import app
+    from citefind.web.server import app
 
     with TestClient(app) as c:
         yield c
@@ -163,7 +163,7 @@ def test_each_agent_url_is_an_openapi_tool_server(client):
 
 
 def test_api_key_is_required_when_set(client, monkeypatch):
-    monkeypatch.setenv("LA_API_KEY", "s3cret")
+    monkeypatch.setenv("CITEFIND_API_KEY", "s3cret")
     assert client.post("/memory/search", json={"query": "x"}).status_code == 401
     bad = {"Authorization": "Bearer nope"}
     assert client.post("/memory/search", json={"query": "x"}, headers=bad).status_code == 401
@@ -188,7 +188,7 @@ def _call_mcp(server, name, args):
 
 def test_mcp_memory_tools(config, docs):
     pytest.importorskip("mcp")
-    from search.mcp_server import LocalBackend, build_server
+    from citefind.mcp_server import LocalBackend, build_server
 
     run_complete_index([str(docs)], config=config)
     server = build_server(config, backend=LocalBackend(config), agent="claude")
@@ -204,7 +204,7 @@ def test_mcp_memory_tools(config, docs):
 def live_server(config_file):
     import uvicorn
 
-    from web.server import app
+    from citefind.web.server import app
 
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -221,7 +221,7 @@ def live_server(config_file):
 
 
 def test_client_handles_openai_and_anthropic_tool_calls(live_server):
-    from search.memory_client import MemoryClient
+    from citefind.memory_client import MemoryClient
 
     memory = MemoryClient(live_server, agent="assistant")
     assert [t["function"]["name"] for t in memory.tools("openai")][0] == "search_memory"
@@ -247,7 +247,7 @@ def test_client_handles_openai_and_anthropic_tool_calls(live_server):
 
 
 def test_mcp_goes_through_a_running_server(live_server):
-    from search.mcp_server import HttpBackend
+    from citefind.mcp_server import HttpBackend
 
     backend = HttpBackend(live_server)
     saved = backend.memory_call("desk", "save_memory", {"text": "Desk lamp needs a new bulb"})
@@ -257,7 +257,7 @@ def test_mcp_goes_through_a_running_server(live_server):
 
 
 def test_connect_adds_entry_and_keeps_the_rest(tmp_path):
-    from search.connect import add_mcp_server, mcp_command
+    from citefind.connect import add_mcp_server, mcp_command
 
     path = tmp_path / "claude_desktop_config.json"
     path.write_text(json.dumps({"mcpServers": {"other": {"command": "x"}}, "theme": "dark"}))
@@ -265,7 +265,7 @@ def test_connect_adds_entry_and_keeps_the_rest(tmp_path):
     result = add_mcp_server(path, entry)
     data = json.loads(path.read_text())
     assert data["theme"] == "dark" and data["mcpServers"]["other"] == {"command": "x"}
-    assert data["mcpServers"]["local-agent"]["args"][-3:] == ["--agent", "claude", "--read-only"]
+    assert data["mcpServers"]["citefind"]["args"][-3:] == ["--agent", "claude", "--read-only"]
     assert result["backup"] and json.loads(open(result["backup"]).read())["theme"] == "dark"
 
     broken = tmp_path / "broken.json"
@@ -276,7 +276,7 @@ def test_connect_adds_entry_and_keeps_the_rest(tmp_path):
 
 
 def test_cli_memory_and_connect(config_file, capsys, tmp_path, monkeypatch):
-    from search.cli import main
+    from citefind.cli import main
 
     assert main(["memory", "save", "--agent", "cli", "--tags", "home", "Water", "the", "plants", "on", "Monday"]) == 0
     assert main(["memory", "search", "--agent", "cli", "--json", "watering plants"]) == 0
@@ -292,13 +292,13 @@ def test_cli_memory_and_connect(config_file, capsys, tmp_path, monkeypatch):
     assert "api.groq.com" in capsys.readouterr().out
     monkeypatch.setenv("HOME", str(tmp_path))
     assert main(["connect", "cursor", "--write"]) == 0
-    assert json.loads((tmp_path / ".cursor" / "mcp.json").read_text())["mcpServers"]["local-agent"]
+    assert json.loads((tmp_path / ".cursor" / "mcp.json").read_text())["mcpServers"]["citefind"]
     assert main(["connect", "cursor", "--agent", "bad name"]) == 1
 
 
 @pytest.mark.parametrize("app", ["ollama", "openai", "groq", "lmstudio", "anthropic"])
 def test_printed_examples_are_valid_python(config, app):
-    from search.connect import describe
+    from citefind.connect import describe
 
     text = describe(app, config, "bot")
     start = text.index("import ")

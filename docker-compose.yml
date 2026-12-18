@@ -1,11 +1,11 @@
 # Optional: run a standalone Qdrant server.
 #
-# Local-Agent does not need this. Without a server it stores vectors on disk
+# Citefind does not need this. Without a server it stores vectors on disk
 # under its data folder. A server is useful for very large indexes or when
 # several processes (CLI and web UI) index at the same time.
 #
 #   docker compose up -d
-#   local-agent status      # shows "server" as the vector backend
+#   citefind status      # shows "server" as the vector backend
 services:
   qdrant:
     image: qdrant/qdrant:latest

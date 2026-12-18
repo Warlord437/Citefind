@@ -1,9 +1,9 @@
 """MCP server: lets AI assistants (Claude Desktop, Claude Code, Cursor and other
 MCP clients) search and read your indexed files, and keep long-term memory.
 
-    local-agent mcp                     # stdio, for desktop assistants
-    local-agent mcp --agent research    # its own notes, apart from other agents
-    local-agent mcp --read-only         # no saving or forgetting notes
+    citefind mcp                     # stdio, for desktop assistants
+    citefind mcp --agent research    # its own notes, apart from other agents
+    citefind mcp --read-only         # no saving or forgetting notes
 
 The file tools only read: they search the index, read the text of files that
 are already indexed and describe the folder tree. They cannot index new
@@ -11,7 +11,7 @@ folders, change files or open anything outside the index. The memory tools
 save and delete notes in the agent's own memory (<store>/memory.db), never
 in your files.
 
-When ``local-agent serve`` is already running, the tools go through its HTTP
+When ``citefind serve`` is already running, the tools go through its HTTP
 API, because embedded vector storage can only be opened by one process.
 Otherwise the index is opened directly.
 """
@@ -28,7 +28,7 @@ from typing import Any, Dict, List, Optional
 logger = logging.getLogger(__name__)
 
 INSTRUCTIONS = (
-    "Local-Agent indexes documents on this computer (PDF, Word, HTML, Markdown, text) and keeps "
+    "Citefind indexes documents on this computer (PDF, Word, HTML, Markdown, text) and keeps "
     "long-term memory. Use search_memory before answering anything that may depend on the user's "
     "preferences, earlier conversations or their files; it returns saved notes and matching files. "
     "When the user tells you something worth keeping, call save_memory with a short self-contained note. "
@@ -91,11 +91,11 @@ class LocalBackend:
     def status(self) -> Dict[str, Any]:
         stats = self.catalog.get_file_stats()
         return {"files_indexed": stats.get("total_files", 0), "chunks_indexed": stats.get("total_chunks", 0),
-                "live_updates": "not running (start `local-agent serve --watch` or `local-agent watch`)"}
+                "live_updates": "not running (start `citefind serve --watch` or `citefind watch`)"}
 
 
 class HttpBackend:
-    """Talks to a running `local-agent serve`."""
+    """Talks to a running `citefind serve`."""
 
     def __init__(self, base_url: str, api_key: Optional[str] = None):
         self.base = base_url.rstrip("/")
@@ -121,10 +121,10 @@ class HttpBackend:
                               {"name": name, "arguments": arguments})
         except urllib.error.HTTPError as e:
             if e.code == 404:
-                return {"error": "The running local-agent server is older than this one and has no memory API. "
-                                 "Restart `local-agent serve`."}
+                return {"error": "The running Citefind server is older than this one and has no memory API. "
+                                 "Restart `citefind serve`."}
             if e.code == 401:
-                return {"error": "The server asks for a memory API key. Set LA_API_KEY for the MCP server too."}
+                return {"error": "The server asks for a memory API key. Set CITEFIND_API_KEY for the MCP server too."}
             raise
         return data.get("result", data)
 
@@ -184,7 +184,7 @@ def _running_server(config: Dict[str, Any]) -> Optional[str]:
 def make_backend(config: Dict[str, Any]):
     url = _running_server(config)
     if url:
-        logger.info("Using the running local-agent server at %s", url)
+        logger.info("Using the running Citefind server at %s", url)
         return HttpBackend(url, api_key=(config.get("memory", {}) or {}).get("api_key"))
     return LocalBackend(config)
 
@@ -209,7 +209,7 @@ def build_server(config: Dict[str, Any], backend=None, agent: Optional[str] = No
     Server = _server_class()
     for kwargs in ({"instructions": INSTRUCTIONS, "version": __version__}, {"instructions": INSTRUCTIONS}, {}):
         try:
-            server = Server(name="local-agent", **kwargs)
+            server = Server(name="citefind", **kwargs)
             break
         except TypeError:
             continue

@@ -12,7 +12,7 @@ Every such URL is a complete OpenAPI tool server (its schema is at
 clients can fetch tool definitions from ``<url>/tools?format=openai`` (or
 ``anthropic``) and send the model's tool calls to ``<url>/call``.
 
-Set ``memory.api_key`` in config.yaml, or the LA_API_KEY environment variable,
+Set ``memory.api_key`` in config.yaml, or the CITEFIND_API_KEY environment variable,
 to require ``Authorization: Bearer <key>`` on every memory request.
 """
 
@@ -24,10 +24,10 @@ from typing import Any, Dict, List, Optional
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
-from search import __version__
-from search.config import get_config
-from search.memory import MemoryRequestError, check_namespace, get_memory_store
-from search.memory_tools import SYSTEM_PROMPT, LocalFiles, Toolbox, tools_in_format
+from citefind import __version__
+from citefind.config import get_config
+from citefind.memory import MemoryRequestError, check_namespace, get_memory_store
+from citefind.memory_tools import SYSTEM_PROMPT, LocalFiles, Toolbox, tools_in_format
 
 
 def _config() -> Dict[str, Any]:
@@ -71,7 +71,7 @@ def build_memory_app(agent: Optional[str] = None) -> FastAPI:
     config = _config()
     ns = check_namespace(agent, (config.get("memory", {}) or {}).get("default_agent") or "default")
     app = FastAPI(
-        title=f"Local-Agent memory ({ns})",
+        title=f"Citefind memory ({ns})",
         version=__version__,
         description=("Long-term memory for AI models: search saved notes and the user's indexed files, "
                      "save new notes, forget notes. " + SYSTEM_PROMPT),

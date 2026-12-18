@@ -1,4 +1,4 @@
-# Contributing to Local-Agent
+# Contributing to Citefind
 
 Thanks for helping out. Bug reports, fixes, docs and new file-type extractors
 are all welcome.
@@ -34,13 +34,13 @@ smaller.
 ```bash
 ruff check .     # lint
 pytest           # tests (about 10 seconds, no network needed)
-local-agent eval # search quality score with the real model (needs the full install)
+citefind eval # search quality score with the real model (needs the full install)
 ```
 
-If your change touches search, chunking or extraction, run `local-agent eval`
+If your change touches search, chunking or extraction, run `citefind eval`
 before and after and put both scores in the pull request. CI also runs it.
 When you find a search that should work and does not, add it to
-`search/eval_sets/samples.yaml`.
+`citefind/eval_sets/samples.yaml`.
 
 The tests swap the embedding model for a tiny deterministic fake (see
 `tests/conftest.py`) and keep all data in a temporary folder, so they never
@@ -50,15 +50,16 @@ Linux and macOS for every pull request.
 ## Project layout
 
 ```
-search/            the engine
-  cli.py           `local-agent` command
+citefind/          the engine
+  cli.py           `citefind` command
   config.py        config loading, defaults and env overrides
   indexer.py       folder walking, text extraction, chunking, embedding
   storage.py       Qdrant (vectors) and SQLite (catalog + FTS5 keyword index)
   retriever.py     hybrid ranking (vector + BM25)
   api.py           search API with paging and caching
   browser_indexer.py, ocr.py, snippets.py, validation.py, ...
-web/               FastAPI server, GraphQL metrics and the static web UI
+  web/             FastAPI server, GraphQL metrics and the static web UI
+search/            old package name, kept for one release (python -m search.cli)
 tests/             pytest suite
 docs/              longer docs; docs/history holds old development notes
 ```
@@ -77,7 +78,7 @@ Keep pull requests focused. Two small PRs are easier to review than one big one.
 
 ## Adding a file type
 
-Text extraction lives in `Indexer._extract_text` in `search/indexer.py`. Add a
+Text extraction lives in `Indexer._extract_text` in `citefind/indexer.py`. Add a
 branch for the new extension that returns plain text (or `None` if nothing
 could be read), add the extension to `index.allow_exts` in the defaults if it
 should be indexed out of the box, and add a test with a small sample file.

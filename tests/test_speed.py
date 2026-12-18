@@ -5,9 +5,9 @@ import time
 
 import numpy as np
 
-from search.indexer import run_complete_index
-from search.memvec import MemoryVectors
-from search.storage import create_storage
+from citefind.indexer import run_complete_index
+from citefind.memvec import MemoryVectors
+from citefind.storage import create_storage
 
 
 def _wait_ready(qdrant, timeout=10):
@@ -73,8 +73,8 @@ def test_writes_during_build_are_kept():
 
 def test_search_does_not_wait_behind_indexing(config, tmp_path, fake_model):
     """A search made during indexing waits for at most one small batch."""
-    import search.model_loader as ml
-    from search.api import SearchAPI
+    import citefind.model_loader as ml
+    from citefind.api import SearchAPI
 
     root = tmp_path / "many"
     root.mkdir()
@@ -109,7 +109,7 @@ def test_search_does_not_wait_behind_indexing(config, tmp_path, fake_model):
 
 
 def test_query_vectors_are_cached(config, fake_model):
-    from search.api import SearchAPI
+    from citefind.api import SearchAPI
 
     calls = []
     raw = fake_model.encode
@@ -141,8 +141,8 @@ def test_text_rows_share_chunk_rowids(config, docs):
 
 
 def test_old_index_is_upgraded(config, docs):
-    from search.api import reset_api
-    from search.storage import close_storage
+    from citefind.api import reset_api
+    from citefind.storage import close_storage
 
     run_complete_index([str(docs)], config=config)
     _, catalog = create_storage(config)
@@ -177,7 +177,7 @@ def test_old_index_is_upgraded(config, docs):
         "SELECT sql FROM sqlite_master WHERE name = 'chunks_fts_delete'").fetchone()[0]
     assert "rowid" in trigger
 
-    from search.api import SearchAPI
+    from citefind.api import SearchAPI
     hits = SearchAPI(config).run("spaghetti tomato", page=1, per_page=5)["items"]
     assert hits and hits[0].path.endswith("pasta.txt")
     assert "spaghetti" in hits[0].snippet.lower()

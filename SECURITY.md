@@ -1,6 +1,6 @@
 # Security
 
-Local-Agent indexes your private files, so security reports are taken seriously.
+Citefind indexes your private files, so security reports are taken seriously.
 
 ## Reporting a problem
 
@@ -10,9 +10,9 @@ Please report vulnerabilities privately through GitHub:
 Do not open a public issue for security problems.
 
 Please include what you found, how to reproduce it and which version you used
-(`local-agent --version`).
+(`citefind --version`).
 
-## How Local-Agent is meant to run
+## How Citefind is meant to run
 
 - Everything runs on your machine. Your files, the index and the embedding model
   stay local. The only network access is the one-time model download from
@@ -25,5 +25,5 @@ Please include what you found, how to reproduce it and which version you used
   rebinding attacks from websites you visit.
 - "Open file" in the web UI only opens files that are in the index and inside
   your home folder.
-- The index (`store/` or `~/.local-agent/store`) contains text from your files.
+- The index (`store/` or `~/.citefind/store`) contains text from your files.
   Treat it like the files themselves and never commit it.

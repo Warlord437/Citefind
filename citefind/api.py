@@ -342,7 +342,7 @@ if __name__ == "__main__":
     api = SearchAPI()
     
     # Test search
-    result = api.run("local agent", k=5, page=1, per_page=3)
+    result = api.run("when is my rent due", k=5, page=1, per_page=3)
     
     print(f"Query: {result['query']}")
     print(f"Total hits: {result['total_hits']}")

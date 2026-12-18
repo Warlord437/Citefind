@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="430" viewBox="0 0 1200 430" role="img" aria-label="How Local-Agent works: your files are watched and indexed on your computer, then searched by people in the web UI and command line, and by AI models through MCP, an OpenAPI tool server and the JSON API.">
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="430" viewBox="0 0 1200 430" role="img" aria-label="How Citefind works: your files are watched and indexed on your computer, then searched by people in the web UI and command line, and by AI models through MCP, an OpenAPI tool server and the JSON API.">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#0d1117"/>
@@ -43,7 +43,7 @@
 
   <!-- core -->
   <rect x="402" y="92" width="396" height="268" rx="16" fill="#11151f" stroke="url(#core)" stroke-width="2.5"/>
-  <text x="430" y="128" class="t" font-size="20" font-weight="700">Local-Agent</text>
+  <text x="430" y="128" class="t" font-size="20" font-weight="700">Citefind</text>
   <g>
     <rect x="430" y="146" width="164" height="58" rx="10" class="box"/>
     <text x="446" y="171" class="t" font-size="15" font-weight="600">Live indexer</text>

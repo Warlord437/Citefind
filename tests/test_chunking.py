@@ -2,10 +2,10 @@
 
 import copy
 
-from search.config import chunk_sizes
-from search.ids import file_id
-from search.indexer import BFSIndexer, run_complete_index
-from search.storage import create_storage
+from citefind.config import chunk_sizes
+from citefind.ids import file_id
+from citefind.indexer import BFSIndexer, run_complete_index
+from citefind.storage import create_storage
 
 
 def _chunker(config):
@@ -106,10 +106,10 @@ class TruncatingEmbedder:
 
 
 def _words_the_model_saw(config, docs, monkeypatch, fake_model, max_tokens, seq):
-    import search.indexer
+    import citefind.indexer
 
     model = TruncatingEmbedder(fake_model)
-    monkeypatch.setattr(search.indexer, "get_embedding_model", lambda *a, **k: model)
+    monkeypatch.setattr(citefind.indexer, "get_embedding_model", lambda *a, **k: model)
     cfg = copy.deepcopy(config)
     cfg["index"]["max_tokens"] = max_tokens
     cfg["embedding"]["max_seq_tokens"] = seq

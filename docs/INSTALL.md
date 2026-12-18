@@ -20,11 +20,11 @@ cd Context-Based-File-Search
 python3 -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -e .                   # add extras like: pip install -e ".[ocr,rtf]"
-local-agent --version
+citefind --version
 ```
 
-`./install.sh` does the same and links `local-agent` into `~/.local/bin`.
-Set `LOCAL_AGENT_EXTRAS=ocr,rtf` to install extras with it.
+`./install.sh` does the same and links `citefind` into `~/.local/bin`.
+Set `CITEFIND_EXTRAS=ocr,rtf` to install extras with it.
 
 ### macOS
 
@@ -64,7 +64,7 @@ pip install -e .
 docker compose up -d     # Qdrant on 127.0.0.1:6333
 ```
 
-Local-Agent finds it automatically (`qdrant.mode: auto`). Use a server when you
+Citefind finds it automatically (`qdrant.mode: auto`). Use a server when you
 want the web UI and command-line indexing to run at the same time.
 
 ## Optional: Ollama labels for the 3D view
@@ -75,7 +75,7 @@ Install [Ollama](https://ollama.com), pull a small model
 
 ## Uninstall
 
-Delete the checkout (or `~/.local-agent/app` if you used `install.sh`), the
-`~/.local/bin/local-agent` link, and the index in `~/.local-agent/store` (or
+Delete the checkout (or `~/.citefind/app` if you used `install.sh`), the
+`~/.local/bin/citefind` link, and the index in `~/.citefind/store` (or
 `store/` next to your config file). The embedding model is cached by Hugging
 Face in `~/.cache/huggingface`.

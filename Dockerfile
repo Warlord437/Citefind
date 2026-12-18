@@ -1,9 +1,9 @@
-# Local-Agent in a container.
+# Citefind in a container.
 #
-#   docker build -t local-agent .
-#   docker run --rm -v "$HOME/Documents:/docs:ro" -v local-agent-data:/data local-agent index /docs
-#   docker run --rm -v local-agent-data:/data local-agent find "quarterly budget"
-#   docker run --rm -p 127.0.0.1:8000:8000 -v local-agent-data:/data local-agent serve --host 0.0.0.0
+#   docker build -t citefind .
+#   docker run --rm -v "$HOME/Documents:/docs:ro" -v citefind-data:/data citefind index /docs
+#   docker run --rm -v citefind-data:/data citefind find "quarterly budget"
+#   docker run --rm -p 127.0.0.1:8000:8000 -v citefind-data:/data citefind serve --host 0.0.0.0
 #
 # The index is stored in /data. Mount a volume there to keep it.
 FROM python:3.11-slim
@@ -11,7 +11,7 @@ FROM python:3.11-slim
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     TOKENIZERS_PARALLELISM=false \
-    LOCAL_AGENT_HOME=/data \
+    CITEFIND_HOME=/data \
     HF_HOME=/data/hf-cache
 
 RUN apt-get update \
@@ -20,11 +20,12 @@ RUN apt-get update \
 
 WORKDIR /app
 COPY pyproject.toml README.md LICENSE ./
+COPY citefind ./citefind
+# Old package name, kept for one release (see search/__init__.py).
 COPY search ./search
-COPY web ./web
 RUN pip install --no-cache-dir ".[ocr]"
 
 VOLUME ["/data"]
 EXPOSE 8000
-ENTRYPOINT ["local-agent"]
+ENTRYPOINT ["citefind"]
 CMD ["status"]

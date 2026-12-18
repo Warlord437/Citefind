@@ -1,14 +1,14 @@
-# 🏗️ Local-Agent Architecture Guide
+# 🏗️ Citefind Architecture Guide
 
-This document gives a technical overview of the Local-Agent system for developers and AI assistants.
+This document gives a technical overview of the Citefind system for developers and AI assistants.
 
 ## System Overview
 
-Local-Agent is a hybrid document search engine built with Python that combines vector similarity search with lexical (BM25) search. It uses BFS streaming indexing, concurrent processing, and modern database technologies including Qdrant and SQLite FTS5.
+Citefind is a hybrid document search engine built with Python that combines vector similarity search with lexical (BM25) search. It uses BFS streaming indexing, concurrent processing, and modern database technologies including Qdrant and SQLite FTS5.
 
 ## Core Components
 
-### 1. CLI Interface (`search/cli.py`)
+### 1. CLI Interface (`citefind/cli.py`)
 - **Purpose**: Main entry point and command-line interface
 - **Key Functions**:
   - `_find()`: ✅ Hybrid search with vector + lexical retrieval
@@ -17,10 +17,10 @@ Local-Agent is a hybrid document search engine built with Python that combines v
   - `_reset_db()`: ✅ Clear all indexed data and start fresh
   - `_ask()`: 🚧 LLM-powered question answering (PLACEHOLDER - not implemented yet)
 
-### 2. Search Module (`search/`)
+### 2. Search Module (`citefind/`)
 The new hybrid search system with clean separation of concerns:
 
-#### Configuration (`search/config.py`)
+#### Configuration (`citefind/config.py`)
 - **Purpose**: Centralized configuration management
 - **Features**:
   - YAML config file support with environment variable overlays
@@ -28,7 +28,7 @@ The new hybrid search system with clean separation of concerns:
   - Type conversion and validation
   - Environment-specific overrides
 
-#### Data Contracts (`search/types.py`)
+#### Data Contracts (`citefind/types.py`)
 - **Purpose**: Type definitions for data structures
 - **Key Types**:
   - `Chunk`: Document chunk with metadata
@@ -36,7 +36,7 @@ The new hybrid search system with clean separation of concerns:
   - `FileMeta`: File metadata and change tracking
   - `ScoreBreakdown`: Detailed scoring components
 
-#### Storage Layer (`search/storage.py`)
+#### Storage Layer (`citefind/storage.py`)
 - **Purpose**: Dual storage system (Qdrant + SQLite)
 - **Components**:
   - **QdrantStore**: Vector storage with HNSW optimization
@@ -48,7 +48,7 @@ The new hybrid search system with clean separation of concerns:
   - Context manager support (`with` statement)
   - Proper connection cleanup
 
-#### Model Loader (`search/model_loader.py`) - NEW in v1.0.1
+#### Model Loader (`citefind/model_loader.py`) - NEW in v1.0.1
 - **Purpose**: Thread-safe, cached model loading
 - **Features**:
   - Singleton pattern for model instance
@@ -57,7 +57,7 @@ The new hybrid search system with clean separation of concerns:
   - Lazy loading on first use
   - Loaded once per process (a few seconds); later calls reuse it instead of reloading
 
-#### BFS Indexer (`search/indexer.py`)
+#### BFS Indexer (`citefind/indexer.py`)
 - **Purpose**: Level-by-level, checkpointable indexing
 - **Features**:
   - Frontier-based BFS traversal
@@ -71,7 +71,7 @@ The new hybrid search system with clean separation of concerns:
   - Proper PDF resource cleanup with try-finally
   - Context manager support for cleanup
 
-#### Hybrid Retriever (`search/retriever.py`)
+#### Hybrid Retriever (`citefind/retriever.py`)
 - **Purpose**: Combines vector and lexical search
 - **Components**:
   - **Vector Search**: Qdrant similarity search with cosine similarity
@@ -83,7 +83,7 @@ The new hybrid search system with clean separation of concerns:
   - Context manager support for proper cleanup
   - `close()` method for explicit resource cleanup
 
-#### Public API (`search/api.py`)
+#### Public API (`citefind/api.py`)
 - **Purpose**: Clean interface for search operations
 - **Features**:
   - Pagination support
@@ -91,7 +91,7 @@ The new hybrid search system with clean separation of concerns:
   - Configurable search parameters
   - Comprehensive result formatting
 
-### 3. Database Schema (`search/schemas.sql`)
+### 3. Database Schema (`citefind/schemas.sql`)
 - **Purpose**: SQLite schema for catalog and FTS5
 - **Tables**:
   - `files`: File metadata and change tracking
@@ -100,10 +100,10 @@ The new hybrid search system with clean separation of concerns:
   - `index_stats`: Indexing performance metrics
   - `search_stats`: Search performance metrics
 
-## Live Updates (`search/watcher.py`)
+## Live Updates (`citefind/watcher.py`)
 
 `LiveIndexer` keeps the index in step with the file system. It is used by
-`local-agent watch`, by `local-agent serve --watch` and by `POST /api/watch/start`.
+`citefind watch`, by `citefind serve --watch` and by `POST /api/watch/start`.
 
 ```
 OS file events (watchdog: FSEvents / inotify / ReadDirectoryChangesW, or polling)
@@ -129,27 +129,27 @@ folder in the web UI while watching) are saved in `<store>/watched_folders.json`
 and watched again next time.
 
 Settings (`watch:` in config.yaml): `enabled`, `debounce_seconds`,
-`rescan_minutes`, `use_polling`. `LA_WATCH_ENABLED=1` turns it on.
+`rescan_minutes`, `use_polling`. `CITEFIND_WATCH_ENABLED=1` turns it on.
 
-## Using Local-Agent as a Component
+## Using Citefind as a Component
 
-Local-Agent is meant to be the file layer that other tools, agents or an "AI
+Citefind is meant to be the file layer that other tools, agents or an "AI
 OS" build on. It offers the same index through four interfaces:
 
 | Interface | Use it for | Entry point |
 | --- | --- | --- |
 | Python | Embedding search in your own app | `search.api.SearchAPI`, `search.indexer.run_complete_index`, `search.watcher.LiveIndexer` |
-| CLI with JSON | Scripts and shell pipelines | `local-agent find ... --json` |
-| HTTP | Other processes and languages | `local-agent serve`: `/api/search`, `/api/folders`, `/api/folder-files`, `/api/file-text`, `/api/watch`, `/graphql` |
-| MCP | AI assistants and agents | `local-agent mcp` (`search/mcp_server.py`): `search_files`, `cite_sources`, `read_file`, `list_folders`, `index_status` |
+| CLI with JSON | Scripts and shell pipelines | `citefind find ... --json` |
+| HTTP | Other processes and languages | `citefind serve`: `/api/search`, `/api/folders`, `/api/folder-files`, `/api/file-text`, `/api/watch`, `/graphql` |
+| MCP | AI assistants and agents | `citefind mcp` (`citefind/mcp_server.py`): `search_files`, `cite_sources`, `read_file`, `list_folders`, `index_status` |
 
-The MCP server prefers a running `local-agent serve` and talks to it over HTTP,
+The MCP server prefers a running `citefind serve` and talks to it over HTTP,
 so a single process owns the embedded index and every client sees live updates.
 With no server running it opens the index itself. All MCP tools are read-only,
 and `read_file` only returns files that are already in the index, so an
 assistant cannot use it to read arbitrary paths.
 
-`search/folders.py` turns the catalog into a folder tree (files, size and file
+`citefind/folders.py` turns the catalog into a folder tree (files, size and file
 types per folder), which feeds both the web UI's folder map and `list_folders`.
 
 ## Data Flow
@@ -289,23 +289,23 @@ def extract_pdf_text(path: Path, ocr_enabled: bool = False) -> str:
 ### Environment Variables
 Each one overrides the matching setting in `config.yaml`.
 ```bash
-LOCAL_AGENT_HOME=~/.local-agent        # where the index and config live
-LOCAL_AGENT_CONFIG=/path/to/config.yaml
-LA_STORE_PATH=~/.local-agent/store
-LA_QDRANT_MODE=auto                    # auto | server | embedded
-LA_QDRANT_URL=http://localhost:6333
-LA_QDRANT_COLLECTION=local_agent_vectors
-LA_EMBEDDING_MODEL=sentence-transformers/all-MiniLM-L6-v2
-LA_EMBEDDING_DEVICE=auto               # auto | mps | cuda | cpu
-LA_INDEX_MAX_TOKENS=180                # words per chunk
-LA_INDEX_OCR_ENABLED=false
-LA_INDEX_OCR_BACKEND=tesseract
-LA_INDEX_OCR_PATHS=
-LA_SEARCH_TIMEOUT=2.5
-LA_SEARCH_BM25_WEIGHT=0.55
-LA_SEARCH_COSINE_WEIGHT=0.45
-LA_WATCH_ENABLED=false
-LA_API_KEY=                            # protects the memory API when set
+CITEFIND_HOME=~/.citefind        # where the index and config live
+CITEFIND_CONFIG=/path/to/config.yaml
+CITEFIND_STORE_PATH=~/.citefind/store
+CITEFIND_QDRANT_MODE=auto                    # auto | server | embedded
+CITEFIND_QDRANT_URL=http://localhost:6333
+CITEFIND_QDRANT_COLLECTION=local_agent_vectors
+CITEFIND_EMBEDDING_MODEL=sentence-transformers/all-MiniLM-L6-v2
+CITEFIND_EMBEDDING_DEVICE=auto               # auto | mps | cuda | cpu
+CITEFIND_INDEX_MAX_TOKENS=180                # words per chunk
+CITEFIND_INDEX_OCR_ENABLED=false
+CITEFIND_INDEX_OCR_BACKEND=tesseract
+CITEFIND_INDEX_OCR_PATHS=
+CITEFIND_SEARCH_TIMEOUT=2.5
+CITEFIND_SEARCH_BM25_WEIGHT=0.55
+CITEFIND_SEARCH_COSINE_WEIGHT=0.45
+CITEFIND_WATCH_ENABLED=false
+CITEFIND_API_KEY=                            # protects the memory API when set
 ```
 
 ### Config File (`config.yaml`)
@@ -409,7 +409,7 @@ def extract_pdf_with_fallbacks(path: Path) -> str:
 
 ### Custom File Types
 ```python
-# In search/indexer.py
+# In citefind/indexer.py
 def _extract_text_from_file(path: Path, ocr_enabled: bool = False) -> str:
     """Add support for new file formats."""
     suffix = path.suffix.lower()
@@ -421,7 +421,7 @@ def _extract_text_from_file(path: Path, ocr_enabled: bool = False) -> str:
 
 ### Custom Embedding Models
 ```python
-# In search/retriever.py
+# In citefind/retriever.py
 def embed_query(text: str) -> np.ndarray:
     """Use different embedding models."""
     model = SentenceTransformer("your-model-name", device=device)
@@ -430,7 +430,7 @@ def embed_query(text: str) -> np.ndarray:
 
 ### Custom Scoring
 ```python
-# In search/retriever.py
+# In citefind/retriever.py
 def merge_and_score(query: str, vec_cands: dict, lex_cands: dict) -> list:
     """Implement custom scoring logic."""
     # Custom scoring algorithm
@@ -445,10 +445,10 @@ def merge_and_score(query: str, vec_cands: dict, lex_cands: dict) -> list:
 docker compose up -d   # optional: only needed for a Qdrant server
 
 # Index documents
-local-agent bfs-index ~/Documents
+citefind bfs-index ~/Documents
 
 # Search
-local-agent find "query"
+citefind find "query"
 ```
 
 ### Docker Deployment
@@ -458,7 +458,7 @@ docker compose up -d   # optional: only needed for a Qdrant server
 ```
 
 ### Running it for other programs
-`local-agent serve` starts the web UI and the HTTP API on your machine. It is
+`citefind serve` starts the web UI and the HTTP API on your machine. It is
 meant for one person's files on one machine. Put it behind your own
 authentication before you expose it on a network.
 
@@ -506,15 +506,15 @@ SELECT * FROM file_chunk_counts;
 - **Improved Ranking**: ML-based relevance scoring
 
 #### Phase 3: Automation & Real-time
-- ✅ **File System Watcher**: Real-time indexing of changes (`local-agent watch`, `serve --watch`)
+- ✅ **File System Watcher**: Real-time indexing of changes (`citefind watch`, `serve --watch`)
 - **Auto-Indexing Daemon**: Background indexing with idle detection
 - **Incremental Updates**: Re-index only changed portions
 - **Root Scanning**: Safe system-wide indexing with exclusions
 - **Smart Scheduling**: Load-aware indexing
 
 #### Phase 4: Interfaces & APIs
-- ✅ **MCP Server**: Search and read files from AI assistants (`local-agent mcp`)
-- ✅ **Web UI**: Browser-based search interface (`local-agent serve`)
+- ✅ **MCP Server**: Search and read files from AI assistants (`citefind mcp`)
+- ✅ **Web UI**: Browser-based search interface (`citefind serve`)
 - ✅ **REST API**: HTTP endpoints for integrations
 - ✅ **GraphQL API**: `/graphql`
 - **Browser Extension**: Quick search from browser
@@ -555,7 +555,7 @@ SELECT * FROM file_chunk_counts;
 
 The performance table above lists what has been measured so far. To measure
 on your own files, index a folder and search from the web UI
-(`local-agent serve`), which shows each search's time in milliseconds;
+(`citefind serve`), which shows each search's time in milliseconds;
 `/api/search` returns it as `search_time` in seconds. The `index_stats` and
 `search_stats` tables keep the time of every indexing run and search. A
 repeatable search quality score is planned so changes can be compared on the

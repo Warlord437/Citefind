@@ -3,14 +3,19 @@ Central configuration loader with sane defaults and environment overrides.
 
 Lookup order for the config file:
   1. the path passed to ``load_config`` / ``--config``
-  2. ``$LOCAL_AGENT_CONFIG``
+  2. ``$CITEFIND_CONFIG``
   3. ``./config.yaml`` in the current directory
-  4. ``~/.local-agent/config.yaml``
-  5. ``config.yaml`` in a source checkout (next to the ``search`` package)
+  4. ``~/.citefind/config.yaml``
+  5. ``config.yaml`` in a source checkout (next to the ``citefind`` package)
 
 Relative paths inside the config file are resolved relative to the file that
-defines them. Without a config file, data is stored in ``~/.local-agent``
-(override with ``$LOCAL_AGENT_HOME`` or ``$LA_STORE_PATH``).
+defines them. Without a config file, data is stored in ``~/.citefind``
+(override with ``$CITEFIND_HOME`` or ``$CITEFIND_STORE_PATH``).
+
+Citefind used to be called local-agent. For one release the old names still
+work: ``$LOCAL_AGENT_CONFIG``, ``$LOCAL_AGENT_HOME``, every ``LA_*`` variable,
+and ``~/.local-agent`` when ``~/.citefind`` does not exist yet. The new names
+win when both are set.
 """
 
 from __future__ import annotations
@@ -63,8 +68,8 @@ DEFAULT: Dict[str, Any] = {
         "max_items_per_slice": 1000,
     },
     "watch": {
-        # Keep the index up to date while files change (local-agent watch,
-        # or local-agent serve --watch). Folders: index.paths plus any folder
+        # Keep the index up to date while files change (citefind watch,
+        # or citefind serve --watch). Folders: index.paths plus any folder
         # indexed from the web UI while watching.
         "enabled": False,
         "debounce_seconds": 2.0,  # wait this long after the last change before indexing
@@ -113,13 +118,13 @@ DEFAULT: Dict[str, Any] = {
         "prefer_grpc": False,
         "path": None,  # embedded storage dir; default <store>/qdrant
         "memory_index": True,  # embedded mode: also search vectors in memory
-        "collection": "local_agent_vectors",
+        "collection": "local_agent_vectors",  # old name kept so existing indexes still load
         "dim": 384,
         "hnsw_config": {"m": 32, "ef_construct": 256},
         "optimizers_config": {"default_segment_number": 4},
     },
     "paths": {
-        "store": None,  # default: ~/.local-agent/store, or ./store next to a config file
+        "store": None,  # default: ~/.citefind/store, or ./store next to a config file
         "catalog": None,  # default: <store>/catalog.db
         "frontier": None,  # default: <store>/frontier.json
         "benchmarks": None,  # default: <store>/runs
@@ -134,14 +139,14 @@ DEFAULT: Dict[str, Any] = {
         "allowed_hosts": [],
     },
     "memory": {
-        # Notes that AI models and agents save and search (local-agent memory,
+        # Notes that AI models and agents save and search (citefind memory,
         # the /memory HTTP API and the MCP tools). Each agent has its own notes.
         "enabled": True,
         "default_agent": "default",
         "max_note_chars": 8000,
         "min_score": 0.15,
         # When set, HTTP requests to /memory must send "Authorization: Bearer <key>".
-        # Also read from the LA_API_KEY environment variable.
+        # Also read from the CITEFIND_API_KEY environment variable.
         "api_key": None,
     },
     "llm": {
@@ -158,14 +163,35 @@ DEFAULT: Dict[str, Any] = {
 }
 
 
+NEW_HOME = Path("~/.citefind")
+OLD_HOME = Path("~/.local-agent")
+
+
+def env(name: str) -> Optional[str]:
+    """Read ``CITEFIND_<name>``, or the old ``LA_<name>`` when only that is set."""
+    value = os.getenv("CITEFIND_" + name)
+    if value is None or value == "":
+        value = os.getenv("LA_" + name)
+    return value
+
+
 def default_home() -> Path:
-    """Directory for per-user data when no config file says otherwise."""
-    return Path(os.getenv("LOCAL_AGENT_HOME", "~/.local-agent")).expanduser()
+    """Directory for per-user data when no config file says otherwise.
+
+    Existing users keep their index: when ``~/.citefind`` does not exist yet
+    but ``~/.local-agent`` does, the old folder is used."""
+    explicit = os.getenv("CITEFIND_HOME") or os.getenv("LOCAL_AGENT_HOME")
+    if explicit:
+        return Path(explicit).expanduser()
+    new, old = NEW_HOME.expanduser(), OLD_HOME.expanduser()
+    if not new.exists() and old.is_dir():
+        return old
+    return new
 
 
 def _find_config_path() -> Optional[Path]:
     candidates = [
-        os.getenv("LOCAL_AGENT_CONFIG"),
+        os.getenv("CITEFIND_CONFIG") or os.getenv("LOCAL_AGENT_CONFIG"),
         Path.cwd() / "config.yaml",
         default_home() / "config.yaml",
         Path(__file__).resolve().parent.parent / "config.yaml",
@@ -213,36 +239,36 @@ def _env_bool(value: str) -> bool:
     return value.strip().lower() in ("1", "true", "yes", "on")
 
 
-# (env var, section, key, parser)
+# (CITEFIND_<name> or LA_<name>, section, key, parser)
 _ENV_OVERRIDES = [
-    ("LA_API_KEY", "memory", "api_key", str),
-    ("LA_INDEX_MAX_TOKENS", "index", "max_tokens", int),
-    ("LA_INDEX_OCR_ENABLED", "index", "ocr_enabled", _env_bool),
-    ("LA_INDEX_OCR_BACKEND", "index", "ocr_backend", lambda v: v.strip().lower()),
-    ("LA_INDEX_OCR_PATHS", "index", "ocr_paths", lambda v: [p.strip() for p in v.split(",") if p.strip()]),
-    ("LA_SEARCH_TIMEOUT", "search", "timeout_sec", float),
-    ("LA_SEARCH_BM25_WEIGHT", "search", "bm25_weight", float),
-    ("LA_SEARCH_COSINE_WEIGHT", "search", "cosine_weight", float),
-    ("LA_QDRANT_MODE", "qdrant", "mode", lambda v: v.strip().lower()),
-    ("LA_QDRANT_URL", "qdrant", "url", str),
-    ("LA_QDRANT_COLLECTION", "qdrant", "collection", str),
-    ("LA_EMBEDDING_MODEL", "embedding", "model", str),
-    ("LA_EMBEDDING_DEVICE", "embedding", "device", lambda v: v.strip().lower()),
-    ("LA_STORE_PATH", "paths", "store", str),
-    ("LA_WATCH_ENABLED", "watch", "enabled", _env_bool),
+    ("API_KEY", "memory", "api_key", str),
+    ("INDEX_MAX_TOKENS", "index", "max_tokens", int),
+    ("INDEX_OCR_ENABLED", "index", "ocr_enabled", _env_bool),
+    ("INDEX_OCR_BACKEND", "index", "ocr_backend", lambda v: v.strip().lower()),
+    ("INDEX_OCR_PATHS", "index", "ocr_paths", lambda v: [p.strip() for p in v.split(",") if p.strip()]),
+    ("SEARCH_TIMEOUT", "search", "timeout_sec", float),
+    ("SEARCH_BM25_WEIGHT", "search", "bm25_weight", float),
+    ("SEARCH_COSINE_WEIGHT", "search", "cosine_weight", float),
+    ("QDRANT_MODE", "qdrant", "mode", lambda v: v.strip().lower()),
+    ("QDRANT_URL", "qdrant", "url", str),
+    ("QDRANT_COLLECTION", "qdrant", "collection", str),
+    ("EMBEDDING_MODEL", "embedding", "model", str),
+    ("EMBEDDING_DEVICE", "embedding", "device", lambda v: v.strip().lower()),
+    ("STORE_PATH", "paths", "store", str),
+    ("WATCH_ENABLED", "watch", "enabled", _env_bool),
 ]
 
 
 def _apply_env_overrides(config: Dict) -> Dict:
-    for env, section, key, parse in _ENV_OVERRIDES:
-        raw = os.getenv(env)
+    for name, section, key, parse in _ENV_OVERRIDES:
+        raw = env(name)
         if raw is None or raw == "":
             continue
         try:
             config[section][key] = parse(raw)
         except ValueError:
-            logger.warning("Ignoring invalid value for %s: %r", env, raw)
-    if os.getenv("LA_STORE_PATH"):
+            logger.warning("Ignoring invalid value for CITEFIND_%s: %r", name, raw)
+    if env("STORE_PATH"):
         # An explicit store path moves every derived path with it.
         for key in ("catalog", "frontier", "benchmarks", "cache", "memory"):
             config["paths"][key] = None
