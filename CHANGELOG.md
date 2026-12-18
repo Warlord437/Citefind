@@ -19,6 +19,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   folders you indexed by name (`citefind index <folder>` or the web UI) and
   `index.paths` set in your config file. On a new install with no config file
   it no longer starts indexing `~/Documents` on its own.
+- Passages are embedded in batches of 64 instead of 512
+  (`index.embed_accumulate_batch`), so each file becomes searchable sooner.
+  Larger batches were not faster.
+
+### Added
+
+- Indexing reuses search vectors for text that is already in the index. Editing
+  one page of a long PDF re-embeds only the changed passages, and indexing a
+  copied folder costs almost nothing. The index database is upgraded once.
+- Progress per file in the web UI and the terminal: how far the current batch
+  of vectors has got, and each finished file with its passage count and time.
+- `embedding.quantize` (`CITEFIND_EMBEDDING_QUANTIZE=1`) runs the model with
+  8-bit weights on the CPU for faster indexing.
 
 ### Security
 

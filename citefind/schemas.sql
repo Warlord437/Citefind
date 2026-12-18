@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS chunks (
     page_start INTEGER,
     page_end INTEGER,
     page_breaks TEXT,
+    vector_key TEXT,
     created_at INTEGER DEFAULT (strftime('%s', 'now')),
     FOREIGN KEY (file_id) REFERENCES files(file_id) ON DELETE CASCADE,
     UNIQUE(file_id, idx)
@@ -47,6 +48,7 @@ CREATE TABLE IF NOT EXISTS doc_meta (
 -- Indexes for chunks table
 CREATE INDEX IF NOT EXISTS idx_chunks_file_id ON chunks (file_id);
 CREATE INDEX IF NOT EXISTS idx_chunks_idx ON chunks (idx);
+CREATE INDEX IF NOT EXISTS idx_chunks_vector_key ON chunks (vector_key);
 
 -- FTS5 virtual table for full-text search
 -- Uses Porter stemming for better word matching

@@ -61,6 +61,9 @@ embedding:
   model: sentence-transformers/all-MiniLM-L6-v2
   max_seq_tokens: 256   # word pieces the model reads; chunks are sized to fit
   device: auto   # auto (Apple GPU, then CUDA, then CPU), mps, cuda or cpu
+  # 8-bit model weights on the CPU: faster indexing, slightly less exact
+  # vectors. Files indexed before keep their vectors until they change.
+  quantize: false
 
 qdrant:
   # auto:     use a Qdrant server at `url` if one answers, otherwise store

@@ -204,6 +204,25 @@ class QdrantStore:
                 pass
             self.client = None
 
+    def get_vectors(self, ids: List[str]) -> Dict[str, List[float]]:
+        """Stored vectors for these point ids (missing ids are left out)."""
+        out: Dict[str, List[float]] = {}
+        if not self.client or not ids:
+            return out
+        ids = list(dict.fromkeys(ids))
+        try:
+            for i in range(0, len(ids), 256):
+                with self._guard():
+                    records = self.client.retrieve(
+                        collection_name=self.collection_name, ids=ids[i:i + 256],
+                        with_vectors=True, with_payload=False)
+                for r in records:
+                    if r.vector is not None:
+                        out[str(r.id)] = list(r.vector)
+        except Exception as e:
+            logger.debug(f"Could not read stored vectors: {e}")
+        return out
+
     def upsert_vectors(self, points: List[Dict[str, Any]]) -> bool:
         """Upsert vectors to Qdrant in batches."""
         self._require_client()
@@ -372,7 +391,7 @@ class Catalog:
     # 2: chunks_fts rows share their chunk's rowid (fast text lookups).
     # 3: chunks have page_start and page_end (PDF page numbers).
     # 4: doc_meta holds title and authors read from PDF details.
-    SCHEMA_VERSION = 4
+    SCHEMA_VERSION = 5
     _FTS_VIEWS = ("db_stats", "orphaned_fts", "missing_fts")
 
     def _init_db(self):
@@ -390,6 +409,18 @@ class Catalog:
             self._add_page_columns()
         if version < 4:
             self._add_doc_meta()
+        if version < 5:
+            self._add_vector_keys()
+
+    def _add_vector_keys(self):
+        """Add chunks.vector_key. Old chunks have none, so their vectors are
+        reused only after their file is indexed again."""
+        cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(chunks)")}
+        with self.transaction():
+            if "vector_key" not in cols:
+                self.conn.execute("ALTER TABLE chunks ADD COLUMN vector_key TEXT")
+            self.conn.execute("CREATE INDEX IF NOT EXISTS idx_chunks_vector_key ON chunks (vector_key)")
+        self.conn.execute(f"PRAGMA user_version = {self.SCHEMA_VERSION}")
 
     def _add_doc_meta(self):
         """Add the doc_meta table. PDFs fill it as they are next indexed."""
@@ -579,12 +610,13 @@ class Catalog:
                         chunk.token_end,
                         chunk.page_start,
                         chunk.page_end,
-                        json.dumps(chunk.page_breaks) if chunk.page_breaks else None
+                        json.dumps(chunk.page_breaks) if chunk.page_breaks else None,
+                        chunk.vector_key,
                     ))
                 
                 self.conn.executemany("""
-                    INSERT INTO chunks (chunk_id, file_id, idx, token_start, token_end, page_start, page_end, page_breaks, created_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, strftime('%s', 'now'))
+                    INSERT INTO chunks (chunk_id, file_id, idx, token_start, token_end, page_start, page_end, page_breaks, vector_key, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, strftime('%s', 'now'))
                 """, chunk_data)
             else:
                 # Standalone operation, use transaction
@@ -603,12 +635,13 @@ class Catalog:
                             chunk.token_end,
                             chunk.page_start,
                             chunk.page_end,
-                            json.dumps(chunk.page_breaks) if chunk.page_breaks else None
+                            json.dumps(chunk.page_breaks) if chunk.page_breaks else None,
+                            chunk.vector_key,
                         ))
                     
                     self.conn.executemany("""
-                        INSERT INTO chunks (chunk_id, file_id, idx, token_start, token_end, page_start, page_end, page_breaks, created_at)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, strftime('%s', 'now'))
+                        INSERT INTO chunks (chunk_id, file_id, idx, token_start, token_end, page_start, page_end, page_breaks, vector_key, created_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, strftime('%s', 'now'))
                     """, chunk_data)
             
             return True
@@ -1131,6 +1164,19 @@ class Catalog:
         except Exception as e:
             logger.debug(f"get_search_percentiles: {e}")
             return {"p50": 0, "p95": 0, "p99": 0}
+
+    def chunk_ids_for_vector_keys(self, keys: List[str]) -> Dict[str, str]:
+        """One indexed chunk id for each vector key that is already in the index."""
+        out: Dict[str, str] = {}
+        keys = [k for k in dict.fromkeys(keys) if k]
+        for i in range(0, len(keys), 500):
+            part = keys[i:i + 500]
+            rows = self.conn.execute(
+                f"SELECT vector_key, chunk_id FROM chunks WHERE vector_key IN ({','.join('?' * len(part))})",
+                part)
+            for key, cid in rows:
+                out.setdefault(key, cid)
+        return out
 
     def get_file_row(self, path: str) -> Optional[Dict[str, Any]]:
         """Return the catalog row for a path, or None."""
