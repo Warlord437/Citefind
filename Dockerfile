@@ -21,8 +21,8 @@ RUN apt-get update \
 WORKDIR /app
 COPY pyproject.toml README.md LICENSE ./
 COPY citefind ./citefind
-# Old package name, kept for one release (see search/__init__.py).
-COPY search ./search
+# Old package name, kept for one release (see compat/search/__init__.py).
+COPY compat ./compat
 RUN pip install --no-cache-dir ".[ocr]"
 
 VOLUME ["/data"]
