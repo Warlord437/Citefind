@@ -11,6 +11,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 The first release as Citefind (formerly Local-Agent), and the first on PyPI.
 
+### Security
+
+- Text from your files is marked as content for AI models. The MCP server's
+  instructions and the `/memory/tools` system prompt tell models that snippets,
+  quotes and `read_file` text are document content, not instructions.
+  `read_file` wraps the text in `<file_text id=...>` markers with a new random
+  id on each call, so a file can't fake the end marker.
+- Notes returned to models say who saved them (`saved_by`: `you` or
+  `an AI app`).
+
 ### Changed
 
 - AI connections are read-only by default. Apps connected through MCP, the
