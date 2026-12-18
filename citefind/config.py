@@ -154,6 +154,12 @@ DEFAULT: Dict[str, Any] = {
         "model": "llama3.2:3b",
         "timeout_seconds": 15,
     },
+    # Paper titles, authors and years from your Zotero library. "auto" uses it
+    # when data_dir holds a zotero.sqlite. Citefind only ever reads it.
+    "zotero": {
+        "enabled": "auto",
+        "data_dir": "~/Zotero",
+    },
     "browser": {
         "enabled": True,
         "enabled_browsers": ["chrome", "firefox"],
@@ -256,6 +262,7 @@ _ENV_OVERRIDES = [
     ("EMBEDDING_DEVICE", "embedding", "device", lambda v: v.strip().lower()),
     ("STORE_PATH", "paths", "store", str),
     ("WATCH_ENABLED", "watch", "enabled", _env_bool),
+    ("ZOTERO_DIR", "zotero", "data_dir", str),
 ]
 
 

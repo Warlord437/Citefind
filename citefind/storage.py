@@ -371,7 +371,8 @@ class Catalog:
 
     # 2: chunks_fts rows share their chunk's rowid (fast text lookups).
     # 3: chunks have page_start and page_end (PDF page numbers).
-    SCHEMA_VERSION = 3
+    # 4: doc_meta holds title and authors read from PDF details.
+    SCHEMA_VERSION = 4
     _FTS_VIEWS = ("db_stats", "orphaned_fts", "missing_fts")
 
     def _init_db(self):
@@ -387,6 +388,16 @@ class Catalog:
             self._migrate_fts_rowids()
         if version < 3:
             self._add_page_columns()
+        if version < 4:
+            self._add_doc_meta()
+
+    def _add_doc_meta(self):
+        """Add the doc_meta table. PDFs fill it as they are next indexed."""
+        schema = (Path(__file__).parent / "schemas.sql").read_text(encoding="utf-8")
+        sql = re.search(r"CREATE TABLE IF NOT EXISTS doc_meta.*?\);", schema, re.S).group(0)
+        with self.transaction():
+            self.conn.execute(sql)
+        self.conn.execute(f"PRAGMA user_version = {self.SCHEMA_VERSION}")
 
     def _add_page_columns(self):
         """Add page numbers to chunks. Old chunks keep no page until re-indexed."""
@@ -523,6 +534,8 @@ class Catalog:
         """Delete file and cascade to chunks."""
         try:
             with self.transaction():
+                self.conn.execute("DELETE FROM doc_meta WHERE path IN "
+                                  "(SELECT path FROM files WHERE file_id = ?)", (file_id,))
                 cursor = self.conn.execute("DELETE FROM files WHERE file_id = ?", (file_id,))
                 # Auto-commits on success, auto-rollback on error
             
@@ -1128,6 +1141,8 @@ class Catalog:
 
     def delete_file_in_transaction(self, file_id: str) -> None:
         """Delete a file row; chunks and FTS rows go with it (FK cascade + triggers)."""
+        self.conn.execute("DELETE FROM doc_meta WHERE path IN (SELECT path FROM files WHERE file_id = ?)",
+                          (file_id,))
         self.conn.execute("DELETE FROM files WHERE file_id = ?", (file_id,))
 
     def iter_files_under(self, root: str) -> List[Tuple[str, str]]:
@@ -1160,6 +1175,47 @@ class Catalog:
 
     def is_indexed_path(self, path: str) -> bool:
         return self.conn.execute("SELECT 1 FROM files WHERE path = ?", (path,)).fetchone() is not None
+
+    def set_doc_meta(self, path: str, meta: Optional[Dict[str, Any]], in_transaction: bool = False) -> None:
+        """Store the title, authors and year read from a file. With no meta, an
+        empty row records that the file was checked and has none."""
+        meta = meta or {}
+
+        def write():
+            self.conn.execute(
+                "INSERT OR REPLACE INTO doc_meta (path, title, authors, year, source, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (path, meta.get("title") or None, json.dumps(meta.get("authors") or []),
+                 meta.get("year"), meta.get("source") or "pdf", int(time.time())),
+            )
+        if in_transaction:
+            write()
+        else:
+            with self.transaction():
+                write()
+
+    def has_doc_meta(self, path: str) -> bool:
+        """Whether this file's details were read (even if it had none)."""
+        return self.conn.execute("SELECT 1 FROM doc_meta WHERE path = ?", (path,)).fetchone() is not None
+
+    def get_doc_meta(self, paths: List[str]) -> Dict[str, Dict[str, Any]]:
+        """Title, authors and year for each of ``paths`` that has them."""
+        out: Dict[str, Dict[str, Any]] = {}
+        paths = list(dict.fromkeys(p for p in paths if p))
+        for i in range(0, len(paths), 500):
+            batch = paths[i:i + 500]
+            rows = self.conn.execute(
+                f"SELECT path, title, authors, year, source FROM doc_meta "
+                f"WHERE path IN ({','.join('?' * len(batch))})", batch)
+            for row in rows:
+                try:
+                    authors = json.loads(row["authors"] or "[]")
+                except ValueError:
+                    authors = []
+                if row["title"] or authors:
+                    out[row["path"]] = {"title": row["title"], "authors": authors,
+                                        "year": row["year"], "source": row["source"]}
+        return out
 
     def index_version(self) -> Tuple[int, int]:
         """Cheap fingerprint that changes whenever the index content changes."""

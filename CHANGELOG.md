@@ -7,6 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Packaging
+
+- Citefind can be published to PyPI as `citefind`, so `pip install citefind`
+  works without cloning the repo. Publishing a GitHub release uploads it
+  through trusted publishing (`.github/workflows/publish.yml`). Setup and
+  release steps are in `docs/RELEASING.md`.
+- The MCP server is now installed by default, so AI assistants and agents can
+  connect with `citefind mcp` right after `pip install citefind`. The `mcp`
+  extra still works and installs nothing more.
+- README links and images use full addresses, so they work on the PyPI page.
+- CI builds the package and checks how PyPI will show it on every pull request.
+
+### Added
+- Paper details in results. Each result can show the paper's title, authors
+  and year, and citations read "Okafor et al. 2021, p. 3" when the authors and
+  year are known. The web UI shows the title and a byline, `citefind find`
+  prints them, and the AI tools (`search_files`, `cite_sources`) return them.
+- Zotero: Citefind reads `zotero.sqlite` (read-only, without locking it, so
+  Zotero can stay open) and matches each indexed attachment to its item's
+  title, authors, year, journal and DOI. Details are read when you search, so
+  fixes in Zotero show at once. `citefind zotero` indexes the PDFs Zotero
+  stores (`--linked` adds folders of linked files). New config section
+  `zotero` (`enabled: auto`, `data_dir: ~/Zotero`) and `CITEFIND_ZOTERO_DIR`.
+- PDFs outside Zotero keep the Title and Author recorded in the PDF itself,
+  skipping values PDF writers fill in on their own ("Microsoft Word - ...",
+  "untitled", "admin"). The year is not taken from the PDF's own dates.
+  PDFs indexed by an earlier version get their details on the next index run
+  without being indexed again.
+- `citefind demo --papers`: six short sample research papers (PDFs, with
+  invented studies and authors) in a small sample Zotero library, answered with
+  citations and exact quotes. `citefind eval --set papers` scores 15
+  questions on them, including the cited page, and CI runs it too.
+
 ### Renamed
 - Local-Agent is now **Citefind**, a private research memory: it finds the
   exact quote and page in your own files and gives any AI model cited answers
@@ -41,6 +74,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - PDFs: the first 500 pages are read (was 50).
 
 ### Changed
+- The catalog schema is version 4 (adds `doc_meta`). It upgrades itself when
+  opened.
+- `citefind demo` no longer rewrites unchanged sample files, so later runs
+  skip indexing them.
 - Docs only say what has been measured. Removed the "246,000x faster" model
   loading figure and the "tested up to 10M files / 100M chunks" claims from
   the architecture guide, which no test supported. Its performance section

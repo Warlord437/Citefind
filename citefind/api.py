@@ -10,6 +10,7 @@ from typing import Dict, Any, Optional
 
 from .config import get_config
 from .retriever import create_retriever
+from .metadata import add_details
 from .types import SearchHit, SearchOptions
 from .snippets import best_quote, make_snippet, highlight_query, truncate_snippet, clean_snippet
 
@@ -72,6 +73,7 @@ class SearchAPI:
         if cached_result:
             logger.debug(f"Cache hit for query: {query}")
             cached_result["cache_hit"] = True
+            self._add_details(cached_result.get("items") or [])  # a fix in Zotero shows at once
             try:
                 self.retriever.catalog.insert_search_stats(
                     query=query,
@@ -113,6 +115,7 @@ class SearchAPI:
             start_idx = (page - 1) * per_page
             end_idx = start_idx + per_page
             paginated_hits = search_hits[start_idx:end_idx]
+            self._add_details(paginated_hits)
             
             # Calculate pagination info
             total_pages = (total_hits + per_page - 1) // per_page
@@ -177,6 +180,13 @@ class SearchAPI:
                 pass
             return err_result
     
+    def _add_details(self, hits) -> None:
+        """Title, authors and year from Zotero or the PDF itself."""
+        try:
+            add_details(hits, self.retriever.catalog, self.config)
+        except Exception as e:
+            logger.debug(f"Could not add paper details: {e}")
+
     def _create_search_hit(self, chunk, query: str, opts: SearchOptions) -> SearchHit:
         """Create a SearchHit from a ScoredChunk."""
         

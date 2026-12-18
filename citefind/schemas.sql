@@ -33,6 +33,17 @@ CREATE TABLE IF NOT EXISTS chunks (
     UNIQUE(file_id, idx)
 );
 
+-- Title, authors and year read from a file's own details (PDF Title and
+-- Author). Zotero details are read from Zotero itself when you search.
+CREATE TABLE IF NOT EXISTS doc_meta (
+    path TEXT PRIMARY KEY,
+    title TEXT,
+    authors TEXT,  -- JSON list of names
+    year INTEGER,
+    source TEXT,
+    updated_at INTEGER
+);
+
 -- Indexes for chunks table
 CREATE INDEX IF NOT EXISTS idx_chunks_file_id ON chunks (file_id);
 CREATE INDEX IF NOT EXISTS idx_chunks_idx ON chunks (idx);
