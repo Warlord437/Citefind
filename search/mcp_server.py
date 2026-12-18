@@ -64,8 +64,9 @@ class LocalBackend:
                               opts={"filters": filters or {}, "include_snippets": True})
         if result.get("error"):
             raise RuntimeError(result["error"])
-        return [{"path": h.path, "score": round(h.score, 3), "file_type": h.file_type, "snippet": h.snippet}
-                for h in result["items"]]
+        from .types import hit_brief
+
+        return [hit_brief(h) for h in result["items"]]
 
     def read(self, path: str, max_chars: int) -> Dict[str, Any]:
         if not self.catalog.is_indexed_path(path):
@@ -134,8 +135,18 @@ class HttpBackend:
         data = self._post("/api/search", body)
         if data.get("error"):
             raise RuntimeError(data["error"])
-        return [{"path": h["path"], "score": round(h["score"], 3), "file_type": h["file_type"],
-                 "snippet": h["snippet"]} for h in data["items"]]
+        out = []
+        for h in data["items"]:
+            item = {"path": h["path"], "score": round(h["score"], 3), "file_type": h["file_type"],
+                    "snippet": h["snippet"], "citation": h.get("citation") or h["path"].rsplit("/", 1)[-1]}
+            if h.get("page"):
+                item["page"] = h["page"]
+                if h.get("page_end") and h["page_end"] != h["page"]:
+                    item["page_end"] = h["page_end"]
+            if h.get("quote"):
+                item["quote"] = h["quote"]
+            out.append(item)
+        return out
 
     def read(self, path: str, max_chars: int) -> Dict[str, Any]:
         try:
@@ -217,7 +228,9 @@ def build_server(config: Dict[str, Any], backend=None, agent: Optional[str] = No
         limit: number of results (1 to 50).
         file_types: optional comma-separated extensions, for example "pdf,docx".
         folder: optional text that the file path must contain, for example "Taxes".
-        Returns the best match per file with its path, score and a text snippet.
+        Returns the best match per file with its path, score, a text snippet,
+        a citation such as "paper.pdf, p. 12", the page for PDFs, and a quote:
+        the sentence that best matches, word for word from the file.
         """
         filters: Dict[str, Any] = {}
         exts = [e.strip() for e in file_types.split(",") if e.strip()]
@@ -226,6 +239,26 @@ def build_server(config: Dict[str, Any], backend=None, agent: Optional[str] = No
         if folder.strip():
             filters["path_contains"] = folder.strip()
         return get_backend().search(query, max(1, min(limit, 50)), filters)
+
+    @server.tool()
+    def cite_sources(question: str, limit: int = 5, file_types: str = "") -> List[Dict[str, Any]]:
+        """Find exact quotes in the user's own files that answer a question, with citations.
+
+        Use this when an answer should be backed by the user's documents. Each
+        result has "quote" (copied word for word from the file), "citation"
+        (file name and page, for example "paper.pdf, p. 12"), "path" and, for
+        PDFs, "page". Quote only the text in "quote" and give its citation;
+        do not change the words. Results with no matching sentence are left out.
+        file_types: optional comma-separated extensions, for example "pdf".
+        """
+        filters: Dict[str, Any] = {}
+        exts = [e.strip() for e in file_types.split(",") if e.strip()]
+        if exts:
+            filters["file_ext"] = [e if e.startswith(".") else "." + e for e in exts]
+        hits = get_backend().search(question, max(1, min(limit * 2, 50)), filters)
+        out = [{k: h[k] for k in ("quote", "citation", "path", "page", "page_end") if k in h}
+               for h in hits if h.get("quote")]
+        return out[: max(1, min(limit, 25))]
 
     @server.tool()
     def read_file(path: str, max_chars: int = 20000) -> Dict[str, Any]:

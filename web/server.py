@@ -217,6 +217,10 @@ def search(request: SearchRequest) -> Dict[str, Any]:
                 "score": hit.score,
                 "file_type": hit.file_type,
                 "snippet": hit.snippet,
+                "quote": hit.quote,
+                "page": hit.page_start,
+                "page_end": hit.page_end,
+                "citation": hit.citation,
                 "chunk_id": hit.chunk_id,
                 "score_breakdown": {
                     "cosine": getattr(sb, "cosine", 0),

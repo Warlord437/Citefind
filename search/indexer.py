@@ -29,6 +29,9 @@ from .ocr import get_ocr_extractor
 from .storage import create_storage
 from .types import Chunk, IndexStats
 
+# Separates PDF pages in extracted text, so each chunk knows its page.
+PAGE_BREAK = "\f"
+
 # PDFium (pypdfium2) and MuPDF are not thread-safe: two threads opening PDFs at the
 # same time can crash the whole process with a segmentation fault. Text extraction
 # runs in a thread pool, so every PDF is read under this one lock.
@@ -252,7 +255,8 @@ class BFSIndexer:
                 self.stats.files_skipped += 1
                 continue
             mtime, size = int(st.st_mtime), st.st_size
-            fid = file_id(path, mtime, size, self.chunk_salt)
+            salt = self.chunk_salt + (":pages1" if path.lower().endswith(".pdf") else "")
+            fid = file_id(path, mtime, size, salt)
             existing = self.catalog.get_file_row(path)
             if existing and existing["file_id"] == fid:
                 self.stats.files_skipped += 1  # unchanged
@@ -531,12 +535,12 @@ class BFSIndexer:
             
             for page_num in range(min(len(doc), self.max_pdf_pages)):
                 page = doc.load_page(page_num)
-                text = page.get_text()
-                if text.strip():
-                    text_parts.append(text)
-            
-            if text_parts:
-                return '\n\n'.join(text_parts)
+                text_parts.append(page.get_text())
+
+            # Pages are joined with a form feed, so chunks know their page number.
+            if any(p.strip() for p in text_parts):
+                return PAGE_BREAK.join(text_parts)
+            text_parts = []
                 
         except ImportError:
             logger.debug("PyMuPDF not available")
@@ -564,9 +568,7 @@ class BFSIndexer:
                     page = pdf[page_num]
                     textpage = page.get_textpage()
                     
-                    text = textpage.get_text_bounded()
-                    if text.strip():
-                        text_parts.append(text)
+                    text_parts.append(textpage.get_text_bounded())
                 finally:
                     # Always close page resources
                     if textpage is not None:
@@ -580,8 +582,8 @@ class BFSIndexer:
                         except Exception:
                             pass
             
-            if text_parts:
-                return '\n\n'.join(text_parts)
+            if any(p.strip() for p in text_parts):
+                return PAGE_BREAK.join(text_parts)
                 
         except ImportError:
             logger.debug("pypdfium2 not available")
@@ -598,9 +600,10 @@ class BFSIndexer:
         # Try pdfminer as fallback (no resource management needed - handles internally)
         try:
             from pdfminer.high_level import extract_text
+            # pdfminer already ends each page with a form feed.
             text = extract_text(file_path, maxpages=self.max_pdf_pages)
             if text.strip():
-                return text
+                return text.rstrip("\f")
                 
         except ImportError:
             logger.debug("pdfminer not available")
@@ -677,6 +680,8 @@ class BFSIndexer:
         Sentences longer than that are split by words.
         """
         max_words, overlap = self.chunk_words, self.chunk_overlap
+        if not str(file_path).lower().endswith(".pdf"):
+            text = text.replace(PAGE_BREAK, "\n")  # page numbers only mean something in PDFs
         use_sentences = self.config["index"].get("sentence_chunking", True)
 
         # Try sentence-aware chunking first (better for prose, docs)
@@ -688,25 +693,36 @@ class BFSIndexer:
         # Fallback: word-based chunking (for code, lists, etc.)
         return self._chunk_by_words(text, file_path, file_id, max_words, overlap)
 
+    @staticmethod
+    def _pages(text: str):
+        """Yield (page number or None, page text). PDF pages are separated by
+        form feeds; other files are one piece with no page number."""
+        if PAGE_BREAK not in text:
+            yield None, text
+            return
+        for n, page in enumerate(text.split(PAGE_BREAK), 1):
+            yield n, page
+
     def _chunk_by_sentences(self, text: str, file_path, file_id: str,
                             max_words: int, overlap: int) -> List[Chunk]:
         """Chunk text respecting sentence boundaries, never past ``max_words``."""
         import re
         # Split on sentence boundaries: . ! ? followed by whitespace, or a blank line
         sentence_pattern = re.compile(r'(?<=[.!?])\s+|\n\s*\n')
-        pieces: List[List[str]] = []
+        pieces: List[Tuple[Optional[int], List[str]]] = []
         step = max(1, max_words - overlap)
-        for s in sentence_pattern.split(text):
-            words = s.split()
-            if not words:
-                continue
-            if len(words) <= max_words:
-                pieces.append(words)
-            else:
+        for page, page_text in self._pages(text):
+            for s in sentence_pattern.split(page_text):
+                words = s.split()
+                if not words:
+                    continue
+                if len(words) <= max_words:
+                    pieces.append((page, words))
+                    continue
                 # A "sentence" longer than a chunk (tables, PDFs without
                 # punctuation): cut it into overlapping word windows.
                 for i in range(0, len(words), step):
-                    pieces.append(words[i:i + max_words])
+                    pieces.append((page, words[i:i + max_words]))
                     if i + max_words >= len(words):
                         break
 
@@ -714,51 +730,79 @@ class BFSIndexer:
             return []
 
         chunks: List[Chunk] = []
-        current: List[List[str]] = []
+        current: List[Tuple[Optional[int], List[str]]] = []
         length = 0
         word_pos = 0  # word offset of the first word in `current`
-        for words in pieces:
+
+        def emit():
+            breaks, offset, prev = [], 0, None
+            for page, ws in current:
+                if prev is not None and page is not None and page != prev:
+                    breaks.extend([offset] * (page - prev))  # skipped blank pages count too
+                prev = page if page is not None else prev
+                offset += len(ws)
+            pages = [p for p, _ in current if p is not None]
+            chunk = self._create_chunk(
+                ' '.join(w for _, ws in current for w in ws), file_path, file_id, len(chunks),
+                token_start=word_pos, token_end=word_pos + length,
+                page_start=min(pages) if pages else None, page_end=max(pages) if pages else None)
+            chunk.page_breaks = breaks or None
+            chunks.append(chunk)
+
+        for piece in pieces:
+            words = piece[1]
             if current and length + len(words) > max_words:
-                chunks.append(self._create_chunk(
-                    ' '.join(w for p in current for w in p), file_path, file_id, len(chunks),
-                    token_start=word_pos, token_end=word_pos + length))
+                emit()
                 # Carry trailing sentences into the next chunk, up to `overlap` words.
-                keep: List[List[str]] = []
+                keep: List[Tuple[Optional[int], List[str]]] = []
                 kept = 0
                 for p in reversed(current):
-                    if kept + len(p) > overlap or kept + len(p) + len(words) > max_words:
+                    n = len(p[1])
+                    if kept + n > overlap or kept + n + len(words) > max_words:
                         break
                     keep.insert(0, p)
-                    kept += len(p)
+                    kept += n
                 word_pos += length - kept
                 current, length = keep, kept
-            current.append(words)
+            current.append(piece)
             length += len(words)
 
         if current:
-            chunks.append(self._create_chunk(
-                ' '.join(w for p in current for w in p), file_path, file_id, len(chunks),
-                token_start=word_pos, token_end=word_pos + length))
+            emit()
         return chunks
 
     def _chunk_by_words(self, text: str, file_path, file_id: str,
                         max_words: int, overlap: int) -> List[Chunk]:
         """Fallback: chunk by word count."""
-        words = text.split()
+        words: List[str] = []
+        pages: List[Optional[int]] = []
+        for page, page_text in self._pages(text):
+            ws = page_text.split()
+            words.extend(ws)
+            pages.extend([page] * len(ws))
         chunks = []
         i = 0
         step = max(1, max_words - overlap)
         while i < len(words):
             chunk_words = words[i:i + max_words]
-            chunks.append(self._create_chunk(' '.join(chunk_words), file_path, file_id, len(chunks),
-                                             token_start=i, token_end=i + len(chunk_words)))
+            chunk_pages = [p for p in pages[i:i + max_words] if p is not None]
+            chunk = self._create_chunk(
+                ' '.join(chunk_words), file_path, file_id, len(chunks),
+                token_start=i, token_end=i + len(chunk_words),
+                page_start=min(chunk_pages) if chunk_pages else None,
+                page_end=max(chunk_pages) if chunk_pages else None)
+            if chunk_pages:
+                breaks = [j for j in range(1, len(chunk_pages)) for _ in range(chunk_pages[j] - chunk_pages[j - 1])]
+                chunk.page_breaks = breaks or None
+            chunks.append(chunk)
             if i + max_words >= len(words):
                 break
             i += step
         return chunks
 
     def _create_chunk(self, chunk_text: str, file_path, file_id: str, chunk_idx: int,
-                      token_start: int = 0, token_end: int = None, mtime: int = None) -> Chunk:
+                      token_start: int = 0, token_end: int = None, mtime: int = None,
+                      page_start: Optional[int] = None, page_end: Optional[int] = None) -> Chunk:
         """Create a Chunk object with metadata."""
         if token_end is None:
             token_end = token_start + len(chunk_text.split())
@@ -773,7 +817,9 @@ class BFSIndexer:
             token_end=token_end,
             mtime=mtime,
             sha256=hashlib.sha256(chunk_text.encode()).hexdigest(),
-            idx=chunk_idx
+            idx=chunk_idx,
+            page_start=page_start,
+            page_end=page_end,
         )
     
     def _flush_embed_buffer(self):

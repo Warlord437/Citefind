@@ -304,7 +304,9 @@ def chunk_sizes(config: Dict) -> Tuple[int, int]:
     seq = int(config.get("embedding", {}).get("max_seq_tokens", 256) or 256)
     cap = max(10, int(seq * WORDS_PER_MODEL_TOKEN))
     if words > cap:
-        if not _warned_chunk_cap:
+        # Small overshoots (like the default 180 against a 179 cap) are trimmed
+        # quietly; only a size well past the model's reach is worth a warning.
+        if not _warned_chunk_cap and words > cap * 1.1:
             logger.warning(
                 f"index.max_tokens is {words} words, but the embedding model reads only "
                 f"about {cap} words ({seq} word pieces). Using {cap} words per chunk so "
