@@ -13,6 +13,7 @@
     local-agent daemon --idle-updates      re-index on a timer instead of watching
     local-agent reset-db                   delete everything that was indexed
     local-agent demo                       try it on bundled sample files (your index is untouched)
+    local-agent eval                       score search quality on questions with known answers
 """
 
 from __future__ import annotations
@@ -370,14 +371,14 @@ def _copy_demo_docs(target: Path) -> List[str]:
     return sorted(names)
 
 
-def _cmd_demo(args) -> int:
-    from .api import SearchAPI, reset_api
+def _index_samples(args, label: str, quiet: bool = False) -> Dict[str, Any]:
+    """Index the bundled sample files into their own store and return the config.
+
+    The samples keep their own index so they never touch yours."""
     from .indexer import run_complete_index
-    from .storage import close_storage
 
     home = _demo_home()
     docs = home / "docs"
-    # The demo keeps its own index so it never touches yours.
     os.environ["LA_STORE_PATH"] = str(home / "store")
     os.environ["LA_QDRANT_MODE"] = "embedded"
     os.environ.pop("LA_QDRANT_URL", None)
@@ -386,11 +387,20 @@ def _cmd_demo(args) -> int:
     config["index"]["allow_exts"] = [".md", ".txt", ".html"]
     names = _copy_demo_docs(docs)
 
-    print(f"local-agent demo: {len(names)} sample files in {docs}")
-    print("Indexing them. The first run downloads the embedding model (about 90 MB), later runs are instant.\n")
+    say = (lambda *a, **k: None) if quiet else print
+    say(f"local-agent {label}: {len(names)} sample files in {docs}")
+    say("Indexing them. The first run downloads the embedding model (about 90 MB), later runs are quick.\n")
     stats = run_complete_index([str(docs)], config=config)
-    print(f"Indexed {stats.files_processed} new or changed files into {stats.chunks_created} chunks "
-          f"in {stats.duration_seconds:.1f}s.\n")
+    say(f"Indexed {stats.files_processed} new or changed files into {stats.chunks_created} chunks "
+        f"in {stats.duration_seconds:.1f}s.\n")
+    return config
+
+
+def _cmd_demo(args) -> int:
+    from .api import SearchAPI, reset_api
+    from .storage import close_storage
+
+    config = _index_samples(args, "demo")
 
     api = SearchAPI(config)
     queries = [(args.query, None)] if args.query else DEMO_QUERIES
@@ -427,6 +437,40 @@ def _cmd_demo(args) -> int:
         reset_api()
         close_storage()
         return _cmd_serve(args)
+    return 0
+
+
+# ---------------------------------------------------------------------- eval
+
+def _cmd_eval(args) -> int:
+    import json as _json
+
+    from .api import SearchAPI
+    from .evaluate import bundled_questions_path, format_report, load_questions, run_eval
+
+    path = Path(args.questions).expanduser() if args.questions else bundled_questions_path()
+    try:
+        name, questions, docs = load_questions(path)
+    except (OSError, ValueError) as e:
+        print(f"Could not read the questions: {e}", file=sys.stderr)
+        return 2
+
+    if args.questions:
+        # Your own questions run against your own index.
+        config = _load_config(args)
+    else:
+        config = _index_samples(args, "eval", quiet=args.json)
+
+    score = run_eval(SearchAPI(config), questions, name=name, k=args.k)
+    if args.json:
+        print(_json.dumps(score.to_dict(), indent=2))
+    else:
+        print(format_report(score))
+
+    if args.min_found is not None and score.found_in_k < args.min_found:
+        print(f"\nRight file in top {args.k} is {score.found_in_k:.0%}, below the minimum "
+              f"{args.min_found:.0%}.", file=sys.stderr)
+        return 1
     return 0
 
 
@@ -689,6 +733,16 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--host", default=None)
     p.add_argument("--port", type=int, default=None)
     p.set_defaults(func=_cmd_demo)
+
+    p = sub.add_parser("eval", help="Score search quality on questions with known answers")
+    p.add_argument("--questions", help="Your own question file (YAML) to run against your index. "
+                                       "Without it, the bundled questions run on the sample files.")
+    p.add_argument("-k", type=int, default=5, help="How many results count as found (default 5)")
+    p.add_argument("--json", action="store_true", help="Print the full result as JSON")
+    p.add_argument("--min-found", type=float, default=None,
+                   help="Exit with an error if the share of questions found in the top k is below "
+                        "this (0 to 1). Useful in CI.")
+    p.set_defaults(func=_cmd_eval)
     return parser
 
 

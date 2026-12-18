@@ -1,0 +1,109 @@
+# Search quality questions for the bundled sample files (search/demo_docs).
+#
+# Each question names the file that should come back and, where it makes
+# sense, words the quoted sentence should contain. Three kinds of question:
+#   meaning  - phrased the way a person asks, mostly with words the file
+#              does not use, so only meaning search can find it
+#   keyword  - an exact name, number or phrase from the file
+#   detail   - a specific fact, asked in plain words
+#
+# `local-agent eval` runs these and prints the score. Add questions here when
+# you find a search that should work and does not.
+name: samples
+docs: demo_docs
+questions:
+  - q: when is my rent due and what if I pay late
+    file: apartment-lease.md
+    kind: meaning
+    answer: late fee
+  - q: what did the doctor tell me about my blood pressure
+    file: cardiology-visit.txt
+    kind: meaning
+    answer: "128 over 82"
+  - q: temples and cherry blossoms vacation
+    file: japan-trip-itinerary.md
+    kind: meaning
+  - q: are we overspending on ads this quarter
+    file: q3-marketing-budget.txt
+    kind: meaning
+    answer: over plan
+  - q: how to bake bread at home
+    file: sourdough-recipe.md
+    kind: meaning
+  - q: who is responsible for the database work
+    file: team-offsite-notes.html
+    kind: meaning
+    answer: Priya
+  - q: how much will covering my car cost next year
+    file: car-insurance-renewal.txt
+    kind: meaning
+    answer: premium
+  - q: why are the leaves on my indoor plants turning yellow
+    file: houseplant-care.md
+    kind: meaning
+    answer: too much water
+
+  - q: Haruka express
+    file: japan-trip-itinerary.md
+    kind: keyword
+    answer: Haruka
+  - q: Dr. Okafor
+    file: cardiology-visit.txt
+    kind: keyword
+    answer: Okafor
+  - q: Dutch oven
+    file: sourdough-recipe.md
+    kind: keyword
+    answer: Dutch oven
+  - q: ICOCA card
+    file: japan-trip-itinerary.md
+    kind: keyword
+    answer: ICOCA
+  - q: fiddle leaf fig
+    file: houseplant-care.md
+    kind: keyword
+  - q: break fee
+    file: apartment-lease.md
+    kind: keyword
+    answer: break fee
+  - q: 1,124
+    file: car-insurance-renewal.txt
+    kind: keyword
+    answer: "1,124"
+  - q: on-call rotation
+    file: team-offsite-notes.html
+    kind: keyword
+    answer: On-call
+
+  - q: can I keep a dog in the apartment
+    file: apartment-lease.md
+    kind: detail
+    answer: small dog
+  - q: how long should the bread cool before cutting
+    file: sourdough-recipe.md
+    kind: detail
+    answer: Cool for an hour
+  - q: how often should I water the plants in winter
+    file: houseplant-care.md
+    kind: detail
+    answer: every two weeks in winter
+  - q: when is the next heart checkup
+    file: cardiology-visit.txt
+    kind: detail
+    answer: six months
+  - q: how much of the marketing budget has been spent
+    file: q3-marketing-budget.txt
+    kind: detail
+    answer: "151,300"
+  - q: what is the deductible on my car policy
+    file: car-insurance-renewal.txt
+    kind: detail
+    answer: deductible
+  - q: where can I see the deer
+    file: japan-trip-itinerary.md
+    kind: detail
+    answer: Nara
+  - q: how many engineers are we hiring
+    file: team-offsite-notes.html
+    kind: detail
+    answer: two backend engineers

@@ -211,6 +211,7 @@ local-agent index-browser          # Chrome and Firefox bookmarks + history
 local-agent daemon --startup-index --idle-updates --interval 30
 local-agent reset-db               # delete the index (asks first; -y to skip)
 local-agent demo                   # try it on bundled sample files
+local-agent eval                   # score search quality (see below)
 ```
 
 Put `-v` (or `-vv`) before the command for more logging, and
@@ -501,6 +502,36 @@ To run Local-Agent itself in a container, see the comments at the top of the
    matches, then keep the best chunk per file.
 
 More detail in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+### Search quality score
+
+`local-agent eval` asks 24 questions about the sample files, each with a known
+right file and answer, and reports how often the right file comes first, how
+often it is in the top 5, and whether the quoted sentence holds the answer.
+Questions come in three kinds: meaning (different words from the file),
+keyword (an exact name or number) and detail (a fact asked in plain words).
+CI runs it with the real embedding model on every pull request, so a change
+that makes search worse shows up there.
+
+To check search on your own files, write your own questions and run them
+against your index:
+
+```yaml
+# my-questions.yaml
+name: my-papers
+questions:
+  - q: does the zebrafish retina regenerate
+    file: retina-paper.pdf   # file name, or the end of its path
+    answer: regenerates      # optional: text the quote should contain
+    page: 5                  # optional: the page it should cite
+```
+
+```bash
+local-agent eval --questions my-questions.yaml
+```
+
+`--json` prints every answer, and `--min-found 0.8` exits with an error when
+fewer than 80% of questions find the right file in the top 5.
 
 
 ## Web UI and API

@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- Quotes no longer break at abbreviations ("Dr. Okafor", "et al."), and when
+  several sentences match a question the one with the more specific words is
+  quoted ("deductible" over "policy"). Four letter words now match their
+  plural ("cost" finds "costs"). Found by the new search quality score.
 - Long documents are now searched in full. Chunks used to hold up to 1,200
   words, but the embedding model reads only about 256 word pieces, so most of
   each chunk was never part of meaning search. Chunks now hold 180 words with
@@ -43,6 +47,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a screenshot grid and a how-it-works diagram.
 
 ### Added
+- Search quality score: `local-agent eval` asks 24 questions about the sample
+  files with known answers and reports how often the right file comes first,
+  how often it is in the top 5, the mean reciprocal rank and how often the
+  quote holds the answer, overall and per kind of question. Run your own
+  questions against your own index with `--questions file.yaml`; `--json` and
+  `--min-found` help in scripts. CI runs it with the real embedding model.
 - Page numbers and quotes. PDF results now say which page they come from
   ("paper.pdf, p. 5") and carry the sentence that matched, word for word. The
   page is the page of that sentence, even when a chunk runs across two pages.
