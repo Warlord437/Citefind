@@ -242,6 +242,7 @@ class BFSIndexer:
     def _process_files(self, files: List[Tuple[str, str]], frontier: Dict[str, Any]):
         # 1. Decide which files need (re)indexing without reading them.
         todo = []
+        details_missing = []
         for path, root in files:
             if not self._wants(path, root):
                 self.stats.files_skipped += 1
@@ -260,8 +261,18 @@ class BFSIndexer:
             existing = self.catalog.get_file_row(path)
             if existing and existing["file_id"] == fid:
                 self.stats.files_skipped += 1  # unchanged
+                if path.lower().endswith(".pdf") and not self.catalog.has_doc_meta(path):
+                    details_missing.append(path)  # indexed before PDF details were read
                 continue
             todo.append((path, mtime, size, fid, existing))
+
+        # Unchanged PDFs indexed by an older version: read only their details,
+        # once, instead of indexing them again.
+        for path in details_missing:
+            try:
+                self.catalog.set_doc_meta(path, self._pdf_details(path))
+            except Exception as e:
+                logger.debug(f"Could not store PDF details of {path}: {e}")
 
         if not todo:
             return
@@ -270,12 +281,14 @@ class BFSIndexer:
         # catalog and queue its embeddings. Results are consumed as they arrive,
         # so progress is reported file by file.
         def extract(item):
-            return item, self._extract_text(item[0])
+            text = self._extract_text(item[0])
+            meta = self._pdf_details(item[0]) if text and item[0].lower().endswith(".pdf") else None
+            return item, text, meta
 
         def store(results):
-            for (path, mtime, size, fid, existing), text in results:
+            for (path, mtime, size, fid, existing), text, meta in results:
                 try:
-                    self._store_file(path, mtime, size, fid, existing, text)
+                    self._store_file(path, mtime, size, fid, existing, text, meta)
                 except Exception as e:
                     logger.error(f"Failed to index {path}: {e}")
                     frontier["errors"] = (frontier.get("errors") or [])[-99:] + [f"{path}: {e}"]
@@ -298,7 +311,7 @@ class BFSIndexer:
         except Exception:
             pass
 
-    def _store_file(self, path, mtime, size, fid, existing, text):
+    def _store_file(self, path, mtime, size, fid, existing, text, meta=None):
         old_fid = existing["file_id"] if existing else None
         if not text or not text.strip():
             if old_fid:
@@ -315,6 +328,8 @@ class BFSIndexer:
             if old_fid:
                 self.catalog.delete_file_in_transaction(old_fid)
             self.catalog.upsert_file(path, size, mtime, sha, in_transaction=True, file_id=fid)
+            if path.lower().endswith(".pdf"):
+                self.catalog.set_doc_meta(path, meta, in_transaction=True)
             self.catalog.insert_chunks(fid, chunks, in_transaction=True)
             for chunk in chunks:
                 self.catalog.fts_insert(chunk.chunk_id, chunk.text, chunk.path, in_transaction=True)
@@ -516,6 +531,36 @@ class BFSIndexer:
         text = re.sub(r"\\[a-zA-Z]+-?\d* ?", " ", text)
         text = re.sub(r"[{}]", " ", text)
         return re.sub(r"\s+", " ", text).strip()
+
+    def _pdf_details(self, file_path: str) -> Optional[Dict[str, Any]]:
+        """Title and authors from the PDF's own details, or None. Never fails."""
+        from .metadata import pdf_details
+
+        with _PDF_LOCK:
+            try:
+                import pypdfium2 as pdfium
+
+                pdf = pdfium.PdfDocument(file_path)
+                try:
+                    return pdf_details(pdf.get_metadata_dict(skip_empty=True))
+                finally:
+                    pdf.close()
+            except ImportError:
+                pass
+            except Exception as e:
+                logger.debug(f"Could not read PDF details of {file_path}: {e}")
+                return None
+            try:
+                import fitz  # PyMuPDF
+
+                doc = fitz.open(file_path)
+                try:
+                    return pdf_details(doc.metadata or {})
+                finally:
+                    doc.close()
+            except Exception as e:
+                logger.debug(f"Could not read PDF details of {file_path}: {e}")
+                return None
 
     def _extract_pdf(self, file_path: str) -> Optional[str]:
         """Extract text from a PDF. Holds _PDF_LOCK, because the PDF libraries crash

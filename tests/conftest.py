@@ -74,6 +74,8 @@ def config_file(tmp_path, monkeypatch):
         "index": {"paths": [str(tmp_path / "docs")]},
         "qdrant": {"mode": "embedded"},
         "search": {"min_score_threshold": 0.2},
+        # Never read a real Zotero library from the developer's home folder.
+        "zotero": {"data_dir": str(tmp_path / "Zotero")},
     }
     path = tmp_path / "config.yaml"
     path.write_text(yaml.safe_dump(data))

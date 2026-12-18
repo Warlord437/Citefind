@@ -3,12 +3,19 @@ Data contracts and type definitions for the hybrid search system.
 """
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import List, Dict, Any, Optional, Tuple
 
-def format_citation(path: str, page_start: Optional[int] = None, page_end: Optional[int] = None) -> str:
-    """File name plus page, for example "paper.pdf, p. 12" or "paper.pdf, pp. 12-13"."""
-    name = re.split(r"[/\\]", path)[-1] if path else ""
+def format_citation(path: str, page_start: Optional[int] = None, page_end: Optional[int] = None,
+                    authors: Optional[List[str]] = None, year: Optional[int] = None) -> str:
+    """Who and when, or the file name, plus the page.
+
+    "Okafor et al. 2021, p. 3" when the authors and year are known, otherwise
+    "paper.pdf, p. 12" or "paper.pdf, pp. 12-13".
+    """
+    from .metadata import author_year
+
+    name = author_year(authors or [], year) or (re.split(r"[/\\]", path)[-1] if path else "")
     if not page_start:
         return name
     if page_end and page_end != page_start:
@@ -57,11 +64,15 @@ class SearchHit:
     page_start: Optional[int] = None
     page_end: Optional[int] = None
     quote: str = ""  # the sentence that best answers the query, word for word
+    # Paper details from Zotero or the PDF itself, when known.
+    title: Optional[str] = None
+    authors: List[str] = field(default_factory=list)
+    year: Optional[int] = None
 
     @property
     def citation(self) -> str:
-        """Short citation such as "paper.pdf, p. 12"."""
-        return format_citation(self.path, self.page_start, self.page_end)
+        """Short citation such as "Okafor et al. 2021, p. 3" or "paper.pdf, p. 12"."""
+        return format_citation(self.path, self.page_start, self.page_end, self.authors, self.year)
 
 def hit_brief(hit: "SearchHit") -> Dict[str, Any]:
     """The fields an AI tool needs from a hit: where, which page, and the quote."""
@@ -73,6 +84,12 @@ def hit_brief(hit: "SearchHit") -> Dict[str, Any]:
             out["page_end"] = hit.page_end
     if hit.quote:
         out["quote"] = hit.quote
+    if hit.title:
+        out["title"] = hit.title
+    if hit.authors:
+        out["authors"] = hit.authors
+    if hit.year:
+        out["year"] = hit.year
     return out
 
 

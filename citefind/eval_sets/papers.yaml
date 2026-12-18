@@ -1,0 +1,84 @@
+# Search quality questions for the sample research papers (citefind/demo_papers).
+#
+# The papers are invented for the demo. Each question names the paper that
+# should come back, words the quoted sentence should contain, and the page the
+# citation should give. Kinds as in samples.yaml:
+#   meaning  - asked the way a researcher would, mostly in other words
+#   keyword  - an exact term or number from the paper
+#   detail   - a specific finding, asked in plain words
+#
+# Run with: citefind eval --set papers
+name: papers
+docs: demo_papers
+questions:
+  - q: how much did short sleep hurt recall
+    file: sleep-and-word-pair-recall.pdf
+    kind: meaning
+    answer: 23 percent fewer
+    page: 3
+  - q: does planting trees cool down cities and by how much
+    file: tree-canopy-and-street-heat.pdf
+    kind: meaning
+    answer: degrees
+    page: 2
+  - q: why do mistakes compound in chains of AI agents
+    file: error-propagation-in-agent-chains.pdf
+    kind: meaning
+    page: 2
+  - q: plastic particles found in lake fish guts
+    file: microplastics-in-lake-fish.pdf
+    kind: meaning
+    page: 2
+  - q: did people get more done working from home
+    file: remote-work-and-output.pdf
+    kind: meaning
+    answer: 9 percent more tickets
+    page: 3
+  - q: do cover crops store carbon in farmland
+    file: cover-crops-and-soil-carbon.pdf
+    kind: meaning
+    page: 2
+  - q: actigraph
+    file: sleep-and-word-pair-recall.pdf
+    kind: keyword
+    page: 2
+  - q: rye and vetch
+    file: cover-crops-and-soil-carbon.pdf
+    kind: keyword
+    answer: rye and vetch
+    page: 1
+  - q: perch and roach
+    file: microplastics-in-lake-fish.pdf
+    kind: keyword
+    answer: perch and roach
+    page: 1
+  - q: what share of eight step pipelines gave the right final answer
+    file: error-propagation-in-agent-chains.pdf
+    kind: detail
+    answer: 51 percent
+    page: 2
+  - q: did new staff do worse at home
+    file: remote-work-and-output.pdf
+    kind: detail
+    answer: joined in the last six months
+    page: 3
+  - q: are the fibres from clothing
+    file: microplastics-in-lake-fish.pdf
+    kind: detail
+    answer: clothing
+    page: 2
+  - q: should review sessions come before sleep or before an early exam
+    file: sleep-and-word-pair-recall.pdf
+    kind: detail
+    answer: review sessions
+    page: 3
+  - q: do the first trees planted give the most cooling
+    file: tree-canopy-and-street-heat.pdf
+    kind: detail
+    answer: first trees
+    page: 3
+  - q: did crop yields fall with cover crops
+    file: cover-crops-and-soil-carbon.pdf
+    kind: detail
+    answer: did not fall
+    page: 2

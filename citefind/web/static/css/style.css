@@ -1278,3 +1278,11 @@ body {
   font-style: italic;
   opacity: 0.9;
 }
+
+.result-cite {
+  display: block;
+  margin-top: 0.25rem;
+  font-size: 0.78rem;
+  font-style: normal;
+  color: var(--text-muted, #94a3b8);
+}

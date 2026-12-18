@@ -61,5 +61,7 @@ jobs:
       - name: Score
         run: |
           citefind eval | tee eval.txt
+          citefind eval --set papers | tee -a eval.txt
           { echo '```'; cat eval.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           citefind eval --min-found 0.75 > /dev/null
+          citefind eval --set papers --min-found 0.75 > /dev/null

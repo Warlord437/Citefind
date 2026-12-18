@@ -68,7 +68,7 @@ def test_bad_question_file(tmp_path):
 
 
 def _isolate_sample_env(monkeypatch):
-    for var in ("CITEFIND_STORE_PATH", "CITEFIND_QDRANT_MODE"):
+    for var in ("CITEFIND_STORE_PATH", "CITEFIND_QDRANT_MODE", "CITEFIND_ZOTERO_DIR"):
         monkeypatch.setenv(var, "x")
         monkeypatch.delenv(var)
 

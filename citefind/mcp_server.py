@@ -145,6 +145,9 @@ class HttpBackend:
                     item["page_end"] = h["page_end"]
             if h.get("quote"):
                 item["quote"] = h["quote"]
+            for key in ("title", "authors", "year"):
+                if h.get(key):
+                    item[key] = h[key]
             out.append(item)
         return out
 
@@ -229,8 +232,9 @@ def build_server(config: Dict[str, Any], backend=None, agent: Optional[str] = No
         file_types: optional comma-separated extensions, for example "pdf,docx".
         folder: optional text that the file path must contain, for example "Taxes".
         Returns the best match per file with its path, score, a text snippet,
-        a citation such as "paper.pdf, p. 12", the page for PDFs, and a quote:
-        the sentence that best matches, word for word from the file.
+        a citation such as "Okafor et al. 2021, p. 3" or "paper.pdf, p. 12", the
+        page for PDFs, a quote (the sentence that best matches, word for word
+        from the file) and, when known, the paper's title, authors and year.
         """
         filters: Dict[str, Any] = {}
         exts = [e.strip() for e in file_types.split(",") if e.strip()]
@@ -246,8 +250,9 @@ def build_server(config: Dict[str, Any], backend=None, agent: Optional[str] = No
 
         Use this when an answer should be backed by the user's documents. Each
         result has "quote" (copied word for word from the file), "citation"
-        (file name and page, for example "paper.pdf, p. 12"), "path" and, for
-        PDFs, "page". Quote only the text in "quote" and give its citation;
+        (authors, year and page such as "Okafor et al. 2021, p. 3" when known,
+        otherwise file name and page such as "paper.pdf, p. 12"), "path", for
+        PDFs "page", and when known "title", "authors" and "year". Quote only the text in "quote" and give its citation;
         do not change the words. Results with no matching sentence are left out.
         file_types: optional comma-separated extensions, for example "pdf".
         """
@@ -256,7 +261,8 @@ def build_server(config: Dict[str, Any], backend=None, agent: Optional[str] = No
         if exts:
             filters["file_ext"] = [e if e.startswith(".") else "." + e for e in exts]
         hits = get_backend().search(question, max(1, min(limit * 2, 50)), filters)
-        out = [{k: h[k] for k in ("quote", "citation", "path", "page", "page_end") if k in h}
+        out = [{k: h[k] for k in ("quote", "citation", "path", "page", "page_end",
+                                  "title", "authors", "year") if k in h}
                for h in hits if h.get("quote")]
         return out[: max(1, min(limit, 25))]
 
