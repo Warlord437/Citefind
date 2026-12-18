@@ -2,6 +2,7 @@
 Storage layer: Qdrant client + SQLite catalog/FTS5 integration.
 """
 
+import json
 import re
 import sqlite3
 import hashlib
@@ -369,7 +370,8 @@ class Catalog:
         return conn
 
     # 2: chunks_fts rows share their chunk's rowid (fast text lookups).
-    SCHEMA_VERSION = 2
+    # 3: chunks have page_start and page_end (PDF page numbers).
+    SCHEMA_VERSION = 3
     _FTS_VIEWS = ("db_stats", "orphaned_fts", "missing_fts")
 
     def _init_db(self):
@@ -383,6 +385,17 @@ class Catalog:
         version = self.conn.execute("PRAGMA user_version").fetchone()[0]
         if version < 2:
             self._migrate_fts_rowids()
+        if version < 3:
+            self._add_page_columns()
+
+    def _add_page_columns(self):
+        """Add page numbers to chunks. Old chunks keep no page until re-indexed."""
+        cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(chunks)")}
+        with self.transaction():
+            for name, kind in (("page_start", "INTEGER"), ("page_end", "INTEGER"), ("page_breaks", "TEXT")):
+                if name not in cols:
+                    self.conn.execute(f"ALTER TABLE chunks ADD COLUMN {name} {kind}")
+        self.conn.execute(f"PRAGMA user_version = {self.SCHEMA_VERSION}")
 
     def _migrate_fts_rowids(self):
         """Give every FTS row its chunk's rowid, once, for indexes made before 1.3.
@@ -550,12 +563,15 @@ class Catalog:
                         file_id,
                         chunk.idx,
                         chunk.token_start,
-                        chunk.token_end
+                        chunk.token_end,
+                        chunk.page_start,
+                        chunk.page_end,
+                        json.dumps(chunk.page_breaks) if chunk.page_breaks else None
                     ))
                 
                 self.conn.executemany("""
-                    INSERT INTO chunks (chunk_id, file_id, idx, token_start, token_end, created_at)
-                    VALUES (?, ?, ?, ?, ?, strftime('%s', 'now'))
+                    INSERT INTO chunks (chunk_id, file_id, idx, token_start, token_end, page_start, page_end, page_breaks, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, strftime('%s', 'now'))
                 """, chunk_data)
             else:
                 # Standalone operation, use transaction
@@ -571,12 +587,15 @@ class Catalog:
                             file_id,
                             chunk.idx,
                             chunk.token_start,
-                            chunk.token_end
+                            chunk.token_end,
+                            chunk.page_start,
+                            chunk.page_end,
+                            json.dumps(chunk.page_breaks) if chunk.page_breaks else None
                         ))
                     
                     self.conn.executemany("""
-                        INSERT INTO chunks (chunk_id, file_id, idx, token_start, token_end, created_at)
-                        VALUES (?, ?, ?, ?, ?, strftime('%s', 'now'))
+                        INSERT INTO chunks (chunk_id, file_id, idx, token_start, token_end, page_start, page_end, page_breaks, created_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, strftime('%s', 'now'))
                     """, chunk_data)
             
             return True
@@ -620,14 +639,19 @@ class Catalog:
             logger.error(f"Failed to insert FTS entry for chunk {chunk_id}: {e}")
             return False
     
-    def fts_search(self, query: str, k: int = 200) -> List[Tuple[str, float]]:
-        """Search FTS5 index and return (chunk_id, bm25_score) tuples."""
+    def fts_search(self, query: str, k: int = 200, any_term: bool = False) -> List[Tuple[str, float]]:
+        """Search FTS5 index and return (chunk_id, bm25_score) tuples.
+
+        By default a chunk must hold every word; with ``any_term`` one is enough.
+        """
         try:
             # Sanitize query (defense-in-depth if called directly)
             from .validation import sanitize_fts_query
             query = sanitize_fts_query(query)
             if not query:
                 return []
+            if any_term:
+                query = " OR ".join(query.split())
             k = max(1, min(int(k) if isinstance(k, (int, float)) else 200, 1000))
 
             # Use FTS5 match syntax with BM25 ranking
@@ -712,7 +736,8 @@ class Catalog:
         """Get chunk metadata."""
         try:
             cursor = self.conn.execute("""
-                SELECT c.chunk_id, c.file_id, c.idx, c.token_start, c.token_end, f.path
+                SELECT c.chunk_id, c.file_id, c.idx, c.token_start, c.token_end, f.path,
+                       c.page_start, c.page_end
                 FROM chunks c
                 JOIN files f ON c.file_id = f.file_id
                 WHERE c.chunk_id = ?
@@ -726,7 +751,9 @@ class Catalog:
                     "idx": row["idx"],
                     "token_start": row["token_start"],
                     "token_end": row["token_end"],
-                    "path": row["path"]
+                    "path": row["path"],
+                    "page_start": row["page_start"],
+                    "page_end": row["page_end"],
                 }
             return None
             
@@ -750,7 +777,7 @@ class Catalog:
             # index lookup per chunk, not a scan of all stored text.
             meta_rows = self.conn.execute(f"""
                 SELECT c.chunk_id, c.file_id, c.idx, c.token_start, c.token_end, f.path,
-                       t.text AS text
+                       c.page_start, c.page_end, c.page_breaks, t.text AS text
                 FROM chunks c
                 JOIN files f ON c.file_id = f.file_id
                 LEFT JOIN chunks_fts t ON t.rowid = c.rowid
@@ -766,7 +793,10 @@ class Catalog:
                     "idx": row["idx"],
                     "token_start": row["token_start"],
                     "token_end": row["token_end"],
-                    "path": row["path"]
+                    "path": row["path"],
+                    "page_start": row["page_start"],
+                    "page_end": row["page_end"],
+                    "page_breaks": json.loads(row["page_breaks"]) if row["page_breaks"] else None,
                 }
                 result[cid] = (meta, text_map.get(cid, ""))
             return result

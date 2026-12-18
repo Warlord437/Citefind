@@ -159,8 +159,9 @@ class LocalFiles:
         result = get_api().run(query=query, k=max(limit, 20), per_page=limit, opts={"include_snippets": True})
         if result.get("error"):
             raise RuntimeError(result["error"])
-        return [{"path": h.path, "score": round(h.score, 3), "file_type": h.file_type, "snippet": h.snippet}
-                for h in result["items"]]
+        from .types import hit_brief
+
+        return [hit_brief(h) for h in result["items"]]
 
     def read(self, path: str, max_chars: int) -> Dict[str, Any]:
         from .indexer import BFSIndexer

@@ -1259,3 +1259,22 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+.result-page {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-muted, #94a3b8);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.result-quote {
+  margin: 0.5rem 0 0;
+  padding: 0.35rem 0.75rem;
+  border-left: 3px solid rgba(52, 211, 153, 0.5);
+  font-size: 0.88rem;
+  font-style: italic;
+  opacity: 0.9;
+}

@@ -141,7 +141,7 @@ OS" build on. It offers the same index through four interfaces:
 | Python | Embedding search in your own app | `search.api.SearchAPI`, `search.indexer.run_complete_index`, `search.watcher.LiveIndexer` |
 | CLI with JSON | Scripts and shell pipelines | `local-agent find ... --json` |
 | HTTP | Other processes and languages | `local-agent serve`: `/api/search`, `/api/folders`, `/api/folder-files`, `/api/file-text`, `/api/watch`, `/graphql` |
-| MCP | AI assistants and agents | `local-agent mcp` (`search/mcp_server.py`): `search_files`, `read_file`, `list_folders`, `index_status` |
+| MCP | AI assistants and agents | `local-agent mcp` (`search/mcp_server.py`): `search_files`, `cite_sources`, `read_file`, `list_folders`, `index_status` |
 
 The MCP server prefers a running `local-agent serve` and talks to it over HTTP,
 so a single process owns the embedded index and every client sees live updates.
