@@ -6,9 +6,16 @@ import hashlib
 from pathlib import Path
 from typing import Optional
 
-def file_id(path: str, mtime: int, size: int) -> str:
-    """Generate stable file ID based on path, modification time, and size."""
+def file_id(path: str, mtime: int, size: int, salt: str = "") -> str:
+    """Generate stable file ID based on path, modification time, and size.
+
+    ``salt`` describes how the file was split into chunks. When the chunking
+    settings change, the ID changes too, so the next index run re-reads the file
+    instead of keeping chunks made the old way.
+    """
     content = f"{path}|{mtime}|{size}"
+    if salt:
+        content += f"|{salt}"
     return hashlib.sha1(content.encode()).hexdigest()
 
 def chunk_id(file_id: str, idx: int) -> str:

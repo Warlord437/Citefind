@@ -7,7 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Long documents are now searched in full. Chunks used to hold up to 1,200
+  words, but the embedding model reads only about 256 word pieces, so most of
+  each chunk was never part of meaning search. Chunks now hold 180 words with
+  30 words of overlap and are capped to what the model reads
+  (`embedding.max_seq_tokens`). Sentences longer than a chunk, common in PDF
+  tables, are split instead of making one oversized chunk.
+- Search groups results by file before trimming the list, so one long
+  document with many matching chunks no longer pushes other files out.
+- PDFs: the first 500 pages are read (was 50).
+
 ### Changed
+- Changing chunk settings now re-indexes files on the next run. After this
+  update, the first index run re-reads every file once and takes longer than
+  usual.
 - Search results show the file type, file name and folder up front, with the
   score as a pill; results now sit above the folder map and filters start
   folded. Search time reads in milliseconds.

@@ -236,7 +236,7 @@ Level 1: ~/Documents/Projects
 
 Level 2: [Process all files in this level]
 ├── Extract text from files
-├── Chunk documents (1200 tokens, 80 overlap)
+├── Chunk documents (180 words, 30 overlap, sized to the model)
 ├── Generate embeddings (1024 batch)
 └── Upsert to storage (4000 batch)
 ```
@@ -308,8 +308,8 @@ INDEX_UPSERT_BATCH=4000
 ### Config File (`config.yaml`)
 ```yaml
 index:
-  max_tokens: 1200
-  overlap: 80
+  max_tokens: 180   # words per chunk
+  overlap: 30
   embed_batch: 1024
   upsert_batch: 4000
   allow_exts: [".txt", ".md", ".pdf", ".docx", ".html", ".htm", ".rtf"]
