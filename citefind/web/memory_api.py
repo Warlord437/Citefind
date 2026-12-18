@@ -27,7 +27,7 @@ from pydantic import BaseModel, Field
 from citefind import __version__
 from citefind.config import get_config
 from citefind.memory import MemoryRequestError, check_namespace, get_memory_store
-from citefind.memory_tools import SYSTEM_PROMPT, LocalFiles, Toolbox, tools_in_format
+from citefind.memory_tools import NOTES_OFF, LocalFiles, Toolbox, notes_allowed, system_prompt, tools_in_format
 
 
 def _config() -> Dict[str, Any]:
@@ -73,8 +73,8 @@ def build_memory_app(agent: Optional[str] = None) -> FastAPI:
     app = FastAPI(
         title=f"Citefind memory ({ns})",
         version=__version__,
-        description=("Long-term memory for AI models: search saved notes and the user's indexed files, "
-                     "save new notes, forget notes. " + SYSTEM_PROMPT),
+        description=("Long-term memory for AI models: search saved notes and the user's indexed files. "
+                     "Saving and forgetting notes works only when memory.allow_notes is true in config.yaml."),
         dependencies=[Depends(require_key)],
     )
 
@@ -82,7 +82,11 @@ def build_memory_app(agent: Optional[str] = None) -> FastAPI:
         cfg = _config()
         if not (cfg.get("memory", {}) or {}).get("enabled", True):
             raise HTTPException(status_code=403, detail="Memory is turned off (memory.enabled in config.yaml).")
-        return Toolbox(get_memory_store(cfg), agent=ns, files=LocalFiles(cfg))
+        return Toolbox(get_memory_store(cfg), agent=ns, files=LocalFiles(cfg), read_only=not notes_allowed(cfg))
+
+    def writable(name: str) -> None:
+        if not notes_allowed(_config()):
+            raise HTTPException(status_code=403, detail=NOTES_OFF.format(name=name))
 
     def run(fn):
         try:
@@ -101,11 +105,13 @@ def build_memory_app(agent: Optional[str] = None) -> FastAPI:
     def save_memory(body: SaveBody) -> Dict[str, Any]:
         """Save a fact worth remembering later: a stated preference, a decision, a result.
         Never save passwords, keys or other secrets."""
+        writable("save_memory")
         return run(lambda: toolbox().save(body.text, body.tags))
 
     @app.post("/forget", operation_id="forget_memory", summary="Delete notes by id")
     def forget_memory(body: ForgetBody) -> Dict[str, Any]:
         """Delete saved notes by the ids that search_memory or save_memory returned."""
+        writable("forget_memory")
         return run(lambda: toolbox().forget(body.ids))
 
     @app.get("/read-file", operation_id="read_file", summary="Read an indexed file")
@@ -127,11 +133,13 @@ def build_memory_app(agent: Optional[str] = None) -> FastAPI:
 
     @app.get("/tools", include_in_schema=False)
     def tools(format: str = "openai") -> Dict[str, Any]:
+        read_only = not notes_allowed(_config())
         try:
-            specs = tools_in_format(format)
+            specs = tools_in_format(format, read_only=read_only)
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e))
-        return {"agent": ns, "format": format, "system_prompt": SYSTEM_PROMPT, "tools": specs}
+        return {"agent": ns, "format": format, "system_prompt": system_prompt(read_only), "tools": specs,
+                "allow_notes": not read_only}
 
     @app.post("/call", include_in_schema=False)
     def call(body: CallBody) -> Dict[str, Any]:

@@ -86,12 +86,16 @@ web:
   allowed_hosts: []         # extra host names the web UI may be reached by
 
 memory:
-  # Notes that AI models save with the memory tools (see "Memory for any AI model"
-  # in the README). Stored in memory.db next to the index.
+  # Notes that AI models save with the memory tools (see docs/AI.md).
+  # Stored in memory.db next to the index.
   enabled: true
   default_agent: default    # used when a client doesn't name an agent
   max_note_chars: 8000      # longer notes are refused
   min_score: 0.15           # notes scoring below this are left out of searches
+  # AI apps only search and read by default. Set true to let them save and
+  # forget notes too (or CITEFIND_MEMORY_ALLOW_NOTES=1). To allow one MCP app
+  # only, use: citefind connect <app> --allow-notes --write
+  allow_notes: false
   # api_key: change-me      # require "Authorization: Bearer <key>" (or set CITEFIND_API_KEY)
 
 llm:

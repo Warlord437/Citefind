@@ -3,13 +3,14 @@ MCP clients) search and read your indexed files, and keep long-term memory.
 
     citefind mcp                     # stdio, for desktop assistants
     citefind mcp --agent research    # its own notes, apart from other agents
-    citefind mcp --read-only         # no saving or forgetting notes
+    citefind mcp --allow-notes       # also let the app save and forget notes
 
-The file tools only read: they search the index, read the text of files that
-are already indexed and describe the folder tree. They cannot index new
-folders, change files or open anything outside the index. The memory tools
-save and delete notes in the agent's own memory (<store>/memory.db), never
-in your files.
+Every tool only reads by default: they search the index, read the text of
+files that are already indexed and describe the folder tree. They cannot index
+new folders, change files or open anything outside the index. With
+--allow-notes (or memory.allow_notes: true in config.yaml) the app can also
+save and delete notes in the agent's own memory (<store>/memory.db), never in
+your files.
 
 When ``citefind serve`` is already running, the tools go through its HTTP
 API, because embedded vector storage can only be opened by one process.
@@ -34,6 +35,13 @@ INSTRUCTIONS = (
     "When the user tells you something worth keeping, call save_memory with a short self-contained note. "
     "Use search_files to search documents only, read_file to read a result, and list_folders to see how "
     "the indexed files are organised."
+)
+
+READ_ONLY_INSTRUCTIONS = (
+    "Citefind indexes documents on this computer (PDF, Word, HTML, Markdown, text). Use search_files or "
+    "cite_sources to find passages with their page and exact quote, read_file to read a result, and "
+    "list_folders to see how the indexed files are organised. search_memory also returns notes the user "
+    "keeps. This connection can only search and read."
 )
 
 
@@ -201,16 +209,25 @@ def _server_class():
         return FastMCP
 
 
-def build_server(config: Dict[str, Any], backend=None, agent: Optional[str] = None, read_only: bool = False):
+def build_server(config: Dict[str, Any], backend=None, agent: Optional[str] = None, read_only: bool = False,
+                 allow_notes: Optional[bool] = None):
+    """``allow_notes`` adds save_memory and forget_memory; None follows
+    memory.allow_notes in the config (off by default). ``read_only`` always
+    leaves them out."""
     from . import __version__
     from .memory import check_namespace
+    from .memory_tools import notes_allowed
 
     mem_cfg = config.get("memory", {}) or {}
     agent = check_namespace(agent, mem_cfg.get("default_agent") or "default")
     memory_on = mem_cfg.get("enabled", True)
+    if allow_notes is None:
+        allow_notes = notes_allowed(config)
+    read_only = read_only or not allow_notes
+    instructions = READ_ONLY_INSTRUCTIONS if read_only else INSTRUCTIONS
 
     Server = _server_class()
-    for kwargs in ({"instructions": INSTRUCTIONS, "version": __version__}, {"instructions": INSTRUCTIONS}, {}):
+    for kwargs in ({"instructions": instructions, "version": __version__}, {"instructions": instructions}, {}):
         try:
             server = Server(name="citefind", **kwargs)
             break
@@ -222,6 +239,14 @@ def build_server(config: Dict[str, Any], backend=None, agent: Optional[str] = No
         if state["backend"] is None:
             state["backend"] = make_backend(config)
         return state["backend"]
+
+    def write_notes(name: str, args: Dict[str, Any]) -> Dict[str, Any]:
+        # Notes are written here, not through a running `citefind serve`, because
+        # this app was allowed to write and the server may not allow every app.
+        from .memory import get_memory_store
+        from .memory_tools import Toolbox
+
+        return Toolbox(get_memory_store(config), agent=agent).call(name, args)
 
     @server.tool()
     def search_files(query: str, limit: int = 10, file_types: str = "", folder: str = "") -> List[Dict[str, Any]]:
@@ -312,12 +337,12 @@ def build_server(config: Dict[str, Any], backend=None, agent: Optional[str] = No
                 args: Dict[str, Any] = {"text": text}
                 if tags.strip():
                     args["tags"] = [t.strip() for t in tags.split(",") if t.strip()]
-                return get_backend().memory_call(agent, "save_memory", args)
+                return write_notes("save_memory", args)
 
             @server.tool()
             def forget_memory(ids: List[str]) -> Dict[str, Any]:
                 """Delete saved notes by the ids that search_memory or save_memory returned."""
-                return get_backend().memory_call(agent, "forget_memory", {"ids": ids})
+                return write_notes("forget_memory", {"ids": ids})
 
     @server.tool()
     def index_status() -> Dict[str, Any]:

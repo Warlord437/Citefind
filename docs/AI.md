@@ -55,12 +55,41 @@ tools, and everything stays on your computer:
 | Tool | What it does |
 | --- | --- |
 | `search_memory` | Searches the model's saved notes and your indexed files together, by meaning and by keywords |
-| `save_memory` | Saves a fact or note for later, with optional tags. Saving the same note twice keeps one copy |
-| `forget_memory` | Deletes notes by id |
 | `read_file` | Text of an indexed file that a search found |
+| `save_memory` | Saves a fact or note for later, with optional tags. Saving the same note twice keeps one copy. Off unless you allow it |
+| `forget_memory` | Deletes notes by id. Off unless you allow it |
 
 Notes live in their own small database (`memory.db` next to the index), so the
 file index is never changed by a model.
+
+### Read-only unless you allow notes
+
+Out of the box, an AI app can only search and read. It can find passages,
+quote them with page numbers and read the notes you saved yourself with
+`citefind memory save`, but it can't add or delete notes. That way a model
+can't fill your memory with things you never said, and a page it reads can't
+talk it into deleting your notes.
+
+To let apps keep their own notes, either allow it for everything:
+
+```yaml
+# config.yaml
+memory:
+  allow_notes: true
+```
+
+or allow it for one app when you connect it:
+
+```bash
+citefind connect claude-desktop --allow-notes --write
+citefind mcp --allow-notes          # the same, for any MCP client
+```
+
+`allow_notes` covers the OpenAPI tool server, the JSON API and every MCP
+connection. `--allow-notes` covers only the MCP connection you add it to.
+`citefind mcp --read-only` keeps the save and forget tools away from that app
+even when `allow_notes` is true. While saving is off, `/memory/save` and
+`/memory/forget` answer 403, and `/memory/tools` leaves the two tools out.
 
 ![Connecting Claude Desktop, then saving and recalling notes from the command line](../assets/memory-cli.png)
 
@@ -104,9 +133,7 @@ citefind mcp --agent coder
 #   http://127.0.0.1:8000/memory/agent/research
 ```
 
-All agents still search the same file index. `citefind connect
-claude-desktop --read-only` gives an app search and read only, with no saving
-or forgetting.
+All agents still search the same file index.
 
 ### From your own code
 
@@ -119,8 +146,8 @@ memory = MemoryClient("http://127.0.0.1:8000", agent="research")
 tools = memory.tools("openai")     # or "anthropic"
 # ...pass `tools` to the model, then for each tool call it makes:
 # results = memory.openai_results(message.tool_calls)
-memory.save("The client prefers quarterly reports", tags=["work"])
 print(memory.search("what does the client want"))
+memory.save("The client prefers quarterly reports", tags=["work"])  # needs allow_notes: true
 ```
 
 There is also a JSON API on the same URLs: `POST /memory/search`,

@@ -38,7 +38,7 @@ _OPENAI_COMPATIBLE = {
 }
 
 
-def mcp_command(agent: Optional[str], read_only: bool = False,
+def mcp_command(agent: Optional[str], allow_notes: bool = False,
                 config_path: Optional[str] = None) -> Dict[str, Any]:
     """The command an MCP client should start. Uses this Python's full path,
     because desktop apps don't see the virtual environment's PATH."""
@@ -48,8 +48,8 @@ def mcp_command(agent: Optional[str], read_only: bool = False,
     args.append("mcp")
     if agent:
         args += ["--agent", agent]
-    if read_only:
-        args.append("--read-only")
+    if allow_notes:
+        args.append("--allow-notes")
     return {"command": sys.executable, "args": args}
 
 
@@ -150,22 +150,30 @@ print(reply.content)
 '''
 
 
-def describe(target: str, config: Dict[str, Any], agent: Optional[str], read_only: bool = False,
+NOTES_HINT = ("Saving notes is off, so the model can search and read but not save or forget notes.\n"
+              "To allow it, set memory.allow_notes: true in config.yaml and restart the server.\n")
+
+
+def describe(target: str, config: Dict[str, Any], agent: Optional[str], allow_notes: bool = False,
              config_path: Optional[str] = None) -> str:
     """What to do to connect `target`, as text for the terminal."""
-    entry = mcp_command(agent, read_only, config_path)
+    entry = mcp_command(agent, allow_notes, config_path)
+    can = ("search your files, quote them with page numbers and keep notes" if allow_notes else
+           "search your files and quote them with page numbers. It can't save notes; add --allow-notes to "
+           "let it")
     who = f' for the agent "{agent}"' if agent else ""
     if target in ("claude-desktop", "cursor"):
         path = config_file_for(target)
         snippet = json.dumps({"mcpServers": {SERVER_NAME: entry}}, indent=2)
         app = "Claude Desktop" if target == "claude-desktop" else "Cursor"
         return (f"Add this to {path}{who}, or run this command again with --write to add it for you:\n\n"
-                f"{snippet}\n\nThen quit and reopen {app}. It can then search your files and keep notes.")
+                f"{snippet}\n\nThen quit and reopen {app}. It can then {can}.")
     if target == "claude-code":
         cmd = " ".join([_quote(entry["command"])] + [_quote(a) for a in entry["args"]])
         return ("Run this once (add --scope user to use it in every project):\n\n"
                 f"  claude mcp add {SERVER_NAME} -- {cmd}\n")
     url = memory_url(config, agent)
+    notes_on = bool((config.get("memory", {}) or {}).get("allow_notes", False))
     if target == "open-webui":
         key_note = ("\n  Also set the API key you configured as the tool server's Bearer key."
                     if (config.get("memory", {}) or {}).get("api_key") else "")
@@ -177,12 +185,15 @@ def describe(target: str, config: Dict[str, Any], agent: Optional[str], read_onl
                 "   web.allowed_hosts in config.yaml so the server accepts it:\n\n"
                 f"     {docker_url}\n\n"
                 "3. Turn the tools on in a chat. Models that support tool calls (Llama 3.1+, Qwen 2.5+, Mistral...)\n"
-                "   can then search your files, save notes and recall them later." + key_note + "\n")
+                "   can then search your files" + (", save notes and recall them later." if notes_on else
+                                                   " and the notes you keep.\n\n" + NOTES_HINT.rstrip("\n"))
+                + key_note + "\n")
     if target in TARGETS:
         return ("1. Start the server: citefind serve --watch\n"
                 f"2. Use the memory tools from Python{who}:\n\n" + python_example(target, url, agent) +
                 f"\nTool definitions as JSON: {url}/tools?format={'anthropic' if target == 'anthropic' else 'openai'}\n"
-                f"Run a tool call by POSTing {{\"name\": ..., \"arguments\": ...}} to {url}/call\n")
+                f"Run a tool call by POSTing {{\"name\": ..., \"arguments\": ...}} to {url}/call\n"
+                + ("" if notes_on else "\n" + NOTES_HINT))
     raise SystemExit(f"Unknown app {target!r}. Choose one of: {', '.join(TARGETS)}")
 
 

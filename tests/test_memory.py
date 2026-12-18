@@ -112,7 +112,12 @@ def test_toolbox_runs_model_tool_calls(config, docs, store):
     assert box.call("forget_memory", {"ids": saved["id"]}) == {"deleted": 1}
 
     read_only = Toolbox(store, agent="bot", read_only=True)
-    assert "read only" in read_only.call("save_memory", {"text": "x"})["error"]
+    assert "turned off" in read_only.call("save_memory", {"text": "x"})["error"]
+
+
+@pytest.fixture
+def allow_notes(config_file, monkeypatch):
+    monkeypatch.setenv("CITEFIND_MEMORY_ALLOW_NOTES", "true")
 
 
 @pytest.fixture
@@ -125,7 +130,19 @@ def client(config_file):
         yield c
 
 
-def test_http_api_per_agent(client, docs):
+def test_http_api_is_read_only_by_default(client):
+    r = client.post("/memory/agent/writer/save", json={"text": "Prefers British spelling"})
+    assert r.status_code == 403 and "allow_notes" in r.json()["detail"]
+    assert client.post("/memory/agent/writer/forget", json={"ids": ["x"]}).status_code == 403
+    tools = client.get("/memory/agent/writer/tools").json()
+    assert tools["allow_notes"] is False
+    assert {t["function"]["name"] for t in tools["tools"]} == {"search_memory", "read_file"}
+    assert "cannot save" in tools["system_prompt"]
+    out = client.post("/memory/agent/writer/call", json={"name": "save_memory", "arguments": {"text": "x"}}).json()
+    assert "turned off" in out["result"]["error"]
+
+
+def test_http_api_per_agent(allow_notes, client, docs):
     assert client.post("/api/index", json={"path": str(docs)}).status_code == 200
     r = client.post("/memory/agent/writer/save", json={"text": "Prefers British spelling", "tags": ["style"]})
     assert r.status_code == 200 and r.json()["saved"]
@@ -191,7 +208,7 @@ def test_mcp_memory_tools(config, docs):
     from citefind.mcp_server import LocalBackend, build_server
 
     run_complete_index([str(docs)], config=config)
-    server = build_server(config, backend=LocalBackend(config), agent="claude")
+    server = build_server(config, backend=LocalBackend(config), agent="claude", allow_notes=True)
     saved = _call_mcp(server, "save_memory", {"text": "Quarterly budget review is every March", "tags": "work"})
     assert saved["saved"]
     found = _call_mcp(server, "search_memory", {"query": "quarterly budget review"})
@@ -220,7 +237,7 @@ def live_server(config_file):
     thread.join(10)
 
 
-def test_client_handles_openai_and_anthropic_tool_calls(live_server):
+def test_client_handles_openai_and_anthropic_tool_calls(allow_notes, live_server):
     from citefind.memory_client import MemoryClient
 
     memory = MemoryClient(live_server, agent="assistant")
@@ -250,9 +267,20 @@ def test_mcp_goes_through_a_running_server(live_server):
     from citefind.mcp_server import HttpBackend
 
     backend = HttpBackend(live_server)
-    saved = backend.memory_call("desk", "save_memory", {"text": "Desk lamp needs a new bulb"})
+    # The server is read-only by default, so a note saved there is refused...
+    assert "turned off" in backend.memory_call("desk", "save_memory", {"text": "Desk lamp needs a new bulb"})["error"]
+
+
+def test_allowed_mcp_writes_notes_itself_while_server_runs(live_server, config):
+    pytest.importorskip("mcp")
+    from citefind.mcp_server import HttpBackend, build_server
+
+    # ...but an app connected with --allow-notes writes its notes directly and
+    # still searches them through the running server.
+    server = build_server(config, backend=HttpBackend(live_server), agent="desk", allow_notes=True)
+    saved = _call_mcp(server, "save_memory", {"text": "Desk lamp needs a new bulb"})
     assert saved["saved"]
-    found = backend.memory_call("desk", "search_memory", {"query": "lamp bulb", "include_files": False})
+    found = HttpBackend(live_server).memory_call("desk", "search_memory", {"query": "lamp bulb", "include_files": False})
     assert found["notes"][0]["id"] == saved["id"]
 
 
@@ -261,11 +289,12 @@ def test_connect_adds_entry_and_keeps_the_rest(tmp_path):
 
     path = tmp_path / "claude_desktop_config.json"
     path.write_text(json.dumps({"mcpServers": {"other": {"command": "x"}}, "theme": "dark"}))
-    entry = mcp_command("claude", read_only=True)
+    assert mcp_command("claude")["args"][-2:] == ["--agent", "claude"]
+    entry = mcp_command("claude", allow_notes=True)
     result = add_mcp_server(path, entry)
     data = json.loads(path.read_text())
     assert data["theme"] == "dark" and data["mcpServers"]["other"] == {"command": "x"}
-    assert data["mcpServers"]["citefind"]["args"][-3:] == ["--agent", "claude", "--read-only"]
+    assert data["mcpServers"]["citefind"]["args"][-3:] == ["--agent", "claude", "--allow-notes"]
     assert result["backup"] and json.loads(open(result["backup"]).read())["theme"] == "dark"
 
     broken = tmp_path / "broken.json"
