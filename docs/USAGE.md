@@ -132,8 +132,9 @@ through MCP.
   updates
 - `/graphql` metrics: index runs, search latency, top queries, file types
 
-The web UI has no login. Keep it on localhost unless you put your own
-authentication in front of it. See [SECURITY.md](../SECURITY.md).
+The web UI has no login for requests from your own computer. Requests from
+other machines need the API key (`memory.api_key` or `CITEFIND_API_KEY`) and
+are refused when none is set. See [SECURITY.md](../SECURITY.md).
 
 ## Configuration
 
@@ -236,7 +237,9 @@ To run Citefind itself in a container, see the comments at the top of the
 - **Open WebUI in Docker can't reach the memory tools**: use
   `http://host.docker.internal:8000/memory` and add `host.docker.internal` to
   `web.allowed_hosts` in `config.yaml`. Requests for other host names are
-  refused on purpose.
+  refused on purpose. If the requests come from outside your computer (Docker
+  on Linux, or `web.host: 0.0.0.0`), also set `memory.api_key` and give Open
+  WebUI the same key.
 - **The model never uses the memory tools**: pick a model that supports tool
   calls, and give it the system prompt from `citefind memory tools` or
   `MemoryClient.system_prompt`, which tells it when to search and save.

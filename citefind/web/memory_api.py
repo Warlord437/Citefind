@@ -35,13 +35,23 @@ def _config() -> Dict[str, Any]:
     return get_config()
 
 
-def require_key(request: Request) -> None:
+def api_key() -> Optional[str]:
+    """The key set in memory.api_key or CITEFIND_API_KEY, or None."""
     key = (_config().get("memory", {}) or {}).get("api_key")
-    if not key:
-        return
+    return str(key) if key else None
+
+
+def key_matches(request: Request, key: str) -> bool:
     auth = request.headers.get("authorization", "")
     given = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
-    if not given or not hmac.compare_digest(given.encode(), str(key).encode()):
+    return bool(given) and hmac.compare_digest(given.encode(), key.encode())
+
+
+def require_key(request: Request) -> None:
+    key = api_key()
+    if not key:
+        return
+    if not key_matches(request, key):
         raise HTTPException(status_code=401, detail="Send the memory API key as: Authorization: Bearer <key>",
                             headers={"WWW-Authenticate": "Bearer"})
 
