@@ -82,3 +82,13 @@ jobs:
           { echo '```'; cat eval.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           citefind eval --min-found 0.75 > /dev/null
           citefind eval --set papers --min-found 0.75 > /dev/null
+      - name: Score with the 8-bit model (embedding.quantize)
+        env:
+          CITEFIND_EMBEDDING_QUANTIZE: "1"
+          CITEFIND_EMBEDDING_DEVICE: cpu
+        run: |
+          citefind eval | tee eval8.txt
+          citefind eval --set papers | tee -a eval8.txt
+          { echo '8-bit model:'; echo '```'; cat eval8.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          citefind eval --min-found 0.75 > /dev/null
+          citefind eval --set papers --min-found 0.75 > /dev/null

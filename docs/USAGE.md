@@ -86,9 +86,12 @@ whose size and modified time did not change, so it only reads what is new or
 changed. `citefind watch` with no folders named watches these same folders.
 
 The first pass over a folder reads every document once, so on a large folder it
-takes a while. A progress bar under the search box shows how many files have
-been read and indexed and which file is being read, and the terminal prints the
-same every few seconds and a summary when the index is up to date. Search works
+takes a while. A progress bar under the box shows how many files have been read
+and are searchable, how far the current batch of search vectors has got, and the
+last few files finished with how long each took. The terminal prints the same
+every few seconds, a line for each file that took two seconds or more, and a
+summary when the index is up to date. Text that is already in the index, such as
+a copied folder or the unchanged pages of an edited PDF, is not embedded again. Search works
 during the pass and finds files as they are added. Later starts skip files whose
 size and modified time did not change.
 

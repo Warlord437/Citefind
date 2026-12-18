@@ -81,7 +81,12 @@ class BFSIndexer:
 
         self.stats = IndexStats()
         self._embed_buffer: List[Chunk] = []
-        self._embed_accumulate_batch = idx.get("embed_accumulate_batch", 512)
+        # Chunks are embedded once this many are waiting, and a file counts as
+        # done (searchable) once its chunks are embedded.
+        self._embed_accumulate_batch = int(idx.get("embed_accumulate_batch", 64) or 64)
+        self._waiting_files: List[Dict[str, Any]] = []
+        # Vectors are reused only when made by the same model and settings.
+        self._vector_tag: Optional[str] = None
         self._model = None
         self._closed = False
 
@@ -281,14 +286,15 @@ class BFSIndexer:
         # catalog and queue its embeddings. Results are consumed as they arrive,
         # so progress is reported file by file.
         def extract(item):
+            started = time.perf_counter()
             text = self._extract_text(item[0])
             meta = self._pdf_details(item[0]) if text and item[0].lower().endswith(".pdf") else None
-            return item, text, meta
+            return item, text, meta, time.perf_counter() - started
 
         def store(results):
-            for (path, mtime, size, fid, existing), text, meta in results:
+            for (path, mtime, size, fid, existing), text, meta, seconds in results:
                 try:
-                    self._store_file(path, mtime, size, fid, existing, text, meta)
+                    self._store_file(path, mtime, size, fid, existing, text, meta, read_seconds=seconds)
                 except Exception as e:
                     logger.error(f"Failed to index {path}: {e}")
                     frontier["errors"] = (frontier.get("errors") or [])[-99:] + [f"{path}: {e}"]
@@ -301,17 +307,18 @@ class BFSIndexer:
         else:
             store(extract(item) for item in todo)
 
-    def _report_progress(self, path: str) -> None:
-        self._files_checked += 1
+    def _report_progress(self, path: str, count: bool = True, **extra) -> None:
+        if count:
+            self._files_checked += 1
         if self.on_progress is None:
             return
         try:
             self.on_progress({"path": path, "read": self._files_checked,
-                              "indexed": self.stats.files_processed})
+                              "indexed": self.stats.files_processed, **extra})
         except Exception:
             pass
 
-    def _store_file(self, path, mtime, size, fid, existing, text, meta=None):
+    def _store_file(self, path, mtime, size, fid, existing, text, meta=None, read_seconds: float = 0.0):
         old_fid = existing["file_id"] if existing else None
         if not text or not text.strip():
             if old_fid:
@@ -324,6 +331,7 @@ class BFSIndexer:
         chunks = self._chunk_text(text, path, fid)
         for c in chunks:
             c.mtime = mtime
+        self._attach_known_vectors(chunks)  # before the old version is deleted
         with self.catalog.transaction():
             if old_fid:
                 self.catalog.delete_file_in_transaction(old_fid)
@@ -337,9 +345,11 @@ class BFSIndexer:
             self.qdrant.delete_points_by_file_ids([old_fid])
 
         self._embed_buffer.extend(chunks)
+        self._waiting_files.append({"path": path, "chunks": len(chunks), "read_seconds": read_seconds,
+                                    "reused": sum(1 for c in chunks if c.vector is not None)})
+        self.stats.files_processed += 1
         if len(self._embed_buffer) >= self._embed_accumulate_batch:
             self._flush_embed_buffer()
-        self.stats.files_processed += 1
         self.stats.chunks_created += len(chunks)
         logger.debug(f"Indexed {path} ({len(chunks)} chunks)")
 
@@ -531,6 +541,30 @@ class BFSIndexer:
         text = re.sub(r"\\[a-zA-Z]+-?\d* ?", " ", text)
         text = re.sub(r"[{}]", " ", text)
         return re.sub(r"\s+", " ", text).strip()
+
+    def _attach_known_vectors(self, chunks: List[Chunk]) -> None:
+        """Give each chunk its reuse key, and the vector already stored for the
+        same text, if any (an unchanged part of an edited file, or a copy)."""
+        if self._vector_tag is None:
+            # Vectors are only shared between chunks made the same way: same
+            # model, same normalisation, and 8-bit or not as actually loaded.
+            emb = self.config.get("embedding", {})
+            eight_bit = bool(getattr(self._get_model(), "_citefind_8bit", False))
+            self._vector_tag = "|".join(str(x) for x in (
+                emb.get("model"), eight_bit, emb.get("normalize_embeddings", True)))
+        for c in chunks:
+            c.vector_key = hashlib.sha256(
+                f"{self._vector_tag}\0{c.text}".encode("utf-8", errors="ignore")).hexdigest()
+        try:
+            known = self.catalog.chunk_ids_for_vector_keys([c.vector_key for c in chunks])
+            vectors = self.qdrant.get_vectors(list(known.values())) if known else {}
+        except Exception as e:
+            logger.debug(f"Could not look up stored vectors: {e}")
+            return
+        for c in chunks:
+            vec = vectors.get(known.get(c.vector_key, ""))
+            if vec is not None and len(vec) == self.qdrant.dim:
+                c.vector = vec
 
     def _pdf_details(self, file_path: str) -> Optional[Dict[str, Any]]:
         """Title and authors from the PDF's own details, or None. Never fails."""
@@ -876,8 +910,10 @@ class BFSIndexer:
         if not self._embed_buffer:
             return
         chunks, self._embed_buffer = self._embed_buffer, []
+        files, self._waiting_files = self._waiting_files, []
+        started = time.perf_counter()
         try:
-            self._embed_and_upsert(chunks)
+            self._embed_and_upsert(chunks, files)
         except Exception:
             fids = sorted({c.file_id for c in chunks})
             try:
@@ -887,28 +923,57 @@ class BFSIndexer:
                 self.stats.chunks_created = max(0, self.stats.chunks_created - len(chunks))
                 self.stats.errors += len(fids)
             raise
+        # Each file is searchable now. Its time is its reading time plus its
+        # share of this batch's embedding time.
+        spent = time.perf_counter() - started
+        total = max(1, len(chunks))
+        for f in files:
+            self._report_progress(f["path"], count=False, finished_file={
+                "path": f["path"], "chunks": f["chunks"], "reused": f["reused"],
+                "seconds": round(f["read_seconds"] + spent * f["chunks"] / total, 1)})
 
-    def _embed_and_upsert(self, chunks: List[Chunk]):
-        """Generate embeddings and upsert them to Qdrant."""
+    def _embed_and_upsert(self, chunks: List[Chunk], files: Optional[List[Dict[str, Any]]] = None):
+        """Embed the chunks that have no vector yet and upsert all of them to Qdrant.
+
+        The same text is embedded once, even when several chunks (copies of a
+        file, or repeated passages) share it.
+        """
         if not chunks:
             return
-        model = self._get_model()
-        texts = [chunk.text for chunk in chunks]
-        batch_size = max(1, int(self.config["index"].get("embed_batch", 32)))
-        normalize = self.config.get("embedding", {}).get("normalize_embeddings", True)
-        embeddings = []
-        for i in range(0, len(texts), batch_size):
-            yield_to_queries()  # let a waiting search use the model first
-            batch = model.encode(
-                texts[i:i + batch_size],
-                convert_to_tensor=False,
-                show_progress_bar=False,
-                normalize_embeddings=normalize,
-            )
-            embeddings.extend(batch.tolist() if hasattr(batch, "tolist") else list(batch))
+        slots: Dict[str, int] = {}
+        texts: List[str] = []
+        owners: List[str] = []  # the file each text comes from, for progress
+        for c in chunks:
+            if c.vector is None:
+                key = c.vector_key or c.text
+                if key not in slots:
+                    slots[key] = len(texts)
+                    texts.append(c.text)
+                    owners.append(c.path)
+        self.stats.chunks_reused += len(chunks) - len(texts)
+
+        embeddings: List[List[float]] = []
+        if texts:
+            model = self._get_model()
+            batch_size = max(1, int(self.config["index"].get("embed_batch", 32)))
+            normalize = self.config.get("embedding", {}).get("normalize_embeddings", True)
+            for i in range(0, len(texts), batch_size):
+                yield_to_queries()  # let a waiting search use the model first
+                self._report_progress(owners[i], count=False, embedding={"done": i, "of": len(texts)})
+                batch = model.encode(
+                    texts[i:i + batch_size],
+                    convert_to_tensor=False,
+                    show_progress_bar=False,
+                    normalize_embeddings=normalize,
+                )
+                embeddings.extend(batch.tolist() if hasattr(batch, "tolist") else list(batch))
+        for c in chunks:
+            if c.vector is None:
+                c.vector = embeddings[slots[c.vector_key or c.text]]
 
         points = []
-        for chunk, embedding in zip(chunks, embeddings):
+        for chunk in chunks:
+            embedding = chunk.vector
             text_snippet = (chunk.text[:500] + "...") if len(chunk.text) > 500 else chunk.text
             points.append({
                 "id": chunk.chunk_id,
@@ -990,6 +1055,7 @@ def run_complete_index(roots: List[str], config: Dict[str, Any] = None,
         total.files_skipped += s.files_skipped
         total.files_removed += s.files_removed
         total.errors += s.errors
+        total.chunks_reused += s.chunks_reused
         if progress:
             progress(total)
         if indexer.pass_complete:

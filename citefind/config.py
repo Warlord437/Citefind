@@ -104,6 +104,10 @@ DEFAULT: Dict[str, Any] = {
         "max_seq_tokens": 256,
         "normalize_embeddings": True,
         "use_onnx": False,
+        # Run the model in 8-bit on a CPU: about 1.5x faster indexing, with
+        # slightly different vectors. Off by default. Files indexed before
+        # keep their vectors until they change.
+        "quantize": False,
         # auto picks the Apple GPU (mps), then cuda, then cpu. Set cpu if the
         # GPU backend misbehaves on your machine.
         "device": "auto",
@@ -271,6 +275,7 @@ _ENV_OVERRIDES = [
     ("QDRANT_COLLECTION", "qdrant", "collection", str),
     ("EMBEDDING_MODEL", "embedding", "model", str),
     ("EMBEDDING_DEVICE", "embedding", "device", lambda v: v.strip().lower()),
+    ("EMBEDDING_QUANTIZE", "embedding", "quantize", _env_bool),
     ("STORE_PATH", "paths", "store", str),
     ("WATCH_ENABLED", "watch", "enabled", _env_bool),
     ("ZOTERO_DIR", "zotero", "data_dir", str),

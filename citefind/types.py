@@ -39,6 +39,11 @@ class Chunk:
     page_end: Optional[int] = None
     # Word offsets in ``text`` where the next page begins (one per page break).
     page_breaks: Optional[List[int]] = None
+    # Identifies the exact text and the model that embeds it, so a chunk whose
+    # vector was made before (an unchanged part of an edited file, or a copy of
+    # a file elsewhere) reuses it instead of embedding the text again.
+    vector_key: Optional[str] = None
+    vector: Optional[List[float]] = None
 
 @dataclass
 class ScoreBreakdown:
@@ -141,6 +146,7 @@ class IndexStats:
     duration_seconds: float = 0.0
     files_removed: int = 0
     complete: bool = False
+    chunks_reused: int = 0  # chunks whose vector was reused instead of embedded
 
 @dataclass
 class SearchStats:

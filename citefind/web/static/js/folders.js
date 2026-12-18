@@ -366,8 +366,23 @@ function renderProgress(w) {
     document.getElementById('ipTitle').textContent = `${label}: ${folder.split(/[\\/]/).pop() || folder}`;
     document.getElementById('ipTitle').title = folder;
     document.getElementById('ipCounts').textContent =
-      `${p.read || 0} read · ${p.indexed || 0} indexed · ${fmtDuration(Date.now() / 1000 - p.started)}`;
-    document.getElementById('ipCurrent').textContent = p.current ? `Reading ${shortPath(p.current, folder)}` : 'Looking through folders...';
+      `${p.read || 0} read · ${p.searchable || 0} searchable · ${fmtDuration(Date.now() / 1000 - p.started)}`;
+    const track = el.querySelector('.ip-track');
+    const bar = el.querySelector('.ip-bar');
+    const emb = p.embedding;
+    if (emb && emb.of) {
+      // Most of the time goes here: turning each passage into a search vector.
+      track.classList.add('ip-known');
+      bar.style.width = `${Math.max(2, Math.round((100 * emb.done) / emb.of))}%`;
+      document.getElementById('ipCurrent').textContent =
+        `Making search vectors for ${shortPath(p.current, folder)}: ${emb.done} of ${emb.of} passages`;
+    } else {
+      track.classList.remove('ip-known');
+      bar.style.width = '';
+      document.getElementById('ipCurrent').textContent = p.current ? `Reading ${shortPath(p.current, folder)}` : 'Looking through folders...';
+    }
+    document.getElementById('ipRecent').innerHTML = (p.recent || []).map((f) =>
+      `<li title="${escapeHtml(f.path)}">${escapeHtml(shortPath(f.path, folder))} · ${f.chunks} passage${f.chunks === 1 ? '' : 's'}${f.reused ? ` (${f.reused} reused)` : ''} · ${fmtDuration(f.seconds)}</li>`).join('');
     progressState.wasIndexing = true;
     // Keep the file count in the header moving while the index grows.
     if (typeof fetchStatus === 'function' && Date.now() - progressState.statusAt > 10000) {
@@ -382,6 +397,8 @@ function renderProgress(w) {
     progressState.doneUntil = Date.now() + 8000;
     el.hidden = false;
     el.classList.add('ip-done');
+    el.querySelector('.ip-track').classList.remove('ip-known');
+    el.querySelector('.ip-bar').style.width = '';
     document.getElementById('ipTitle').textContent = 'Index up to date';
     document.getElementById('ipCounts').textContent = `${s.indexed} indexed in ${fmtDuration(s.seconds)}`;
     document.getElementById('ipCurrent').textContent = 'Watching for new and changed files.';

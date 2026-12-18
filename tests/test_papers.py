@@ -179,7 +179,7 @@ def test_old_catalog_gains_doc_meta(config):
     conn.execute("DROP TABLE doc_meta")
     conn.execute("PRAGMA user_version = 3")
     catalog._init_db()
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == catalog.SCHEMA_VERSION == 4
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == catalog.SCHEMA_VERSION == 5
     catalog.set_doc_meta("/x/a.pdf", {"title": "A Title", "authors": ["Ada Okafor"]})
     assert catalog.get_doc_meta(["/x/a.pdf"])["/x/a.pdf"]["title"] == "A Title"
 
