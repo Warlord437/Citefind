@@ -1,0 +1,44 @@
+# Releasing Citefind to PyPI
+
+Publishing a GitHub release builds the package and uploads it to PyPI through
+`.github/workflows/publish.yml`. The upload uses PyPI trusted publishing, so no
+PyPI password or token is stored in the repo or its settings.
+
+## One-time setup
+
+1. Make an account at <https://pypi.org/account/register/> and turn on
+   two-factor authentication, which PyPI requires for uploads.
+2. On PyPI, open **Account settings > Publishing** and add a pending publisher
+   with these values:
+   - PyPI project name: `citefind`
+   - Owner: `Warlord437`
+   - Repository name: `Context-Based-File-Search` (use the new name if the
+     repo has been renamed)
+   - Workflow name: `publish.yml`
+   - Environment name: `pypi`
+3. Optional: in the GitHub repo, open **Settings > Environments**, add an
+   environment called `pypi` and add yourself as a required reviewer. Each
+   upload then waits for your approval in the Actions tab. Without this,
+   GitHub makes the environment the first time the workflow runs.
+
+The pending publisher reserves nothing. The `citefind` name is taken on PyPI
+by whoever uploads first, so do the first release soon after the setup.
+
+## Each release
+
+1. Set `__version__` in `citefind/__init__.py` and rename the `Unreleased`
+   heading in `CHANGELOG.md` to that version and date. Merge that change.
+2. On GitHub, open **Releases > Draft a new release**. Make a new tag on
+   `main` named after the version with a `v` in front, for example `v2.0.0`.
+   Paste the changelog section as the notes and publish the release.
+3. Watch the **Publish to PyPI** run in the Actions tab. It stops before
+   uploading if the tag and `__version__` differ.
+4. Check it from a fresh virtual environment:
+
+   ```bash
+   python3 -m venv /tmp/cf && /tmp/cf/bin/pip install citefind
+   /tmp/cf/bin/citefind --version
+   ```
+
+PyPI never accepts the same version twice, even after a delete. If an upload
+goes wrong, fix it and release the next patch version.

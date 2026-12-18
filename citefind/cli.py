@@ -481,7 +481,7 @@ def _cmd_mcp(args) -> int:
     try:
         from .mcp_server import build_server
     except ImportError as e:
-        print(f"The MCP server needs the mcp package: pip install 'citefind[mcp]' ({e})", file=sys.stderr)
+        print(f"The MCP server needs the mcp package: pip install --upgrade citefind ({e})", file=sys.stderr)
         return 1
     config = _load_config(args)
     server = build_server(config, agent=args.agent, read_only=args.read_only)

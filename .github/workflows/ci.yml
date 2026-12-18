@@ -38,6 +38,23 @@ jobs:
       - name: Test
         run: pytest
 
+  # Builds the package the way the publish workflow does, checks how PyPI will
+  # show it, and checks the wheel has the bundled sample files.
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build and check
+        run: |
+          python -m pip install --upgrade pip build twine
+          python -m build
+          twine check --strict dist/*
+          python -m pip install dist/*.whl --no-deps
+          cd /tmp && python -c "import citefind, importlib.resources as r; assert any(r.files('citefind.demo_docs').iterdir()); print('citefind', citefind.__version__)"
+
   # Runs the bundled search quality questions with the real embedding model,
   # so a change that makes search worse shows up here.
   search-quality:
