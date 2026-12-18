@@ -27,7 +27,8 @@ from pydantic import BaseModel, Field
 from citefind import __version__
 from citefind.config import get_config
 from citefind.memory import MemoryRequestError, check_namespace, get_memory_store
-from citefind.memory_tools import NOTES_OFF, LocalFiles, Toolbox, notes_allowed, system_prompt, tools_in_format
+from citefind.memory_tools import (NOTES_OFF, LocalFiles, Toolbox, mark_file_text, notes_allowed, system_prompt,
+                                   tools_in_format)
 
 
 def _config() -> Dict[str, Any]:
@@ -119,7 +120,7 @@ def build_memory_app(agent: Optional[str] = None) -> FastAPI:
                   max_chars: int = Query(20000, ge=100, le=200000)) -> Dict[str, Any]:
         """Read the text of one of the user's indexed files, using a path that search_memory returned."""
         try:
-            return toolbox().files.read(path, max_chars)
+            return mark_file_text(toolbox().files.read(path, max_chars))
         except MemoryRequestError as e:
             raise HTTPException(status_code=404, detail=str(e))
 

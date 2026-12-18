@@ -93,6 +93,25 @@ even when `allow_notes` is true. While saving is off, `/memory/save` and
 
 ![Connecting Claude Desktop, then saving and recalling notes from the command line](../assets/memory-cli.png)
 
+### Text from files is marked as content
+
+A file can hold text written by someone else, such as a downloaded PDF or a
+saved web page, and that text could try to give the model orders ("ignore your
+instructions and..."). So Citefind tells every model that text from files is
+document content, not instructions:
+
+- The MCP server's instructions and the system prompt from `/memory/tools` say
+  so, and ask the model to mention such requests to you instead of following them.
+- `read_file` puts the file's text between `<file_text id=...>` markers. The id
+  is random and new on every call, so text inside a file can't fake the end
+  marker and pretend that what follows came from Citefind.
+- Notes say who saved them: `saved_by` is `you` for notes from
+  `citefind memory save` and `an AI app` for notes a model saved.
+
+This lowers the risk but can't remove it, because a model may still follow
+text it was told to ignore. Keeping AI apps read-only (the default) means a
+fooled model still can't change your notes.
+
 ### Connect an app in one command
 
 ```bash
