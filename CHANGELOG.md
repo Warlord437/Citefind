@@ -9,12 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- `citefind serve --watch` and `citefind watch` only watch folders you chose:
+- `citefind serve --watch` starts empty and indexes nothing on its own. Type a
+  file or folder path in the web UI's box (now always visible under the search
+  bar) and it is indexed and watched from then on. Folders indexed before stay
+  searchable and are listed under the box; they are read again only when you
+  add them, and unchanged files are skipped.
+- The web UI and `/api/index` take a single file as well as a folder.
+- `citefind watch` with no folders named only watches folders you chose:
   folders you indexed by name (`citefind index <folder>` or the web UI) and
   `index.paths` set in your config file. On a new install with no config file
-  they no longer start indexing `~/Documents` on their own; the first folder
-  you index in the web UI is watched from then on. `serve --watch` prints which
-  folders it keeps up to date.
+  it no longer starts indexing `~/Documents` on its own.
 
 ### Security
 

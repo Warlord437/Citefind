@@ -326,8 +326,33 @@ const TASK_LABELS = {
   'first scan': 'Indexing your files',
   rescan: 'Checking for changes',
   'new folder': 'Indexing a new folder',
+  'new file': 'Indexing a file',
   update: 'Updating changed files',
 };
+
+// Folders indexed in an earlier session: searchable, but not read again
+// until you add them, which updates them and keeps them up to date.
+function renderEarlier(w) {
+  const el = document.getElementById('indexEarlier');
+  if (!el) return;
+  const earlier = (w && w.earlier) || [];
+  const roots = (w && w.roots) || [];
+  let html = '';
+  if (w && w.running && !roots.length && !w.progress) {
+    html += '<p class="index-empty">Nothing is being indexed. Type a file or folder path above to start.</p>';
+  }
+  if (earlier.length) {
+    html += `<p class="index-earlier-title">Indexed before and still searchable. Add one to update it and watch it:</p>
+      <div class="index-chips">${earlier.map((f) => `<button type="button" class="index-chip" data-path="${escapeHtml(f.path)}" title="${escapeHtml(f.path)}">${escapeHtml(f.path.split(/[\\/]/).pop() || f.path)} <span class="chip-count">${f.files} file${f.files === 1 ? '' : 's'}</span></button>`).join('')}</div>`;
+  }
+  el.innerHTML = html;
+  el.hidden = !html;
+  el.querySelectorAll('.index-chip').forEach((b) => b.addEventListener('click', () => {
+    const input = document.getElementById('indexPath');
+    input.value = b.dataset.path;
+    document.getElementById('indexBtn').click();
+  }));
+}
 
 function renderProgress(w) {
   const el = document.getElementById('indexProgress');
@@ -377,8 +402,14 @@ async function pollProgress() {
     w = null;
   }
   renderProgress(w);
+  renderEarlier(w);
   const busy = w && w.progress;
   progressState.timer = setTimeout(pollProgress, document.hidden ? 10000 : busy ? 1500 : 4000);
+}
+
+function pollProgressSoon() {
+  clearTimeout(progressState.timer);
+  progressState.timer = setTimeout(pollProgress, 300);
 }
 
 function startFolderPolling() {

@@ -727,15 +727,10 @@ def _cmd_serve(args) -> int:
         os.environ["CITEFIND_CONFIG"] = str(Path(args.config).expanduser().resolve())
     if getattr(args, "watch", False):
         os.environ["CITEFIND_WATCH_ENABLED"] = "1"
-        from .watcher import load_watch_roots
-
-        roots = load_watch_roots(config)
-        if roots:
-            print("Keeping these folders up to date while files change: " + ", ".join(roots))
-            print("Only new or changed files are indexed; unchanged ones are skipped.")
-        else:
-            print("No folder chosen yet, so nothing is indexed. Index a folder from the web UI "
-                  "(or run citefind index <folder>) and it is kept up to date from then on.")
+        print("Live updates are on. Nothing is indexed until you add a file or folder: type its "
+              "path in the web UI, and it is indexed and kept up to date from then on.")
+        print("Folders you indexed before stay searchable. Add one again to update it and watch "
+              "it; unchanged files are skipped, so that is quick.")
     host = args.host or config["web"]["host"]
     port = args.port or config["web"]["port"]
     if host not in ("127.0.0.1", "localhost", "::1"):

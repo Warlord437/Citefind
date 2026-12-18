@@ -194,33 +194,31 @@ body {
   margin-bottom: 1rem;
 }
 
-.index-details {
+.index-add {
   font-size: 0.9rem;
+  padding: 0.85rem 1rem;
+  background: var(--bg-card);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
 }
 
-.index-details summary {
-  cursor: pointer;
+.index-label {
+  display: block;
   color: var(--text-secondary);
-  padding: 0.4rem 0;
-  user-select: none;
-}
-
-.index-details summary:hover {
-  color: var(--text-primary);
+  font-size: 0.85rem;
 }
 
 .index-form {
   display: flex;
   gap: 0.5rem;
   align-items: center;
-  margin-top: 0.75rem;
+  margin-top: 0.5rem;
   flex-wrap: wrap;
 }
 
 .index-form input[type="text"] {
   flex: 1;
-  min-width: 180px;
-  max-width: 300px;
+  min-width: 220px;
   padding: 0.5rem 0.75rem;
   font-size: 0.9rem;
   background: var(--bg-input);
@@ -265,6 +263,62 @@ body {
   font-size: 0.8rem;
   color: var(--text-muted);
   margin-top: 0.5rem;
+}
+
+.index-hint:empty {
+  display: none;
+}
+
+.btn-ghost {
+  padding: 0.5rem 0.75rem;
+  font-size: 0.8rem;
+  font-family: inherit;
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.btn-ghost:hover:not(:disabled) {
+  color: var(--accent);
+}
+
+.index-earlier {
+  margin-top: 0.75rem;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.index-empty {
+  color: var(--text-secondary);
+  margin-bottom: 0.5rem;
+}
+
+.index-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.4rem;
+}
+
+.index-chip {
+  padding: 0.3rem 0.7rem;
+  font-size: 0.8rem;
+  font-family: inherit;
+  background: var(--bg-input);
+  border: 1px solid var(--border-default);
+  border-radius: 999px;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.index-chip:hover {
+  border-color: var(--accent);
+}
+
+.chip-count {
+  color: var(--text-muted);
+  margin-left: 0.25rem;
 }
 
 /* Filters - Revamped card design */
