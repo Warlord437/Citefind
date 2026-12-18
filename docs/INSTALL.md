@@ -15,15 +15,14 @@ Docker and a Qdrant server are optional.
 ## Install
 
 ```bash
-git clone https://github.com/Warlord437/Context-Based-File-Search.git
-cd Context-Based-File-Search
 python3 -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
-pip install -e .                   # add extras like: pip install -e ".[ocr,rtf]"
+pip install citefind               # add extras like: pip install "citefind[ocr,rtf]"
 citefind --version
 ```
 
-`./install.sh` does the same and links `citefind` into `~/.local/bin`.
+To work on the code, clone the repo and run `pip install -e ".[dev]"` instead.
+From a clone, `./install.sh` installs it and links `citefind` into `~/.local/bin`.
 Set `CITEFIND_EXTRAS=ocr,rtf` to install extras with it.
 
 ### macOS
@@ -55,7 +54,7 @@ Tesseract and make sure `tesseract.exe` is on your PATH.
 
 ```bash
 pip install torch --index-url https://download.pytorch.org/whl/cpu
-pip install -e .
+pip install citefind
 ```
 
 ## Optional: Qdrant server
@@ -70,7 +69,7 @@ want the web UI and command-line indexing to run at the same time.
 ## Optional: Ollama labels for the 3D view
 
 Install [Ollama](https://ollama.com), pull a small model
-(`ollama pull llama3.2:3b`), `pip install -e ".[ai-labels]"` and set
+(`ollama pull llama3.2:3b`), `pip install "citefind[ai-labels]"` and set
 `llm.use_ollama: true` in your config.
 
 ## Uninstall
