@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-18
+
+The first release as Citefind (formerly Local-Agent), and the first on PyPI.
+
 ### Changed
 
 - AI connections are read-only by default. Apps connected through MCP, the
