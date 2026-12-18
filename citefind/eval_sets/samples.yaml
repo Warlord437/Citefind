@@ -1,4 +1,4 @@
-# Search quality questions for the bundled sample files (search/demo_docs).
+# Search quality questions for the bundled sample files (citefind/demo_docs).
 #
 # Each question names the file that should come back and, where it makes
 # sense, words the quoted sentence should contain. Three kinds of question:

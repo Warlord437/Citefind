@@ -226,8 +226,11 @@ function renderResultCard(hit) {
   const page = hit.page
     ? `<span class="result-page" title="${escapeHtml(hit.citation || '')}">${hit.page_end && hit.page_end !== hit.page ? `pp. ${hit.page}-${hit.page_end}` : `p. ${hit.page}`}</span>`
     : '';
+  const authors = Array.isArray(hit.authors) ? hit.authors : [];
   const quote = hit.quote
-    ? `<blockquote class="result-quote">${escapeHtml(hit.quote)}</blockquote>`
+    ? `<blockquote class="result-quote">${escapeHtml(hit.quote)}${
+        authors.length && hit.year ? `<cite class="result-cite">${escapeHtml(hit.citation || '')}</cite>` : ''
+      }</blockquote>`
     : '';
   const score = `<span class="result-score" title="Relevance">${Math.min(100, Number(hit.score) * 100).toFixed(0)}%</span>`;
   const ft = String(hit.file_type || '').toLowerCase();
@@ -241,8 +244,16 @@ function renderResultCard(hit) {
     sub = '';
   } else if (type === 'local') {
     const { name, folder } = splitPath(hit.path);
-    title = `<span class="result-title" title="${escapeHtml(hit.path)}">${escapeHtml(name)}</span>`;
-    sub = `<span class="result-folder" title="${escapeHtml(folder)}">${escapeHtml(shortenFolder(folder))}</span>`;
+    if (hit.title) {
+      // A paper: its title, then who wrote it and when, then the file.
+      const who = authors.length > 3 ? `${authors.slice(0, 3).join(', ')} et al.` : authors.join(', ');
+      const byline = [who, hit.year, name].filter(Boolean).join(' · ');
+      title = `<span class="result-title" title="${escapeHtml(hit.path)}">${escapeHtml(hit.title)}</span>`;
+      sub = `<span class="result-folder" title="${escapeHtml(hit.path)}">${escapeHtml(byline)}</span>`;
+    } else {
+      title = `<span class="result-title" title="${escapeHtml(hit.path)}">${escapeHtml(name)}</span>`;
+      sub = `<span class="result-folder" title="${escapeHtml(folder)}">${escapeHtml(shortenFolder(folder))}</span>`;
+    }
     action = `<button type="button" class="open-file-btn" data-path="${escapeHtml(hit.path)}" title="Open file">Open</button>`;
   } else {
     title = `<span class="result-title result-path-email" title="${escapeHtml(hit.path)}">${escapeHtml(shortenPath(hit.path))}</span>`;

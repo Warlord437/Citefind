@@ -1,0 +1,55 @@
+name: Publish to PyPI
+
+# Runs when a GitHub release is published. It builds the package, checks that
+# the release tag matches the version in citefind/__init__.py, and uploads it
+# to PyPI with trusted publishing, so no PyPI password or token is stored here.
+# Setup steps are in docs/RELEASING.md.
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check the tag matches the version
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version=$(python -c "import re; print(re.search(r'__version__ = \"(.+?)\"', open('citefind/__init__.py').read()).group(1))")
+          if [ "${TAG#v}" != "$version" ]; then
+            echo "Release tag $TAG does not match version $version in citefind/__init__.py" >&2
+            exit 1
+          fi
+      - name: Build
+        run: |
+          python -m pip install --upgrade pip build twine
+          python -m build
+          twine check --strict dist/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/citefind
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1

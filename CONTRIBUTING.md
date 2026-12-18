@@ -90,3 +90,8 @@ optional extra, like PyMuPDF.
 - Follow the existing code; `ruff` settings are in `pyproject.toml`.
 - User-facing messages should say what went wrong and what to do about it.
 - Don't log file contents. Paths are fine at debug level.
+
+## Releases
+
+Maintainers publish to PyPI by making a GitHub release. The steps are in
+[docs/RELEASING.md](docs/RELEASING.md).
