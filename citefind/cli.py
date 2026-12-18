@@ -589,7 +589,8 @@ def _cmd_mcp(args) -> int:
         print(f"The MCP server needs the mcp package: pip install --upgrade citefind ({e})", file=sys.stderr)
         return 1
     config = _load_config(args)
-    server = build_server(config, agent=args.agent, read_only=args.read_only)
+    server = build_server(config, agent=args.agent, read_only=args.read_only,
+                          allow_notes=True if args.allow_notes else None)
     server.run(args.transport)
     return 0
 
@@ -612,7 +613,9 @@ def _cmd_memory(args) -> int:
 
     action = args.memory_cmd
     if action == "tools":
-        print(_json.dumps({"system_prompt": SYSTEM_PROMPT, "tools": tools_in_format(args.format)}, indent=2))
+        print(_json.dumps({"system_prompt": SYSTEM_PROMPT, "tools": tools_in_format(args.format),
+                           "note": "AI apps get save_memory and forget_memory only when memory.allow_notes "
+                                   "is true or they are connected with --allow-notes."}, indent=2))
         return 0
     store = _memory_store(args)
     agent = args.agent
@@ -689,7 +692,7 @@ def _cmd_connect(args) -> int:
             print(f"--write only works for apps with an MCP config file (claude-desktop, cursor). "
                   f"For {args.app}, follow these steps:\n", file=sys.stderr)
         else:
-            entry = connect.mcp_command(agent, args.read_only, getattr(args, "config", None))
+            entry = connect.mcp_command(agent, args.allow_notes, getattr(args, "config", None))
             result = connect.add_mcp_server(path, entry)
             app = "Claude Desktop" if args.app == "claude-desktop" else "Cursor"
             print(f"{'Updated' if result['replaced'] else 'Added'} the citefind entry in {result['path']}.")
@@ -699,7 +702,7 @@ def _cmd_connect(args) -> int:
                 print(f"Your previous file is saved as {result['backup']}.")
             print(f"Quit and reopen {app} to use it.")
             return 0
-    print(connect.describe(args.app, config, agent, args.read_only, getattr(args, "config", None)))
+    print(connect.describe(args.app, config, agent, args.allow_notes, getattr(args, "config", None)))
     return 0
 
 # --------------------------------------------------------------------- serve
@@ -782,7 +785,9 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("mcp", help="Run an MCP server so AI assistants can search your files and keep memory")
     p.add_argument("--transport", choices=["stdio", "streamable-http"], default="stdio")
     p.add_argument("--agent", default=None, help="Whose notes to use (each agent has its own memory)")
-    p.add_argument("--read-only", action="store_true", help="Leave out the tools that save or forget notes")
+    p.add_argument("--allow-notes", action="store_true",
+                   help="Also offer save_memory and forget_memory (off unless memory.allow_notes is true)")
+    p.add_argument("--read-only", action="store_true", help="Never offer the tools that save or forget notes")
     p.set_defaults(func=_cmd_mcp)
 
     p = sub.add_parser("memory", help="Search, add or delete the notes AI agents keep")
@@ -816,7 +821,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("app", nargs="?", help="claude-desktop, claude-code, cursor, open-webui, ollama, openai, groq, "
                                           "lmstudio or anthropic")
     p.add_argument("--agent", default=None, help="Give this app its own notes, apart from other agents")
-    p.add_argument("--read-only", action="store_true", help="The app may search but not save or forget notes")
+    p.add_argument("--allow-notes", action="store_true", help="Let the app save and forget notes, not only search")
+    p.add_argument("--read-only", action="store_true", help=argparse.SUPPRESS)  # the default now
     p.add_argument("--write", action="store_true", help="Add the entry to the app's config file for you")
     p.add_argument("--list", action="store_true", help="List the apps you can connect")
     p.set_defaults(func=_cmd_connect)

@@ -145,6 +145,10 @@ DEFAULT: Dict[str, Any] = {
         "default_agent": "default",
         "max_note_chars": 8000,
         "min_score": 0.15,
+        # AI apps may only search and read unless this is true. When true, the
+        # HTTP API and MCP servers also offer save_memory and forget_memory.
+        # One MCP app can be allowed with `citefind connect <app> --allow-notes`.
+        "allow_notes": False,
         # When set, HTTP requests to /memory must send "Authorization: Bearer <key>".
         # Also read from the CITEFIND_API_KEY environment variable.
         "api_key": None,
@@ -248,6 +252,7 @@ def _env_bool(value: str) -> bool:
 # (CITEFIND_<name> or LA_<name>, section, key, parser)
 _ENV_OVERRIDES = [
     ("API_KEY", "memory", "api_key", str),
+    ("MEMORY_ALLOW_NOTES", "memory", "allow_notes", _env_bool),
     ("INDEX_MAX_TOKENS", "index", "max_tokens", int),
     ("INDEX_OCR_ENABLED", "index", "ocr_enabled", _env_bool),
     ("INDEX_OCR_BACKEND", "index", "ocr_backend", lambda v: v.strip().lower()),

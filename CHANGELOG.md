@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- AI connections are read-only by default. Apps connected through MCP, the
+  OpenAPI tool server or the JSON API can search, quote and read files and the
+  notes you saved, but `save_memory` and `forget_memory` are off until you set
+  `memory.allow_notes: true` in `config.yaml` (or `CITEFIND_MEMORY_ALLOW_NOTES=1`),
+  or connect one app with `citefind connect <app> --allow-notes` /
+  `citefind mcp --allow-notes`. While off, `/memory/save` and `/memory/forget`
+  answer 403 and `/memory/tools` leaves them out. `citefind memory save` on the
+  command line still works, since that is you, not a model. `--read-only` on
+  `citefind connect` is now the default and does nothing extra.
+
 ### Packaging
 
 - Citefind can be published to PyPI as `citefind`, so `pip install citefind`

@@ -81,7 +81,7 @@ def config_file(tmp_path, monkeypatch):
     path.write_text(yaml.safe_dump(data))
     monkeypatch.setenv("CITEFIND_CONFIG", str(path))
     monkeypatch.setenv("CITEFIND_HOME", str(tmp_path / "home"))
-    for var in ("CITEFIND_QDRANT_URL", "CITEFIND_QDRANT_MODE", "CITEFIND_STORE_PATH"):
+    for var in ("CITEFIND_QDRANT_URL", "CITEFIND_QDRANT_MODE", "CITEFIND_STORE_PATH", "CITEFIND_MEMORY_ALLOW_NOTES"):
         monkeypatch.delenv(var, raising=False)
     yield path
     from citefind.api import reset_api
