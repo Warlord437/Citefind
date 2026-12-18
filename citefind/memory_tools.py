@@ -102,6 +102,24 @@ SYSTEM_PROMPT = (
     "keeping for later, call save_memory with a short, self-contained note."
 )
 
+READ_ONLY_PROMPT = (
+    "You can search the user's files and the notes they keep. Call search_memory before answering "
+    "questions that may depend on the user's preferences, earlier conversations or their files. "
+    "You cannot save or delete notes."
+)
+
+NOTES_OFF = ("{name} is turned off: AI apps can only search and read. To let them save and forget notes, "
+             "set memory.allow_notes: true in config.yaml, or connect the app with --allow-notes.")
+
+
+def system_prompt(read_only: bool = False) -> str:
+    return READ_ONLY_PROMPT if read_only else SYSTEM_PROMPT
+
+
+def notes_allowed(config: Dict[str, Any]) -> bool:
+    """Whether AI apps may save and forget notes (memory.allow_notes, off by default)."""
+    return bool((config.get("memory", {}) or {}).get("allow_notes", False))
+
 
 def tool_specs(read_only: bool = False, include_files: bool = True) -> List[Dict[str, Any]]:
     specs = [t for t in ALL_TOOLS if not (read_only and t["name"] in WRITE_TOOLS)]
@@ -223,7 +241,7 @@ class Toolbox:
 
     def _writable(self, name: str) -> None:
         if self.read_only:
-            raise MemoryRequestError(f"{name} is turned off: this memory connection is read only.")
+            raise MemoryRequestError(NOTES_OFF.format(name=name))
 
     def search(self, query: str, limit: int = 5, include_files: bool = True, tags=None) -> Dict[str, Any]:
         limit = max(1, min(int(limit or 5), 20))

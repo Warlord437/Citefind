@@ -85,7 +85,7 @@ everything works offline.
   </tr>
   <tr>
     <td width="50%"><img src="https://raw.githubusercontent.com/Warlord437/Context-Based-File-Search/main/assets/graph-3d.png" alt="3D map of indexed files grouped by folder"><br><sub><b>3D map.</b> Every indexed file as a point, grouped by folder and type.</sub></td>
-    <td width="50%"><img src="https://raw.githubusercontent.com/Warlord437/Context-Based-File-Search/main/assets/memory-cli.png" alt="Terminal connecting Claude Desktop and saving and recalling notes"><br><sub><b>Memory for AI.</b> One command connects Claude Desktop; agents save notes and recall them later.</sub></td>
+    <td width="50%"><img src="https://raw.githubusercontent.com/Warlord437/Context-Based-File-Search/main/assets/memory-cli.png" alt="Terminal connecting Claude Desktop and saving and recalling notes"><br><sub><b>Memory for AI.</b> One command connects Claude Desktop; you save notes and agents recall them later.</sub></td>
   </tr>
 </table>
 
@@ -113,8 +113,8 @@ claude mcp add citefind -- citefind mcp   # Claude Code or any MCP client
 citefind connect --list                   # Ollama, OpenAI, Groq, Open WebUI and more
 ```
 
-Agents get tools to search your files, quote sources and keep their own notes,
-with one memory space per agent. They work through MCP, an OpenAPI tool server
+Agents get tools to search your files and quote sources. They only read unless
+you let them keep their own notes, with one memory space per agent. They work through MCP, an OpenAPI tool server
 or a small Python client. See [docs/AI.md](https://github.com/Warlord437/Context-Based-File-Search/blob/main/docs/AI.md).
 
 ## Why Citefind
