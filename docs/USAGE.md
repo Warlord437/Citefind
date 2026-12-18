@@ -70,11 +70,22 @@ Start the web UI with `--watch`, or run `citefind watch` on its own, and the
 index follows your folders as they change:
 
 ```bash
-citefind serve --watch                    # watches index.paths and folders you index
-citefind watch ~/Documents ~/Downloads    # same, without the web UI
+citefind serve --watch                    # web UI; you add files and folders there
+citefind watch ~/Documents ~/Downloads    # watch these, without the web UI
 ```
 
-The first pass reads every document once, so on a large Documents folder it
+`serve --watch` starts empty and reads nothing on its own. Type the path of a
+file or a folder in the box under the search bar and press Index: it is
+indexed, and kept up to date from then on while the server runs.
+
+Folders you indexed before (in an earlier session, with `citefind index`, or
+from `index.paths` in your config file) stay searchable, but they are not read
+again or watched until you add them. The web UI lists them under the box with
+their file counts, so adding one again is a click. That pass skips every file
+whose size and modified time did not change, so it only reads what is new or
+changed. `citefind watch` with no folders named watches these same folders.
+
+The first pass over a folder reads every document once, so on a large folder it
 takes a while. A progress bar under the search box shows how many files have
 been read and indexed and which file is being read, and the terminal prints the
 same every few seconds and a summary when the index is up to date. Search works
@@ -155,7 +166,7 @@ The settings people change most:
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `index.paths` | `[~/Documents]` | Folders `citefind index` uses when you don't name any |
+| `index.paths` | `[~/Documents]` | Folders `citefind index` uses when you don't name any. Watched only when set in your config file or already indexed |
 | `index.allow_exts` | pdf, docx, html, md, txt, rtf | File types to index |
 | `index.exclude_patterns` | `node_modules`, `.git`, hidden folders... | Globs matched inside each indexed folder |
 | `index.max_file_size_mb` | `50` | Bigger files are skipped |

@@ -39,9 +39,39 @@ def watched_folders_file(config: Dict[str, Any]) -> Path:
     return Path(config["paths"]["store"]) / "watched_folders.json"
 
 
+def _has_indexed_files(config: Dict[str, Any], folder: str) -> bool:
+    """Whether the index already holds files from this folder."""
+    import sqlite3
+
+    db = Path(config["paths"].get("catalog") or "")
+    if not db.is_file():
+        return False
+    root = str(Path(folder).expanduser().resolve())
+    prefix = root if root.endswith(("/", "\\")) else root + os.sep
+    try:
+        conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+        try:
+            for (path,) in conn.execute("SELECT path FROM files WHERE path LIKE ?", (prefix + "%",)):
+                if path.startswith(prefix):
+                    return True
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return False
+    return False
+
+
 def load_watch_roots(config: Dict[str, Any]) -> List[str]:
-    """Folders to watch: index.paths plus folders added later, that exist."""
-    roots = list(config["index"].get("paths") or [])
+    """Folders to watch, that exist: the ones you chose.
+
+    That means folders you indexed by name (citefind index <folder> or the web
+    UI) and index.paths from your config file. The built-in default index.paths
+    (~/Documents) is left out until you index it, so starting the watcher on a
+    new install doesn't index anything you didn't pick.
+    """
+    paths = list(config["index"].get("paths") or [])
+    chosen = config.get("_index_paths_chosen", True)
+    roots = [p for p in paths if chosen or _has_indexed_files(config, p)]
     f = watched_folders_file(config)
     if f.exists():
         try:
@@ -53,6 +83,41 @@ def load_watch_roots(config: Dict[str, Any]) -> List[str]:
         p = str(Path(r).expanduser().resolve())
         if os.path.isdir(p) and p not in out:
             out.append(p)
+    return out
+
+
+def _indexed_file_count(config: Dict[str, Any], folder: str) -> int:
+    """How many indexed files sit under this folder (read-only, 0 on any error)."""
+    import sqlite3
+
+    db = Path(config["paths"].get("catalog") or "")
+    if not db.is_file():
+        return 0
+    root = str(Path(folder).expanduser().resolve())
+    prefix = root if root.endswith(("/", "\\")) else root + os.sep
+    try:
+        conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+        try:
+            return sum(1 for (path,) in conn.execute(
+                "SELECT path FROM files WHERE path LIKE ?", (prefix + "%",)) if path.startswith(prefix))
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return 0
+
+
+def earlier_roots(config: Dict[str, Any], skip: Optional[List[str]] = None) -> List[Dict[str, Any]]:
+    """Folders indexed before (by name, or from index.paths) that still hold
+    indexed files, with their file counts. The web UI offers these so you can
+    update and watch one again with a click; nothing is indexed until you do."""
+    skip = [str(Path(r).expanduser().resolve()) for r in (skip or [])]
+    out: List[Dict[str, Any]] = []
+    for root in load_watch_roots(config):
+        if root in skip or any(root.startswith(s.rstrip(os.sep) + os.sep) for s in skip):
+            continue
+        count = _indexed_file_count(config, root)
+        if count:
+            out.append({"path": root, "files": count})
     return out
 
 
@@ -108,9 +173,9 @@ class LiveIndexer:
     # ------------------------------------------------------------- control
 
     def start(self, initial_scan: bool = True) -> "LiveIndexer":
-        missing = [r for r in self.roots if not os.path.isdir(r)]
+        missing = [r for r in self.roots if not os.path.exists(r)]
         if missing:
-            raise ValueError(f"Not a folder: {', '.join(missing)}")
+            raise ValueError(f"Not found: {', '.join(missing)}")
         self._start_observer()
         self._stop.clear()
         self._last_rescan = time.time()
@@ -151,18 +216,38 @@ class LiveIndexer:
             "recent_changes": list(self.changes)[-50:][::-1],
         }
 
-    def add_root(self, folder: str) -> bool:
-        """Start watching another folder. Returns False if it was already covered."""
-        folder = str(Path(folder).expanduser().resolve())
-        if any(folder == r or folder.startswith(r.rstrip(os.sep) + os.sep) for r in self.roots):
+    def covers(self, path: str) -> bool:
+        """Whether ``path`` is one of the watched files or inside a watched folder."""
+        path = os.path.abspath(path)
+        return any(path == r or (os.path.isdir(r) and path.startswith(r.rstrip(os.sep) + os.sep))
+                   for r in self.roots)
+
+    def add_root(self, path: str) -> bool:
+        """Index and start watching another file or folder. Returns False if it
+        was already covered."""
+        path = str(Path(path).expanduser().resolve())
+        if self.covers(path):
             return False
-        self.roots.append(folder)
-        if self._observer is not None:
-            self._observer.schedule(self._handler, folder, recursive=True)
+        # A folder that holds watched files takes their place.
+        self.roots = [r for r in self.roots if not r.startswith(path.rstrip(os.sep) + os.sep)]
+        self.roots.append(path)
+        self._schedule(path)
         with self._lock:
-            self._new_roots.append(folder)
+            self._new_roots.append(path)
         self._wake.set()
         return True
+
+    def _schedule(self, root: str) -> None:
+        if self._observer is None:
+            return
+        try:
+            if os.path.isdir(root):
+                self._observer.schedule(self._handler, root, recursive=True)
+            else:
+                # A single file: watch its folder, and pass on only events for it.
+                self._observer.schedule(self._handler, os.path.dirname(root), recursive=False)
+        except Exception as e:
+            logger.warning("Could not watch %s: %s", root, e)
 
     # -------------------------------------------------------------- events
 
@@ -193,18 +278,18 @@ class LiveIndexer:
             def on_any_event(self, event):
                 if event.event_type in ("opened", "closed_no_write"):
                     return
-                watcher.notify(getattr(event, "src_path", ""))
-                dest = getattr(event, "dest_path", "")
-                if dest:
-                    watcher.notify(dest)
+                for path in (getattr(event, "src_path", ""), getattr(event, "dest_path", "")):
+                    # A watched file's folder also reports its other files.
+                    if path and watcher.covers(path):
+                        watcher.notify(path)
 
         observer = Observer()
-        handler = self._handler = Handler()
+        self._handler = Handler()
+        self._observer = observer
         for root in self.roots:
-            observer.schedule(handler, root, recursive=True)
+            self._schedule(root)
         observer.daemon = True
         observer.start()
-        self._observer = observer
         self.mode = "polling" if self.use_polling else "events"
 
     # -------------------------------------------------------------- worker
@@ -217,7 +302,8 @@ class LiveIndexer:
         self.state = "watching"
         while not self._stop.is_set():
             now = time.time()
-            if self._initial_scan or (self.rescan_seconds > 0 and now - self._last_rescan >= self.rescan_seconds):
+            if self.roots and (self._initial_scan or (
+                    self.rescan_seconds > 0 and now - self._last_rescan >= self.rescan_seconds)):
                 # Catch up on anything that changed while nothing was watching.
                 first = self._initial_scan
                 self._initial_scan = False
@@ -225,8 +311,13 @@ class LiveIndexer:
                 continue
             with self._lock:
                 new_roots, self._new_roots = self._new_roots, []
+            new_files = [r for r in new_roots if not os.path.isdir(r)]
+            new_roots = [r for r in new_roots if os.path.isdir(r)]
+            if new_files:
+                self._apply(indexer, new_files, task="new file")
             if new_roots:
                 self._rescan(run_complete_index, new_roots)
+            if new_files or new_roots:
                 continue
 
             batch = self._take_ready_batch()
@@ -283,9 +374,9 @@ class LiveIndexer:
             except Exception:
                 pass
 
-    def _apply(self, indexer, paths: List[str]) -> None:
+    def _apply(self, indexer, paths: List[str], task: str = "update") -> None:
         self.state = "indexing"
-        self._begin("update", [p if os.path.isdir(p) else os.path.dirname(p) for p in paths])
+        self._begin(task, [p if os.path.isdir(p) else os.path.dirname(p) for p in paths])
         self.progress["_read_base"] = indexer._files_checked
         before = {p: len(indexer.catalog.iter_files_under(p)) for p in paths}
         before_ids = {p: (indexer.catalog.get_file_row(p) or {}).get("file_id") for p in paths}
@@ -325,6 +416,11 @@ class LiveIndexer:
                             "detail": f"{extra} file{'s' if extra != 1 else ''} in {os.path.basename(where) or where}"})
         if changed:
             self._record(changed)
+        if task != "update":
+            self.last_scan = {"task": task, "finished": time.time(),
+                              "seconds": round(time.time() - self.progress["started"], 1),
+                              "indexed": stats.files_processed, "removed": stats.files_removed,
+                              "errors": stats.errors}
         logger.info("Live update: %d indexed, %d removed, %d unchanged or skipped",
                     stats.files_processed, stats.files_removed, stats.files_skipped)
         self._finish()
@@ -332,14 +428,22 @@ class LiveIndexer:
     def _rescan(self, run_complete_index, roots: Optional[List[str]] = None, first: bool = False) -> None:
         self.state = "indexing a new folder" if roots else ("indexing" if first else "rescanning")
         task = "new folder" if roots else ("first scan" if first else "rescan")
-        self._begin(task, roots or self.roots)
         if roots is None:
             self._last_rescan = time.time()
+            # Watched single files are checked as changes; a full pass walks folders.
+            for f in self.roots:
+                if not os.path.isdir(f):
+                    self.notify(f)
+            roots = [r for r in self.roots if os.path.isdir(r)] or None
+            if roots is None:
+                self.state = "watching"
+                return
+        self._begin(task, roots)
         started = time.time()
         try:
-            stats = run_complete_index(roots or self.roots, config=self.config, on_file=self._file_done)
+            stats = run_complete_index(roots, config=self.config, on_file=self._file_done)
             if stats.files_processed or stats.files_removed:
-                where = roots[0] if roots and len(roots) == 1 else ", ".join(roots or self.roots)
+                where = roots[0] if len(roots) == 1 else ", ".join(roots)
                 self._record([{"time": time.time(), "action": "rescanned", "path": where,
                                "detail": f"{stats.files_processed} indexed, {stats.files_removed} removed"}])
             self.last_scan = {"task": task, "finished": time.time(),

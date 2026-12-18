@@ -277,12 +277,13 @@ function renderResultCard(hit) {
 async function runIndex() {
   const path = indexPath.value.trim();
   if (!path) {
-    indexHint.textContent = 'Enter a path (e.g. ~/Documents)';
+    indexHint.textContent = 'Type the path of a file or folder, e.g. ~/Papers';
+    indexPath.focus();
     return;
   }
 
   indexBtn.disabled = true;
-  indexHint.textContent = 'Indexing... this can take a while for big folders.';
+  indexHint.textContent = 'Starting...';
 
   try {
     const res = await fetch(`${API_BASE}/api/index`, {
@@ -298,9 +299,11 @@ async function runIndex() {
     }
 
     if (data.status === 'queued') {
-      indexHint.textContent = `Indexing ${data.path} in the background. It stays up to date while live updates are on. Progress shows under Folders.`;
+      indexHint.textContent = `Indexing ${data.path}. Progress shows above, and the ${data.kind === 'file' ? 'file' : 'folder'} stays up to date while live updates are on.`;
+      indexPath.value = '';
+      if (typeof pollProgressSoon === 'function') pollProgressSoon();
     } else {
-      indexHint.textContent = `Indexed ${data.files_processed} files (${data.files_skipped} unchanged, ${data.files_removed} removed), ${data.chunks_created} chunks in ${data.duration_seconds}s`;
+      indexHint.textContent = `Indexed ${data.files_processed} file${data.files_processed === 1 ? '' : 's'} (${data.files_skipped} unchanged, ${data.files_removed} removed), ${data.chunks_created} passages in ${data.duration_seconds}s`;
     }
     fetchStatus();
     if (typeof refreshVisualizations === 'function') refreshVisualizations();
@@ -356,6 +359,7 @@ async function openLocalFile(path) {
 
 // Event listeners
 indexBtn.addEventListener('click', runIndex);
+indexPath.addEventListener('keydown', (e) => { if (e.key === 'Enter') runIndex(); });
 indexBrowserBtn.addEventListener('click', runIndexBrowser);
 searchBtn.addEventListener('click', () => search(1));
 searchInput.addEventListener('keydown', (e) => {

@@ -34,6 +34,7 @@ from citefind.config import get_config
 
 
 _watcher = None  # LiveIndexer when the server keeps the index up to date
+_session_roots: List[str] = []  # files and folders added since the server started
 
 
 def get_watcher():
@@ -41,23 +42,31 @@ def get_watcher():
 
 
 def start_watcher(roots: Optional[List[str]] = None):
-    """Start watching folders (index.paths and saved ones by default)."""
+    """Start keeping files and folders up to date.
+
+    With ``roots``, those are indexed now and watched. Without, the watcher
+    starts with what was added since the server started (after Stop and Start),
+    or empty, and indexes nothing until a file or folder is added. Folders
+    indexed in an earlier session stay searchable but are not read again
+    until you add them.
+    """
     global _watcher
-    from citefind.watcher import LiveIndexer, console_progress, load_watch_roots
+    from citefind.watcher import LiveIndexer, console_progress
 
     if _watcher is not None:
+        for r in roots or []:
+            _watcher.add_root(r)
         return _watcher
-    config = get_config()
-    roots = roots or load_watch_roots(config)
-    if not roots:
-        raise ValueError("No folders to watch: set index.paths in config.yaml or index a folder first")
-    _watcher = LiveIndexer(roots, config, on_progress=console_progress()).start()
+    roots = list(roots) if roots else list(_session_roots)
+    _watcher = LiveIndexer(roots, get_config(), on_progress=console_progress()).start(
+        initial_scan=bool(roots))
     return _watcher
 
 
 def stop_watcher():
-    global _watcher
+    global _watcher, _session_roots
     if _watcher is not None:
+        _session_roots = list(_watcher.roots)
         _watcher.stop()
         _watcher = None
 
@@ -82,11 +91,12 @@ async def lifespan(_app: FastAPI):
         pass
     if get_config().get("watch", {}).get("enabled"):
         try:
-            start_watcher()
+            start_watcher()  # starts empty: nothing is read until you add a path
         except Exception as e:
             print(f"Folder watching is off: {e}", file=sys.stderr)
     yield
     stop_watcher()
+    _session_roots.clear()
     try:
         from citefind.storage import close_storage
         close_storage()
@@ -288,9 +298,11 @@ def search(request: SearchRequest) -> Dict[str, Any]:
 
 @app.post("/api/index")
 def start_index(request: IndexRequest) -> Dict[str, Any]:
-    """Index (or update) a folder and wait until it is done.
+    """Index (or update) a file or folder.
 
-    Unchanged files are skipped, so running this again on the same folder is cheap.
+    With live updates on, it is indexed in the background and watched from then
+    on. Otherwise this waits until it is done. Unchanged files are skipped, so
+    adding the same folder again is cheap.
     """
     try:
         from citefind.validation import sanitize_file_path
@@ -300,19 +312,38 @@ def start_index(request: IndexRequest) -> Dict[str, Any]:
         resolved, err = sanitize_file_path(request.path, must_exist=True)
         if err:
             raise HTTPException(status_code=400, detail=err)
-        if not Path(resolved).is_dir():
-            raise HTTPException(status_code=400, detail="Path must be a folder")
+        path = Path(resolved)
+        is_dir = path.is_dir()
+        if not is_dir and not path.is_file():
+            raise HTTPException(status_code=400, detail="Path must be a file or folder")
 
         watcher = get_watcher()
-        if watcher is not None:
-            # Index in the background and keep the folder up to date from now on.
-            from citefind.watcher import remember_watch_root
-            remember_watch_root(get_config(), str(resolved))
-            if not watcher.add_root(str(resolved)):
+        if watcher is not None or get_config().get("watch", {}).get("enabled"):
+            # Index in the background and keep it up to date from now on.
+            if is_dir:
+                from citefind.watcher import remember_watch_root
+                remember_watch_root(get_config(), str(resolved))
+            if watcher is None:
+                start_watcher([str(resolved)])
+            elif not watcher.add_root(str(resolved)):
                 watcher.notify(str(resolved))
-            return {"status": "queued", "path": str(resolved), "watching": True,
+            return {"status": "queued", "path": str(resolved), "watching": True, "kind": "folder" if is_dir else "file",
                     "files_processed": 0, "files_skipped": 0, "files_removed": 0,
                     "chunks_created": 0, "errors": 0, "duration_seconds": 0}
+
+        if not is_dir:
+            import time
+            from citefind.indexer import BFSIndexer
+
+            started = time.time()
+            with BFSIndexer(get_config()) as indexer:
+                stats = indexer.update_paths([str(resolved)], [str(resolved)])
+            stats.duration_seconds = time.time() - started
+            get_api().clear_cache()
+            return {"status": "ok", "path": str(resolved), "kind": "file",
+                    "files_processed": stats.files_processed, "files_skipped": stats.files_skipped,
+                    "files_removed": stats.files_removed, "chunks_created": stats.chunks_created,
+                    "errors": stats.errors, "duration_seconds": round(stats.duration_seconds, 2)}
 
         stats = run_complete_index([str(resolved)], config=get_config())
         get_api().clear_cache()
@@ -676,10 +707,16 @@ class WatchRequest(BaseModel):
 
 @app.get("/api/watch")
 def watch_status() -> Dict[str, Any]:
+    from citefind.watcher import earlier_roots
+
     watcher = get_watcher()
     if watcher is None:
-        return {"running": False, "state": "stopped", "roots": [], "recent_changes": [], "version": 0}
-    return watcher.status()
+        out = {"running": False, "state": "stopped", "roots": [], "recent_changes": [], "version": 0}
+    else:
+        out = watcher.status()
+    # Folders indexed before that are not being kept up to date right now.
+    out["earlier"] = earlier_roots(get_config(), skip=out["roots"])
+    return out
 
 
 @app.post("/api/watch/start")
@@ -691,8 +728,8 @@ def watch_start(request: WatchRequest) -> Dict[str, Any]:
             roots = []
             for p in request.paths:
                 resolved, err = sanitize_file_path(p, must_exist=True)
-                if err or not Path(resolved).is_dir():
-                    raise HTTPException(status_code=400, detail=err or f"Not a folder: {p}")
+                if err or not Path(resolved).exists():
+                    raise HTTPException(status_code=400, detail=err or f"Not found: {p}")
                 roots.append(str(resolved))
         return start_watcher(roots).status()
     except HTTPException:

@@ -31,8 +31,15 @@ def test_index_then_search(client, docs):
     assert items and items[0]["path"].endswith("pasta.txt")
 
 
-def test_index_rejects_files_and_missing_paths(client, docs):
-    assert client.post("/api/index", json={"path": str(docs / "recipes" / "pasta.txt")}).status_code == 400
+def test_index_takes_a_single_file(client, docs):
+    r = client.post("/api/index", json={"path": str(docs / "recipes" / "pasta.txt")})
+    assert r.status_code == 200, r.text
+    assert r.json()["kind"] == "file"
+    assert r.json()["files_processed"] == 1
+    assert client.get("/api/status").json()["files_indexed"] == 1
+
+
+def test_index_rejects_missing_paths(client, docs):
     assert client.post("/api/index", json={"path": str(docs / "nope")}).status_code == 400
 
 
@@ -131,3 +138,80 @@ def test_watch_start_and_stop(client, docs):
     assert r.json()["status"] == "queued"
     assert client.post("/api/watch/stop").json()["running"] is False
     assert client.post("/api/watch/start", json={"paths": [str(docs / "nope")]}).status_code == 400
+
+
+def _wait_for(predicate, timeout=20.0):
+    import time
+
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if predicate():
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def _serve_watch(tmp_path, monkeypatch):
+    import yaml
+
+    plain = tmp_path / "plain.yaml"
+    plain.write_text(yaml.safe_dump({
+        "qdrant": {"mode": "embedded"}, "paths": {"store": str(tmp_path / "store")},
+        "watch": {"debounce_seconds": 0.1, "rescan_minutes": 0, "use_polling": True},
+    }))
+    monkeypatch.setenv("CITEFIND_CONFIG", str(plain))
+    monkeypatch.setenv("CITEFIND_WATCH_ENABLED", "1")
+
+
+def test_serve_watch_starts_empty_and_indexes_what_you_add(config_file, docs, tmp_path, monkeypatch):
+    _serve_watch(tmp_path, monkeypatch)
+    from citefind.web.server import app, get_watcher, stop_watcher
+
+    try:
+        with TestClient(app) as c:
+            # Live updates are on, but nothing is watched or read at start.
+            w = c.get("/api/watch").json()
+            assert w["running"] is True and w["roots"] == []
+            assert w["progress"] is None and w["earlier"] == []
+            assert c.get("/api/status").json()["files_indexed"] == 0
+
+            # A single file is indexed and watched on its own.
+            pasta = docs / "recipes" / "pasta.txt"
+            r = c.post("/api/index", json={"path": str(pasta)})
+            assert r.status_code == 200, r.text
+            assert r.json()["watching"] is True and r.json()["kind"] == "file"
+            assert _wait_for(lambda: c.get("/api/status").json()["files_indexed"] == 1)
+            assert get_watcher().roots == [str(pasta.resolve())]
+
+            # Then a folder: indexed and watched from now on.
+            r = c.post("/api/index", json={"path": str(docs)})
+            assert r.json()["kind"] == "folder"
+            assert _wait_for(lambda: c.get("/api/status").json()["files_indexed"] == 3)
+            assert get_watcher().roots == [str(docs.resolve())]
+    finally:
+        stop_watcher()
+
+
+def test_serve_watch_leaves_earlier_folders_alone(config_file, docs, tmp_path, monkeypatch):
+    _serve_watch(tmp_path, monkeypatch)
+    from citefind.config import get_config
+    from citefind.watcher import remember_watch_root
+    from citefind.web.server import app, get_watcher, stop_watcher
+
+    run_complete_index([str(docs)], config=get_config())
+    remember_watch_root(get_config(), str(docs))
+    (docs / "work" / "new.txt").write_text("A note written while nothing was watching.")
+    try:
+        with TestClient(app) as c:
+            # The earlier folder stays searchable and is offered, not re-read.
+            w = c.get("/api/watch").json()
+            assert w["roots"] == [] and w["progress"] is None
+            assert w["earlier"] == [{"path": str(docs.resolve()), "files": 3}]
+            assert c.get("/api/status").json()["files_indexed"] == 3
+            # Adding it again picks up what changed and watches it.
+            c.post("/api/index", json={"path": str(docs)})
+            assert _wait_for(lambda: c.get("/api/status").json()["files_indexed"] == 4)
+            assert get_watcher().roots == [str(docs.resolve())]
+            assert c.get("/api/watch").json()["earlier"] == []
+    finally:
+        stop_watcher()
