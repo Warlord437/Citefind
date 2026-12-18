@@ -24,10 +24,12 @@ questions:
   - q: why do mistakes compound in chains of AI agents
     file: error-propagation-in-agent-chains.pdf
     kind: meaning
+    answer: carried forward
     page: 2
   - q: plastic particles found in lake fish guts
     file: microplastics-in-lake-fish.pdf
     kind: meaning
+    answer: 41 percent
     page: 2
   - q: did people get more done working from home
     file: remote-work-and-output.pdf
@@ -37,6 +39,7 @@ questions:
   - q: do cover crops store carbon in farmland
     file: cover-crops-and-soil-carbon.pdf
     kind: meaning
+    answer: 4.1 tonnes
     page: 2
   - q: actigraph
     file: sleep-and-word-pair-recall.pdf

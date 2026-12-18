@@ -130,14 +130,20 @@ This one indexes six short sample papers (PDFs) kept in a small sample Zotero
 library, and answers each question with a citation and the exact sentence:
 
 ```
-"how much did short sleep hurt recall"
-   1. Okafor et al. 2021, p. 3
-      Short Sleep and Next-Day Recall of Word Pairs in University Students
-      "Students who slept less than six hours recalled 23 percent fewer word pairs ..."
+"plastic particles found in lake fish guts"
+   1. Haugen et al. 2022, p. 2
+      Microplastic Particles in the Digestive Tracts of Freshwater Fish from Three Lakes
+      "Plastic particles were found in the gut of 41 percent of the fish."
 ```
 
 The studies, authors and numbers in the sample papers are invented for the
 demo, and each PDF says so on its first page.
+
+On the bundled paper questions the right paper comes first every time, but
+the quoted sentence holds the answer for only about three in four. Broad
+questions ("how much did short sleep hurt recall") often land on a paper's
+first page, its title and abstract, instead of the results page. Picking the
+quote from the whole paper is the next thing to improve.
 
 The first run downloads the embedding model (`all-MiniLM-L6-v2`, about 90 MB)
 from Hugging Face. After that everything works offline.
@@ -659,6 +665,9 @@ is the place to suggest more.
 - MCP tools that write, such as tagging or moving files, behind a confirmation.
 - Read spreadsheets, slides and old `.doc` files.
 - Ship the web UI's fonts and 3D library with the package, so it works fully offline.
+- Pick the quote from the best sentences across a whole paper, not only the
+  best matching passage, so broad questions quote the result instead of the
+  abstract.
 - A packaged release on PyPI, so `pip install citefind` works without cloning.
 - A menu bar or tray app for macOS and Windows.
 
