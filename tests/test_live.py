@@ -261,3 +261,61 @@ def test_pdfminer_warnings_are_quiet():
     import citefind.indexer  # noqa: F401  (sets the level on import)
 
     assert logging.getLogger("pdfminer.pdffont").getEffectiveLevel() >= logging.ERROR
+
+
+def _config_without_paths(tmp_path, monkeypatch):
+    import yaml
+
+    from citefind.config import load_config
+
+    path = tmp_path / "plain.yaml"
+    path.write_text(yaml.safe_dump({"qdrant": {"mode": "embedded"}, "paths": {"store": str(tmp_path / "store")}}))
+    return load_config(str(path))
+
+
+def test_default_folder_is_not_watched_until_indexed(tmp_path, monkeypatch):
+    from citefind.watcher import load_watch_roots
+
+    config = _config_without_paths(tmp_path, monkeypatch)
+    assert config["_index_paths_chosen"] is False
+    folder = tmp_path / "Documents"
+    folder.mkdir()
+    (folder / "a.txt").write_text("hello")
+    # Stand in for the built-in ~/Documents default.
+    config["index"]["paths"] = [str(folder)]
+    assert load_watch_roots(config) == []
+
+    # Once something from it is in the index, it is watched.
+    import sqlite3
+    from pathlib import Path
+
+    db = Path(config["paths"]["catalog"])
+    db.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(db)
+    conn.execute("CREATE TABLE files (path TEXT)")
+    conn.execute("INSERT INTO files VALUES (?)", (str((folder / "a.txt").resolve()),))
+    conn.commit()
+    conn.close()
+    assert load_watch_roots(config) == [str(folder.resolve())]
+
+
+def test_folders_from_the_config_file_are_watched(config, docs):
+    from citefind.watcher import load_watch_roots
+
+    assert config["_index_paths_chosen"] is True
+    assert load_watch_roots(config) == [str(docs.resolve())]
+
+
+def test_index_command_remembers_named_folders(config_file, docs):
+    import json
+
+    from citefind.cli import main
+    from citefind.config import get_config
+    from citefind.watcher import watched_folders_file
+
+    other = docs.parent / "notes"
+    other.mkdir()
+    (other / "n.txt").write_text("a short note about tomatoes")
+    assert main(["index", str(other)]) == 0
+    saved = json.loads(watched_folders_file(get_config()).read_text())["folders"]
+    assert str(other.resolve()) in saved

@@ -91,6 +91,14 @@ def _cmd_index(args) -> int:
     print(f"Indexing {', '.join(str(Path(r).expanduser()) for r in roots)}")
     stats = run_complete_index(roots, config=config, progress=progress,
                                max_items_per_slice=args.max_items)
+    if args.paths:
+        # Folders you index by name are kept up to date by citefind watch and
+        # citefind serve --watch.
+        from .watcher import remember_watch_root
+
+        for r in args.paths:
+            if Path(r).expanduser().is_dir():
+                remember_watch_root(config, str(r))
     if sys.stderr.isatty():
         print(file=sys.stderr)
     rate = stats.files_processed / stats.duration_seconds if stats.duration_seconds > 0 else 0.0
@@ -326,7 +334,8 @@ def _cmd_watch(args) -> int:
         config["watch"]["use_polling"] = True
     roots = [str(Path(p).expanduser()) for p in args.paths] if args.paths else load_watch_roots(config)
     if not roots:
-        print("Nothing to watch: pass a folder, or set index.paths in config.yaml.", file=sys.stderr)
+        print("Nothing to watch yet: pass a folder, index one with citefind index <folder>, "
+              "or set index.paths in config.yaml.", file=sys.stderr)
         return 2
 
     def show(change):
@@ -718,7 +727,15 @@ def _cmd_serve(args) -> int:
         os.environ["CITEFIND_CONFIG"] = str(Path(args.config).expanduser().resolve())
     if getattr(args, "watch", False):
         os.environ["CITEFIND_WATCH_ENABLED"] = "1"
-        print("Keeping the index up to date while files change (index.paths and folders you index).")
+        from .watcher import load_watch_roots
+
+        roots = load_watch_roots(config)
+        if roots:
+            print("Keeping these folders up to date while files change: " + ", ".join(roots))
+            print("Only new or changed files are indexed; unchanged ones are skipped.")
+        else:
+            print("No folder chosen yet, so nothing is indexed. Index a folder from the web UI "
+                  "(or run citefind index <folder>) and it is kept up to date from then on.")
     host = args.host or config["web"]["host"]
     port = args.port or config["web"]["port"]
     if host not in ("127.0.0.1", "localhost", "::1"):

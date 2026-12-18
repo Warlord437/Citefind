@@ -39,9 +39,39 @@ def watched_folders_file(config: Dict[str, Any]) -> Path:
     return Path(config["paths"]["store"]) / "watched_folders.json"
 
 
+def _has_indexed_files(config: Dict[str, Any], folder: str) -> bool:
+    """Whether the index already holds files from this folder."""
+    import sqlite3
+
+    db = Path(config["paths"].get("catalog") or "")
+    if not db.is_file():
+        return False
+    root = str(Path(folder).expanduser().resolve())
+    prefix = root if root.endswith(("/", "\\")) else root + os.sep
+    try:
+        conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+        try:
+            for (path,) in conn.execute("SELECT path FROM files WHERE path LIKE ?", (prefix + "%",)):
+                if path.startswith(prefix):
+                    return True
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return False
+    return False
+
+
 def load_watch_roots(config: Dict[str, Any]) -> List[str]:
-    """Folders to watch: index.paths plus folders added later, that exist."""
-    roots = list(config["index"].get("paths") or [])
+    """Folders to watch, that exist: the ones you chose.
+
+    That means folders you indexed by name (citefind index <folder> or the web
+    UI) and index.paths from your config file. The built-in default index.paths
+    (~/Documents) is left out until you index it, so starting the watcher on a
+    new install doesn't index anything you didn't pick.
+    """
+    paths = list(config["index"].get("paths") or [])
+    chosen = config.get("_index_paths_chosen", True)
+    roots = [p for p in paths if chosen or _has_indexed_files(config, p)]
     f = watched_folders_file(config)
     if f.exists():
         try:
