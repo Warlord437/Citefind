@@ -187,8 +187,9 @@ citefind memory agents
 ### Keeping it private
 
 The memory server has the same rules as the web UI: it listens on `127.0.0.1`
-and refuses other host names. If something else on your computer shouldn't be
-able to use it, set an API key with `memory.api_key` in `config.yaml` or the
+and refuses other host names. Requests from other machines need the API key on
+every route and are refused when no key is set. If something else on your
+computer shouldn't be able to use the memory tools either, set an API key with `memory.api_key` in `config.yaml` or the
 `CITEFIND_API_KEY` environment variable. Clients then send it as
 `Authorization: Bearer <key>`, and `MemoryClient` and the MCP server read
 `CITEFIND_API_KEY` by themselves. A cloud model such as Claude or GPT sees what its

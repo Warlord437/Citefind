@@ -16,9 +16,11 @@ from pathlib import Path
 
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException
+import ipaddress
+
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel
 from typing import Optional, List, Dict, Any
@@ -111,6 +113,42 @@ app = FastAPI(
 _allowed_hosts = ["localhost", "127.0.0.1", "[::1]", "::1", "testserver"]
 _allowed_hosts += list(get_config().get("web", {}).get("allowed_hosts") or [])
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=_allowed_hosts)
+
+
+def _is_loopback(host: str) -> bool:
+    if host in ("localhost", "testclient"):
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+@app.middleware("http")
+async def other_machines_need_the_key(request: Request, call_next):
+    """Requests from other machines need the API key on every route.
+
+    The host-name check above stops web pages from reaching the server, but a
+    program on another machine can send any host name it likes. So when the
+    server listens beyond this computer (web.host 0.0.0.0, Docker), requests
+    that don't come from this computer must send memory.api_key, and are
+    refused when no key is set. Requests from this computer are unchanged.
+    """
+    from citefind.web.memory_api import api_key, key_matches
+
+    client = request.client.host if request.client else ""
+    if _is_loopback(client):
+        return await call_next(request)
+    key = api_key()
+    if not key:
+        return JSONResponse(status_code=403, content={
+            "detail": "Citefind only answers this computer. To allow other machines, set "
+                      "memory.api_key in config.yaml (or CITEFIND_API_KEY) and send it as "
+                      "Authorization: Bearer <key>."})
+    if not key_matches(request, key):
+        return JSONResponse(status_code=401, headers={"WWW-Authenticate": "Bearer"},
+                            content={"detail": "Send the API key as: Authorization: Bearer <key>"})
+    return await call_next(request)
 
 # GraphQL API for metrics
 graphql_app = GraphQLRouter(schema, graphql_ide="graphiql")

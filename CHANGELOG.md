@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- Requests from other machines now need the API key (`memory.api_key` or
+  `CITEFIND_API_KEY`) on every route, including `/api` and `/graphql`, and are
+  refused when no key is set. Before, the key only covered `/memory`, and the
+  host-name check didn't stop a program on your network that sends
+  `Host: localhost`. This only mattered when serving beyond localhost
+  (`--host 0.0.0.0` or Docker). Requests from your own computer are unchanged.
+
 ## [2.0.0] - 2026-12-18
 
 The first release as Citefind (formerly Local-Agent), and the first on PyPI.

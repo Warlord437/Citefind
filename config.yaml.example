@@ -97,6 +97,8 @@ memory:
   # only, use: citefind connect <app> --allow-notes --write
   allow_notes: false
   # api_key: change-me      # require "Authorization: Bearer <key>" (or set CITEFIND_API_KEY)
+  #                         # for /memory, and for every route from other machines.
+  #                         # Other machines are refused when no key is set.
 
 llm:
   # Optional: name clusters in the visualization with a local Ollama model.

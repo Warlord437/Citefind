@@ -41,6 +41,40 @@ def test_foreign_host_header_is_rejected(client):
     assert r.status_code == 400
 
 
+@pytest.fixture
+def remote(config, docs):
+    """A client on another machine that sends a trusted host name."""
+    from citefind.web.server import app
+
+    with TestClient(app, client=("192.168.1.50", 50000)) as c:
+        yield c
+
+
+def test_other_machines_are_refused_without_a_key(remote):
+    # The host-name check doesn't stop them: they can send "localhost".
+    for method, url in (("get", "/api/status"), ("get", "/api/folders"),
+                        ("post", "/memory/search"), ("get", "/graphql?query={__typename}")):
+        r = getattr(remote, method)(url, headers={"host": "localhost"})
+        assert r.status_code == 403, (url, r.text)
+        assert "api_key" in r.json()["detail"]
+
+
+def test_other_machines_need_the_key_on_every_route(remote, monkeypatch):
+    monkeypatch.setenv("CITEFIND_API_KEY", "s3cret")
+    assert remote.get("/api/status").status_code == 401
+    assert remote.get("/api/status", headers={"Authorization": "Bearer nope"}).status_code == 401
+    ok = {"Authorization": "Bearer s3cret"}
+    assert remote.get("/api/status", headers=ok).status_code == 200
+    r = remote.post("/memory/search", json={"query": "x", "include_files": False}, headers=ok)
+    assert r.status_code == 200
+
+
+def test_this_computer_needs_no_key_for_the_web_ui(client, monkeypatch):
+    monkeypatch.setenv("CITEFIND_API_KEY", "s3cret")
+    assert client.get("/api/status").status_code == 200
+    assert client.post("/memory/search", json={"query": "x"}).status_code == 401
+
+
 def test_no_cors_headers_for_other_sites(client):
     r = client.get("/api/status", headers={"origin": "https://evil.example.com"})
     assert "access-control-allow-origin" not in {k.lower() for k in r.headers}
