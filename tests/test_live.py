@@ -217,7 +217,13 @@ def test_first_scan_reports_progress_and_a_summary(config, docs):
 
     assert events[0]["task"] == "first scan" and events[0]["read"] == 0
     reading = [e for e in events if e.get("current") and not e.get("done")]
-    assert [e["read"] for e in reading] == list(range(1, len(reading) + 1))
+    counts = [e["read"] for e in reading]
+    assert counts == sorted(counts) and counts[-1] == 3
+    # Each file is reported once it is searchable, with its passages and time.
+    finished = {f["path"] for e in events for f in (e.get("recent") or [])}
+    assert finished == {str(docs / "recipes" / "pasta.txt"), str(docs / "recipes" / "bread.md"),
+                        str(docs / "work" / "budget.txt")}
+    assert events[-1]["searchable"] == 3 and all(f["chunks"] >= 1 for f in events[-1]["recent"])
     assert events[-1]["done"] and events[-1]["indexed"] == 3
     assert w.last_scan["indexed"] == 3 and w.last_scan["task"] == "first scan"
     assert not any(k.startswith("_") for e in events for k in e)

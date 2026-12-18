@@ -365,6 +365,14 @@ class LiveIndexer:
         # live update subtracts the count it had when the batch started.
         p["read"] = info["read"] - p.get("_read_base", 0)
         p["indexed"] = info["indexed"]
+        # Which file's passages are being turned into search vectors, how far
+        # along, and the last few files that became searchable, with their times.
+        p["embedding"] = info.get("embedding")
+        done = info.get("finished_file")
+        if done:
+            p["searchable"] = p.get("searchable", 0) + 1
+            p["recent"] = ([done] + (p.get("recent") or []))[:5]
+            p["embedding"] = None
         self._emit_progress()
 
     def _emit_progress(self) -> None:
@@ -514,13 +522,23 @@ def console_progress(stream=None, every: float = 5.0) -> Callable[[Dict[str, Any
             return
         if p.get("read", 0) == 0 and not p.get("current"):
             print(f"Indexing {where}. The first pass reads every document once, which can take a "
-                  "while; later passes skip unchanged files. Progress is also on the web UI's "
-                  "Folders tab.", file=out, flush=True)
+                  "while; later passes skip unchanged files. Progress also shows in the web UI.",
+                  file=out, flush=True)
             last["t"] = now
             return
+        recent = (p.get("recent") or [None])[0]
+        if recent and recent is not last.get("file"):
+            last["file"] = recent
+            # Name the files that took a while, so slow ones are easy to spot.
+            if recent.get("seconds", 0) >= 2:
+                print(f"  Done: {_short_path(recent['path'], folder)}, {recent['chunks']} passages "
+                      f"in {recent['seconds']:.0f}s", file=out, flush=True)
         if now - last["t"] >= every:
             last["t"] = now
-            print(f"  {p.get('read', 0)} files read, {p.get('indexed', 0)} indexed. "
-                  f"Now: {_short_path(p.get('current'), folder)}", file=out, flush=True)
+            emb = p.get("embedding")
+            doing = (f"{_short_path(p.get('current'), folder)} (passage {emb['done']} of {emb['of']})"
+                     if emb else _short_path(p.get("current"), folder))
+            print(f"  {p.get('read', 0)} files read, {p.get('searchable', 0)} searchable. "
+                  f"Now: {doing}", file=out, flush=True)
 
     return show
