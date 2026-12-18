@@ -1,8 +1,8 @@
 import threading
 
-from search.api import SearchAPI
-from search.indexer import run_complete_index
-from search.storage import create_storage
+from citefind.api import SearchAPI
+from citefind.indexer import run_complete_index
+from citefind.storage import create_storage
 
 
 def _paths(result):

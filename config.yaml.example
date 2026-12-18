@@ -1,16 +1,16 @@
-# Local-Agent configuration
+# Citefind configuration
 #
 # Copy this file to one of these places and edit it:
-#   ./config.yaml                   (the folder you run local-agent from)
-#   ~/.local-agent/config.yaml      (per-user default)
-# or point to it with:  local-agent --config /path/to/config.yaml ...
-#                  or:  export LOCAL_AGENT_CONFIG=/path/to/config.yaml
+#   ./config.yaml                   (the folder you run citefind from)
+#   ~/.citefind/config.yaml         (per-user default)
+# or point to it with:  citefind --config /path/to/config.yaml ...
+#                  or:  export CITEFIND_CONFIG=/path/to/config.yaml
 #
 # Every setting is optional. Anything you leave out uses the built-in default
 # shown here. Relative paths are resolved from the folder this file is in.
 
 index:
-  # Folders indexed by `local-agent index` when you don't name any.
+  # Folders indexed by `citefind index` when you don't name any.
   paths:
     - ~/Documents
   # File types to index. Plain-text formats (code, .csv, .json, ...) can be
@@ -37,8 +37,8 @@ index:
   ocr_backend: tesseract    # tesseract | paddleocr | easyocr
   ocr_paths: []             # only OCR images under these folders (empty = all)
 
-# Keep the index up to date while files change (local-agent watch, or
-# local-agent serve --watch).
+# Keep the index up to date while files change (citefind watch, or
+# citefind serve --watch).
 watch:
   enabled: false
   debounce_seconds: 2      # wait this long after the last change before indexing
@@ -56,7 +56,7 @@ search:
   cache_size: 128           # cached result pages; 0 disables the cache
 
 embedding:
-  # Changing the model changes the vector size. Run `local-agent reset-db`
+  # Changing the model changes the vector size. Run `citefind reset-db`
   # and re-index after changing it, and set qdrant.dim to match.
   model: sentence-transformers/all-MiniLM-L6-v2
   max_seq_tokens: 256   # word pieces the model reads; chunks are sized to fit
@@ -72,12 +72,12 @@ qdrant:
   # Embedded mode also keeps the vectors in memory for fast search (about
   # 1.5 KB per chunk). Set to false to save memory on a very large index.
   memory_index: true
-  collection: local_agent_vectors
+  collection: local_agent_vectors  # old name, kept so existing indexes still load
   dim: 384
 
 paths:
   # Where the index lives. Defaults to ./store next to this file, or
-  # ~/.local-agent/store when there is no config file.
+  # ~/.citefind/store when there is no config file.
   store: store
 
 web:
@@ -92,7 +92,7 @@ memory:
   default_agent: default    # used when a client doesn't name an agent
   max_note_chars: 8000      # longer notes are refused
   min_score: 0.15           # notes scoring below this are left out of searches
-  # api_key: change-me      # require "Authorization: Bearer <key>" (or set LA_API_KEY)
+  # api_key: change-me      # require "Authorization: Bearer <key>" (or set CITEFIND_API_KEY)
 
 llm:
   # Optional: name clusters in the visualization with a local Ollama model.

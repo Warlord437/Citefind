@@ -7,8 +7,8 @@ import pytest
 
 pytest.importorskip("mcp")
 
-from search.indexer import run_complete_index  # noqa: E402
-from search.mcp_server import LocalBackend, build_server  # noqa: E402
+from citefind.indexer import run_complete_index  # noqa: E402
+from citefind.mcp_server import LocalBackend, build_server  # noqa: E402
 
 
 def _call(server, name, args):
@@ -57,15 +57,15 @@ def test_read_file_refuses_unindexed_paths(config, docs):
 
 
 def test_http_backend_talks_to_a_running_server(config, docs):
-    """With `local-agent serve` running, the MCP server goes through its API."""
+    """With `citefind serve` running, the MCP server goes through its API."""
     import socket
     import threading
     import time
 
     import uvicorn
 
-    from search.mcp_server import HttpBackend
-    from web.server import app
+    from citefind.mcp_server import HttpBackend
+    from citefind.web.server import app
 
     run_complete_index([str(docs)], config=config)
     with socket.socket() as s:

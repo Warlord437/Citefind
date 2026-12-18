@@ -5,8 +5,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from search.cli import main
-from search.evaluate import Question, bundled_questions_path, format_report, load_questions, run_eval
+from citefind.cli import main
+from citefind.evaluate import Question, bundled_questions_path, format_report, load_questions, run_eval
 
 
 class FakeAPI:
@@ -68,7 +68,7 @@ def test_bad_question_file(tmp_path):
 
 
 def _isolate_sample_env(monkeypatch):
-    for var in ("LA_STORE_PATH", "LA_QDRANT_MODE"):
+    for var in ("CITEFIND_STORE_PATH", "CITEFIND_QDRANT_MODE"):
         monkeypatch.setenv(var, "x")
         monkeypatch.delenv(var)
 

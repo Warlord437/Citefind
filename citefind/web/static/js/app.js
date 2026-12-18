@@ -1,5 +1,5 @@
 /**
- * Local-Agent Web UI - Search client
+ * Citefind Web UI - Search client
  */
 
 const API_BASE = '';
@@ -41,7 +41,7 @@ async function fetchStatus() {
       statusBadge.querySelector('.status-text').textContent =
         `${data.files_indexed?.toLocaleString() || 0} files • ${data.vectors_count?.toLocaleString() || 0} vectors${data.live_updates ? ' • live' : ''}`;
       const versionEl = document.getElementById('appVersion');
-      if (versionEl && data.version) versionEl.textContent = `Local-Agent v${data.version}`;
+      if (versionEl && data.version) versionEl.textContent = `Citefind v${data.version}`;
     } else {
       statusBadge.classList.remove('connected');
       statusBadge.classList.add('error');

@@ -7,7 +7,7 @@
 
 ## Overview
 
-Local-Agent can index your browser **bookmarks** and **history** so you can search across saved and visited links. When you search, results include both file chunks and relevant URLs.
+Citefind can index your browser **bookmarks** and **history** so you can search across saved and visited links. When you search, results include both file chunks and relevant URLs.
 
 ---
 
@@ -15,10 +15,10 @@ Local-Agent can index your browser **bookmarks** and **history** so you can sear
 
 ```bash
 # Index browser bookmarks and history
-local-agent index-browser
+citefind index-browser
 
 # Search (results include files + browser links)
-local-agent find "machine learning tutorial"
+citefind find "machine learning tutorial"
 ```
 
 ---
@@ -98,6 +98,6 @@ Browser links appear with:
 
 | File | Purpose |
 |------|---------|
-| `search/browser_indexer.py` | Parsing, embedding, upsert |
-| `search/storage.py` | `delete_points_by_path_prefix`, `upsert_file(file_id=)` |
-| `search/cli.py` | `index-browser` command |
+| `citefind/browser_indexer.py` | Parsing, embedding, upsert |
+| `citefind/storage.py` | `delete_points_by_path_prefix`, `upsert_file(file_id=)` |
+| `citefind/cli.py` | `index-browser` command |

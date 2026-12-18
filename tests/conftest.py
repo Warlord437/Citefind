@@ -36,22 +36,32 @@ class FakeEmbedder:
 
 
 @pytest.fixture(autouse=True)
+def clean_env(monkeypatch):
+    """Settings from the developer's shell must not leak into the tests."""
+    import os
+
+    for var in list(os.environ):
+        if var.startswith(("CITEFIND_", "LA_", "LOCAL_AGENT_")):
+            monkeypatch.delenv(var, raising=False)
+
+
+@pytest.fixture(autouse=True)
 def fake_model(monkeypatch):
     model = FakeEmbedder()
 
     def _get(*args, **kwargs):
         return model
 
-    import search.indexer
-    import search.model_loader
-    import search.retriever
+    import citefind.indexer
+    import citefind.model_loader
+    import citefind.retriever
 
-    monkeypatch.setattr(search.model_loader, "get_embedding_model", _get)
-    monkeypatch.setattr(search.indexer, "get_embedding_model", _get)
-    monkeypatch.setattr(search.retriever, "get_embedding_model", _get)
+    monkeypatch.setattr(citefind.model_loader, "get_embedding_model", _get)
+    monkeypatch.setattr(citefind.indexer, "get_embedding_model", _get)
+    monkeypatch.setattr(citefind.retriever, "get_embedding_model", _get)
     try:
-        import search.browser_indexer
-        monkeypatch.setattr(search.browser_indexer, "get_embedding_model", _get)
+        import citefind.browser_indexer
+        monkeypatch.setattr(citefind.browser_indexer, "get_embedding_model", _get)
     except Exception:
         pass
     return model
@@ -67,21 +77,21 @@ def config_file(tmp_path, monkeypatch):
     }
     path = tmp_path / "config.yaml"
     path.write_text(yaml.safe_dump(data))
-    monkeypatch.setenv("LOCAL_AGENT_CONFIG", str(path))
-    monkeypatch.setenv("LOCAL_AGENT_HOME", str(tmp_path / "home"))
-    for var in ("LA_QDRANT_URL", "LA_QDRANT_MODE", "LA_STORE_PATH"):
+    monkeypatch.setenv("CITEFIND_CONFIG", str(path))
+    monkeypatch.setenv("CITEFIND_HOME", str(tmp_path / "home"))
+    for var in ("CITEFIND_QDRANT_URL", "CITEFIND_QDRANT_MODE", "CITEFIND_STORE_PATH"):
         monkeypatch.delenv(var, raising=False)
     yield path
-    from search.api import reset_api
-    from search.storage import close_storage
+    from citefind.api import reset_api
+    from citefind.storage import close_storage
 
     reset_api()
     close_storage()
-    from search.memory import close_memory_stores
+    from citefind.memory import close_memory_stores
 
     close_memory_stores()
     try:
-        from web.memory_api import memory_router
+        from citefind.web.memory_api import memory_router
 
         memory_router.reset()
     except ImportError:
@@ -90,7 +100,7 @@ def config_file(tmp_path, monkeypatch):
 
 @pytest.fixture
 def config(config_file):
-    from search.config import get_config
+    from citefind.config import get_config
 
     return get_config()
 

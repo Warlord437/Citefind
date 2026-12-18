@@ -1,4 +1,4 @@
-"""`local-agent connect <app>`: hook local-agent up to an AI app in one step.
+"""`citefind connect <app>`: hook Citefind up to an AI app in one step.
 
 For apps that read an MCP config file (Claude Desktop, Cursor) it prints the
 entry to add, and with ``--write`` adds it to the file itself after saving a
@@ -15,7 +15,8 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-SERVER_NAME = "local-agent"
+SERVER_NAME = "citefind"
+OLD_SERVER_NAME = "local-agent"  # entry written before the rename
 
 TARGETS = {
     "claude-desktop": "Claude Desktop app (MCP)",
@@ -41,7 +42,7 @@ def mcp_command(agent: Optional[str], read_only: bool = False,
                 config_path: Optional[str] = None) -> Dict[str, Any]:
     """The command an MCP client should start. Uses this Python's full path,
     because desktop apps don't see the virtual environment's PATH."""
-    args: List[str] = ["-m", "search.cli"]
+    args: List[str] = ["-m", "citefind.cli"]
     if config_path:
         args += ["--config", str(Path(config_path).expanduser().resolve())]
     args.append("mcp")
@@ -67,7 +68,8 @@ def config_file_for(target: str) -> Optional[Path]:
 
 def add_mcp_server(path: Path, entry: Dict[str, Any], name: str = SERVER_NAME) -> Dict[str, Any]:
     """Add or replace one server in an MCP config file, keeping everything else.
-    Returns {"path", "backup", "replaced"}."""
+    An entry under the old name (local-agent) is removed, so the app does not
+    start two copies. Returns {"path", "backup", "replaced", "removed_old"}."""
     data: Dict[str, Any] = {}
     backup = None
     if path.exists():
@@ -86,12 +88,14 @@ def add_mcp_server(path: Path, entry: Dict[str, Any], name: str = SERVER_NAME) -
     if not isinstance(servers, dict):
         raise SystemExit(f'"mcpServers" in {path} is not an object; nothing was changed.')
     replaced = name in servers
+    removed_old = name == SERVER_NAME and servers.pop(OLD_SERVER_NAME, None) is not None
     servers[name] = entry
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
     os.replace(tmp, path)
-    return {"path": str(path), "backup": str(backup) if backup else None, "replaced": replaced}
+    return {"path": str(path), "backup": str(backup) if backup else None, "replaced": replaced,
+            "removed_old": removed_old}
 
 
 def memory_url(config: Dict[str, Any], agent: Optional[str], host: Optional[str] = None) -> str:
@@ -107,7 +111,7 @@ def python_example(target: str, url: str, agent: Optional[str]) -> str:
     agent_arg = f', agent="{agent}"' if agent else ""
     if target == "anthropic":
         return f'''import anthropic
-from search.memory_client import MemoryClient
+from citefind.memory_client import MemoryClient
 
 memory = MemoryClient("{url.split('/memory')[0]}"{agent_arg})
 client = anthropic.Anthropic()  # reads ANTHROPIC_API_KEY
@@ -129,7 +133,7 @@ print(reply.content[0].text)
         target, "# Set YOUR_MODEL to a model of this provider that supports tool calls.\n")
     return note + f'''import os
 from openai import OpenAI
-from search.memory_client import MemoryClient
+from citefind.memory_client import MemoryClient
 
 memory = MemoryClient("{url.split('/memory')[0]}"{agent_arg})
 client = OpenAI(base_url="{base}", api_key={key})
@@ -166,7 +170,7 @@ def describe(target: str, config: Dict[str, Any], agent: Optional[str], read_onl
         key_note = ("\n  Also set the API key you configured as the tool server's Bearer key."
                     if (config.get("memory", {}) or {}).get("api_key") else "")
         docker_url = url.replace("127.0.0.1", "host.docker.internal").replace("localhost", "host.docker.internal")
-        return ("1. Start the server: local-agent serve --watch\n"
+        return ("1. Start the server: citefind serve --watch\n"
                 "2. In Open WebUI open Settings > Tools (or Admin Settings > Tools), add a tool server with this URL:\n\n"
                 f"     {url}\n\n"
                 "   If Open WebUI runs in Docker, use this URL instead, and add host.docker.internal under\n"
@@ -175,7 +179,7 @@ def describe(target: str, config: Dict[str, Any], agent: Optional[str], read_onl
                 "3. Turn the tools on in a chat. Models that support tool calls (Llama 3.1+, Qwen 2.5+, Mistral...)\n"
                 "   can then search your files, save notes and recall them later." + key_note + "\n")
     if target in TARGETS:
-        return ("1. Start the server: local-agent serve --watch\n"
+        return ("1. Start the server: citefind serve --watch\n"
                 f"2. Use the memory tools from Python{who}:\n\n" + python_example(target, url, agent) +
                 f"\nTool definitions as JSON: {url}/tools?format={'anthropic' if target == 'anthropic' else 'openai'}\n"
                 f"Run a tool call by POSTing {{\"name\": ..., \"arguments\": ...}} to {url}/call\n")
