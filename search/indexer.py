@@ -22,7 +22,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from .config import get_config
+from .config import chunk_sizes, get_config
 from .ids import chunk_id, file_id
 from .model_loader import get_embedding_model, yield_to_queries
 from .ocr import get_ocr_extractor
@@ -67,10 +67,14 @@ class BFSIndexer:
             self.allow_exts |= IMAGE_EXTS
         else:
             self.allow_exts -= IMAGE_EXTS
-        self.max_pdf_pages = idx.get("max_pdf_pages", 50)
+        self.max_pdf_pages = idx.get("max_pdf_pages", 500)
         self.extraction_timeout = idx.get("extraction_timeout", 10)
         self.extraction_workers = int(idx.get("extraction_workers", 0) or 0)
         self.max_file_bytes = int(float(idx.get("max_file_size_mb", 50)) * 1024 * 1024)
+        self.chunk_words, self.chunk_overlap = chunk_sizes(self.config)
+        # Part of every file ID: changing how files are chunked re-indexes them.
+        self.chunk_salt = (f"chunks-v2:{self.chunk_words}:{self.chunk_overlap}:"
+                           f"{int(bool(idx.get('sentence_chunking', True)))}:{self.max_pdf_pages}")
 
         self.stats = IndexStats()
         self._embed_buffer: List[Chunk] = []
@@ -248,7 +252,7 @@ class BFSIndexer:
                 self.stats.files_skipped += 1
                 continue
             mtime, size = int(st.st_mtime), st.st_size
-            fid = file_id(path, mtime, size)
+            fid = file_id(path, mtime, size, self.chunk_salt)
             existing = self.catalog.get_file_row(path)
             if existing and existing["file_id"] == fid:
                 self.stats.files_skipped += 1  # unchanged
@@ -667,88 +671,92 @@ class BFSIndexer:
     def _chunk_text(self, text: str, file_path, file_id: str) -> List[Chunk]:
         """
         Chunk text into overlapping segments with sentence-aware boundaries.
-        
-        Uses sentence boundaries (. ! ?) when possible to avoid mid-sentence splits,
-        falling back to word-based chunking for text without clear sentence structure.
+
+        Each chunk holds at most ``self.chunk_words`` words, which fits what the
+        embedding model reads, so no part of a long document is cut off unseen.
+        Sentences longer than that are split by words.
         """
-        max_tokens = self.config["index"]["max_tokens"]
-        overlap = self.config["index"]["overlap"]
+        max_words, overlap = self.chunk_words, self.chunk_overlap
         use_sentences = self.config["index"].get("sentence_chunking", True)
-        
+
         # Try sentence-aware chunking first (better for prose, docs)
         if use_sentences:
-            chunks = self._chunk_by_sentences(text, file_path, file_id, max_tokens, overlap)
+            chunks = self._chunk_by_sentences(text, file_path, file_id, max_words, overlap)
             if chunks:
                 return chunks
-        
+
         # Fallback: word-based chunking (for code, lists, etc.)
-        return self._chunk_by_words(text, file_path, file_id, max_tokens, overlap)
-    
-    def _chunk_by_sentences(self, text: str, file_path, file_id: str, 
-                           max_tokens: int, overlap: int) -> List[Chunk]:
-        """Chunk text respecting sentence boundaries."""
+        return self._chunk_by_words(text, file_path, file_id, max_words, overlap)
+
+    def _chunk_by_sentences(self, text: str, file_path, file_id: str,
+                            max_words: int, overlap: int) -> List[Chunk]:
+        """Chunk text respecting sentence boundaries, never past ``max_words``."""
         import re
-        # Split on sentence boundaries: . ! ? followed by whitespace or end
+        # Split on sentence boundaries: . ! ? followed by whitespace, or a blank line
         sentence_pattern = re.compile(r'(?<=[.!?])\s+|\n\s*\n')
-        sentences = [s.strip() for s in sentence_pattern.split(text) if s.strip()]
-        
-        if not sentences:
+        pieces: List[List[str]] = []
+        step = max(1, max_words - overlap)
+        for s in sentence_pattern.split(text):
+            words = s.split()
+            if not words:
+                continue
+            if len(words) <= max_words:
+                pieces.append(words)
+            else:
+                # A "sentence" longer than a chunk (tables, PDFs without
+                # punctuation): cut it into overlapping word windows.
+                for i in range(0, len(words), step):
+                    pieces.append(words[i:i + max_words])
+                    if i + max_words >= len(words):
+                        break
+
+        if not pieces:
             return []
-        
-        chunks = []
-        current_chunk_sentences = []
-        current_length = 0
-        overlap_sentences = max(1, overlap // 50)  # Overlap ~50 words per sentence
-        chunk_idx = 0
-        
-        for sentence in sentences:
-            sentence_words = len(sentence.split())
-            
-            if current_length + sentence_words > max_tokens and current_chunk_sentences:
-                # Save current chunk
-                chunk_text = ' '.join(current_chunk_sentences)
-                chunk = self._create_chunk(chunk_text, file_path, file_id, chunk_idx)
-                chunks.append(chunk)
-                chunk_idx += 1
-                
-                # Keep last N sentences for overlap
-                overlap_count = min(overlap_sentences, len(current_chunk_sentences))
-                current_chunk_sentences = current_chunk_sentences[-overlap_count:]
-                current_length = sum(len(s.split()) for s in current_chunk_sentences)
-            
-            current_chunk_sentences.append(sentence)
-            current_length += sentence_words
-        
-        if current_chunk_sentences:
-            chunk_text = ' '.join(current_chunk_sentences)
-            chunk = self._create_chunk(chunk_text, file_path, file_id, chunk_idx)
-            chunks.append(chunk)
-        
+
+        chunks: List[Chunk] = []
+        current: List[List[str]] = []
+        length = 0
+        word_pos = 0  # word offset of the first word in `current`
+        for words in pieces:
+            if current and length + len(words) > max_words:
+                chunks.append(self._create_chunk(
+                    ' '.join(w for p in current for w in p), file_path, file_id, len(chunks),
+                    token_start=word_pos, token_end=word_pos + length))
+                # Carry trailing sentences into the next chunk, up to `overlap` words.
+                keep: List[List[str]] = []
+                kept = 0
+                for p in reversed(current):
+                    if kept + len(p) > overlap or kept + len(p) + len(words) > max_words:
+                        break
+                    keep.insert(0, p)
+                    kept += len(p)
+                word_pos += length - kept
+                current, length = keep, kept
+            current.append(words)
+            length += len(words)
+
+        if current:
+            chunks.append(self._create_chunk(
+                ' '.join(w for p in current for w in p), file_path, file_id, len(chunks),
+                token_start=word_pos, token_end=word_pos + length))
         return chunks
-    
+
     def _chunk_by_words(self, text: str, file_path, file_id: str,
-                        max_tokens: int, overlap: int) -> List[Chunk]:
-        """Fallback: chunk by word count (original behavior)."""
+                        max_words: int, overlap: int) -> List[Chunk]:
+        """Fallback: chunk by word count."""
         words = text.split()
         chunks = []
         i = 0
-        chunk_idx = 0
-        
+        step = max(1, max_words - overlap)
         while i < len(words):
-            chunk_words = words[i:i + max_tokens]
-            chunk_text = ' '.join(chunk_words)
-            
-            if not chunk_text.strip():
+            chunk_words = words[i:i + max_words]
+            chunks.append(self._create_chunk(' '.join(chunk_words), file_path, file_id, len(chunks),
+                                             token_start=i, token_end=i + len(chunk_words)))
+            if i + max_words >= len(words):
                 break
-            
-            chunk = self._create_chunk(chunk_text, file_path, file_id, chunk_idx,
-                                       token_start=i, token_end=i + len(chunk_words))
-            chunks.append(chunk)
-            chunk_idx += 1
-            i += max_tokens - overlap
-        
+            i += step
         return chunks
-    
+
     def _create_chunk(self, chunk_text: str, file_path, file_id: str, chunk_idx: int,
                       token_start: int = 0, token_end: int = None, mtime: int = None) -> Chunk:
         """Create a Chunk object with metadata."""
