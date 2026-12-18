@@ -69,7 +69,7 @@ The sample papers are invented for the demo. Then point it at your own files:
 ```bash
 citefind index ~/Papers                  # read a folder once
 citefind find "sleep and memory"         # search from the terminal
-citefind serve --watch                   # web UI on 127.0.0.1:8000, kept in sync as files change
+citefind serve --watch                   # web UI on 127.0.0.1:8000: add files or folders, kept in sync
 citefind zotero                          # or index the PDFs in your Zotero library
 ```
 

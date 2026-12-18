@@ -319,3 +319,40 @@ def test_index_command_remembers_named_folders(config_file, docs):
     assert main(["index", str(other)]) == 0
     saved = json.loads(watched_folders_file(get_config()).read_text())["folders"]
     assert str(other.resolve()) in saved
+
+
+def test_watching_one_file_ignores_its_neighbours(config, docs):
+    from citefind.watcher import LiveIndexer
+
+    config.setdefault("watch", {}).update({"debounce_seconds": 0.1, "rescan_minutes": 0, "use_polling": True})
+    # The folder was indexed before; now only one file in it is watched.
+    run_complete_index([str(docs)], config=config)
+    pasta = docs / "recipes" / "pasta.txt"
+    bread = docs / "recipes" / "bread.md"
+    live = LiveIndexer([], config=config).start(initial_scan=False)
+    try:
+        assert live.add_root(str(pasta)) is True
+        assert live.covers(str(pasta)) and not live.covers(str(bread))
+        bread.unlink()
+        _, catalog = create_storage(config)
+        assert _wait_for(lambda: live.status()["last_scan"] is not None)
+        time.sleep(1.5)  # give the polling watcher time to see the delete
+        # The neighbour is outside what is watched, so the index keeps it.
+        assert catalog.is_indexed_path(str(bread))
+        assert catalog.is_indexed_path(str(pasta))
+    finally:
+        live.stop()
+
+
+def test_empty_watcher_reads_nothing(config, docs):
+    from citefind.watcher import LiveIndexer
+
+    config.setdefault("watch", {}).update({"debounce_seconds": 0.1, "rescan_minutes": 0.001, "use_polling": True})
+    live = LiveIndexer([], config=config).start(initial_scan=True)
+    try:
+        time.sleep(0.5)
+        _, catalog = create_storage(config)
+        assert catalog.get_file_stats()["total_files"] == 0
+        assert live.status()["running"] and live.status()["progress"] is None
+    finally:
+        live.stop()

@@ -70,16 +70,22 @@ Start the web UI with `--watch`, or run `citefind watch` on its own, and the
 index follows your folders as they change:
 
 ```bash
-citefind serve --watch                    # watches the folders you chose
-citefind watch ~/Documents ~/Downloads    # same, without the web UI
+citefind serve --watch                    # web UI; you add files and folders there
+citefind watch ~/Documents ~/Downloads    # watch these, without the web UI
 ```
 
-It only watches folders you chose: ones you indexed by name (`citefind index
-<folder>` or the web UI) and `index.paths` from your config file. On a new
-install with no config file nothing is indexed until you pick a folder in the
-web UI, and that folder is kept up to date from then on.
+`serve --watch` starts empty and reads nothing on its own. Type the path of a
+file or a folder in the box under the search bar and press Index: it is
+indexed, and kept up to date from then on while the server runs.
 
-The first pass reads every document once, so on a large Documents folder it
+Folders you indexed before (in an earlier session, with `citefind index`, or
+from `index.paths` in your config file) stay searchable, but they are not read
+again or watched until you add them. The web UI lists them under the box with
+their file counts, so adding one again is a click. That pass skips every file
+whose size and modified time did not change, so it only reads what is new or
+changed. `citefind watch` with no folders named watches these same folders.
+
+The first pass over a folder reads every document once, so on a large folder it
 takes a while. A progress bar under the search box shows how many files have
 been read and indexed and which file is being read, and the terminal prints the
 same every few seconds and a summary when the index is up to date. Search works
