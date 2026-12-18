@@ -54,6 +54,9 @@ pymupdf = ["PyMuPDF>=1.23"]
 synonyms = ["nltk>=3.8"]
 ai-labels = ["ollama>=0.1"]
 rtf = ["striprtf>=0.0.26"]
+# Faster OCR backends for GPUs; pick one with index.ocr_backend in config.yaml
+paddleocr = ["paddlepaddle>=2.5.0", "paddleocr>=2.7.0"]
+easyocr = ["easyocr>=1.7.0"]
 # The MCP server is now always installed. This empty extra keeps
 # pip install "citefind[mcp]" working for older instructions.
 mcp = []
@@ -74,6 +77,10 @@ Changelog = "https://github.com/Warlord437/Context-Based-File-Search/blob/main/C
 # (python -m search.cli mcp) keep working.
 packages = ["citefind", "search", "citefind.demo_docs", "citefind.demo_papers", "citefind.eval_sets", "citefind.web", "citefind.web.static",
             "citefind.web.static.css", "citefind.web.static.js"]
+
+[tool.setuptools.package-dir]
+# The old "search" package lives in compat/ so it stays out of the way.
+search = "compat/search"
 
 [tool.setuptools.dynamic]
 version = { attr = "citefind.__version__" }

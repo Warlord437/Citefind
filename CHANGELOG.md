@@ -19,6 +19,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - README links and images use full addresses, so they work on the PyPI page.
 - CI builds the package and checks how PyPI will show it on every pull request.
 
+### Tidied
+
+- The README is now a short overview, about a quarter of its old length. The
+  details moved to guides: `docs/USAGE.md` (commands, live updates, web UI,
+  configuration, troubleshooting), `docs/AI.md` (MCP and memory tools),
+  `docs/RESEARCH.md` (research demo, Zotero, search quality) and
+  `docs/INSTALL.md` (now also moving from local-agent). The roadmap is in
+  `CONTRIBUTING.md`.
+- Fewer files at the top of the repo. The old `search` package moved to
+  `compat/search` (still installed, so `python -m search.cli` works),
+  `citefind.sh` and the sample paper maker moved to `scripts/`, and the
+  `requirements-ocr-ai.txt` choices are now the `paddleocr` and `easyocr`
+  extras.
+- Removed `requirements.txt` (it only installed the package), the
+  `local-agent.sh` and `local-agent/cli.py` checkout scripts (the
+  `local-agent` command still works), and the old development notes in
+  `docs/history`, which described code that has since changed. They are
+  still in the git history.
+- Fixed the Python example for the memory client, which imported from the old
+  `search` package name.
+
 ### Added
 - Paper details in results. Each result can show the paper's title, authors
   and year, and citations read "Okafor et al. 2021, p. 3" when the authors and

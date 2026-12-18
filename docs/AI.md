@@ -1,0 +1,151 @@
+# Citefind for AI assistants and agents
+
+Any AI assistant or agent can search your indexed files and keep its own notes through Citefind, on your computer. Install it with `pip install citefind` (see [INSTALL.md](INSTALL.md)) and index a folder first.
+
+## Use it from AI assistants (MCP)
+
+Citefind can be the file memory of an AI assistant. `citefind mcp` runs a
+[Model Context Protocol](https://modelcontextprotocol.io) server with these
+file tools, plus the memory tools described in
+[Memory for any AI model](#memory-for-any-ai-model):
+
+| Tool | What it does |
+| --- | --- |
+| `search_files` | Hybrid search, with optional file type and folder filters. Each hit has a citation such as `paper.pdf, p. 5` and the sentence that matched |
+| `cite_sources` | Answers a question with exact quotes from your files, each with its file and page, so the AI can cite instead of paraphrase |
+| `read_file` | Text of a file that is in the index |
+| `list_folders` | The folder tree with counts, sizes and file types |
+| `index_status` | How much is indexed and whether live updates are on |
+
+`citefind connect claude-desktop --write` sets it up for you. To do it by
+hand, add it to your client. For Claude Desktop, put this in
+`claude_desktop_config.json` (use the full path to `citefind` if your client
+does not see your shell's `PATH`, for example the one `which citefind` prints):
+
+```json
+{
+  "mcpServers": {
+    "citefind": {
+      "command": "citefind",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+```bash
+claude mcp add citefind -- citefind mcp          # Claude Code
+claude mcp add citefind -- uvx citefind mcp      # same, without installing first (needs uv)
+```
+
+If `citefind serve` is running, the MCP server talks to it over HTTP, so the
+assistant sees live updates and the two never fight over the index. Otherwise it
+opens the index itself. It can only read files that are already indexed, and
+nothing leaves your computer unless your AI client sends it.
+
+`citefind mcp --transport streamable-http` serves the same tools over HTTP
+for clients that prefer that.
+
+## Memory for any AI model
+
+Citefind can be the long-term memory of any AI model, from Claude and GPT to
+a Llama running on your laptop. It gives a model memory tools next to its file
+tools, and everything stays on your computer:
+
+| Tool | What it does |
+| --- | --- |
+| `search_memory` | Searches the model's saved notes and your indexed files together, by meaning and by keywords |
+| `save_memory` | Saves a fact or note for later, with optional tags. Saving the same note twice keeps one copy |
+| `forget_memory` | Deletes notes by id |
+| `read_file` | Text of an indexed file that a search found |
+
+Notes live in their own small database (`memory.db` next to the index), so the
+file index is never changed by a model.
+
+![Connecting Claude Desktop, then saving and recalling notes from the command line](../assets/memory-cli.png)
+
+### Connect an app in one command
+
+```bash
+citefind connect --list                  # the apps it knows
+citefind connect claude-desktop --write  # adds Citefind to Claude Desktop's config
+citefind connect cursor --write          # same for Cursor
+citefind connect claude-code             # prints the `claude mcp add` command
+citefind connect open-webui              # steps and the URL for Open WebUI
+citefind connect ollama                  # a short Python example for Ollama
+```
+
+`--write` keeps your other MCP servers, saves a backup of the old file next to
+it, and refuses to touch a config file it can't read. Without `--write` it only
+prints what it would add. Restart the app afterwards.
+
+For Ollama, OpenAI, Groq, LM Studio and the Anthropic API, `connect` prints a
+complete Python example (`citefind connect groq`, `citefind connect
+anthropic`...). They all use the same loop: hand the model the tool
+definitions, run the tool calls it makes against Citefind, send back the
+results.
+
+### Open WebUI and other OpenAPI tool clients
+
+`citefind serve` also serves the memory tools as an OpenAPI tool server at
+`http://127.0.0.1:8000/memory`. In Open WebUI, add that URL under Settings >
+Tools and turn the tools on in a chat. The interactive API docs are at
+`http://127.0.0.1:8000/memory/docs`.
+
+### One memory space per agent
+
+Each agent can have its own notes, so a coding assistant and a research agent
+don't mix their memories. The agent comes from the URL or the command line:
+
+```bash
+citefind connect claude-desktop --agent research --write
+citefind mcp --agent coder
+# OpenAPI tool server for one agent:
+#   http://127.0.0.1:8000/memory/agent/research
+```
+
+All agents still search the same file index. `citefind connect
+claude-desktop --read-only` gives an app search and read only, with no saving
+or forgetting.
+
+### From your own code
+
+`citefind/memory_client.py` is a small client with no extra dependencies:
+
+```python
+from citefind.memory_client import MemoryClient
+
+memory = MemoryClient("http://127.0.0.1:8000", agent="research")
+tools = memory.tools("openai")     # or "anthropic"
+# ...pass `tools` to the model, then for each tool call it makes:
+# results = memory.openai_results(message.tool_calls)
+memory.save("The client prefers quarterly reports", tags=["work"])
+print(memory.search("what does the client want"))
+```
+
+There is also a JSON API on the same URLs: `POST /memory/search`,
+`POST /memory/save`, `POST /memory/forget`, `GET /memory/notes`,
+`GET /memory/read-file`, `GET /memory/tools?format=openai|anthropic` and
+`POST /memory/call`.
+
+### From the command line
+
+```bash
+citefind memory save "Rent goes up to 1,450 in March" --tags home
+citefind memory search "how much is rent"
+citefind memory list --agent research
+citefind memory forget 4f9c2a1b7d3e8a60   # an id from list or search
+citefind memory agents
+```
+
+### Keeping it private
+
+The memory server has the same rules as the web UI: it listens on `127.0.0.1`
+and refuses other host names. If something else on your computer shouldn't be
+able to use it, set an API key with `memory.api_key` in `config.yaml` or the
+`CITEFIND_API_KEY` environment variable. Clients then send it as
+`Authorization: Bearer <key>`, and `MemoryClient` and the MCP server read
+`CITEFIND_API_KEY` by themselves. A cloud model such as Claude or GPT sees what its
+tool calls return, so only the search results and notes it asks for leave your
+computer, through your AI client. A local model keeps all of it on your
+machine.
