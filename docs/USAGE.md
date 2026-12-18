@@ -70,9 +70,14 @@ Start the web UI with `--watch`, or run `citefind watch` on its own, and the
 index follows your folders as they change:
 
 ```bash
-citefind serve --watch                    # watches index.paths and folders you index
+citefind serve --watch                    # watches the folders you chose
 citefind watch ~/Documents ~/Downloads    # same, without the web UI
 ```
+
+It only watches folders you chose: ones you indexed by name (`citefind index
+<folder>` or the web UI) and `index.paths` from your config file. On a new
+install with no config file nothing is indexed until you pick a folder in the
+web UI, and that folder is kept up to date from then on.
 
 The first pass reads every document once, so on a large Documents folder it
 takes a while. A progress bar under the search box shows how many files have
@@ -155,7 +160,7 @@ The settings people change most:
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `index.paths` | `[~/Documents]` | Folders `citefind index` uses when you don't name any |
+| `index.paths` | `[~/Documents]` | Folders `citefind index` uses when you don't name any. Watched only when set in your config file or already indexed |
 | `index.allow_exts` | pdf, docx, html, md, txt, rtf | File types to index |
 | `index.exclude_patterns` | `node_modules`, `.git`, hidden folders... | Globs matched inside each indexed folder |
 | `index.max_file_size_mb` | `50` | Bigger files are skipped |

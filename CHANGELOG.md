@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `citefind serve --watch` and `citefind watch` only watch folders you chose:
+  folders you indexed by name (`citefind index <folder>` or the web UI) and
+  `index.paths` set in your config file. On a new install with no config file
+  they no longer start indexing `~/Documents` on their own; the first folder
+  you index in the web UI is watched from then on. `serve --watch` prints which
+  folders it keeps up to date.
+
 ### Security
 
 - Requests from other machines now need the API key (`memory.api_key` or

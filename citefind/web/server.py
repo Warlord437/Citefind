@@ -50,7 +50,8 @@ def start_watcher(roots: Optional[List[str]] = None):
     config = get_config()
     roots = roots or load_watch_roots(config)
     if not roots:
-        raise ValueError("No folders to watch: set index.paths in config.yaml or index a folder first")
+        raise ValueError("no folder chosen yet. Index a folder from the web UI and it is "
+                         "watched from then on, or set index.paths in config.yaml")
     _watcher = LiveIndexer(roots, config, on_progress=console_progress()).start()
     return _watcher
 
@@ -304,6 +305,15 @@ def start_index(request: IndexRequest) -> Dict[str, Any]:
             raise HTTPException(status_code=400, detail="Path must be a folder")
 
         watcher = get_watcher()
+        if watcher is None and get_config().get("watch", {}).get("enabled"):
+            # Watching is on but nothing was chosen at start: this is the
+            # first folder, so watch it from now on.
+            from citefind.watcher import remember_watch_root
+            remember_watch_root(get_config(), str(resolved))
+            start_watcher([str(resolved)])
+            return {"status": "queued", "path": str(resolved), "watching": True,
+                    "files_processed": 0, "files_skipped": 0, "files_removed": 0,
+                    "chunks_created": 0, "errors": 0, "duration_seconds": 0}
         if watcher is not None:
             # Index in the background and keep the folder up to date from now on.
             from citefind.watcher import remember_watch_root

@@ -228,8 +228,14 @@ def load_config(config_path: Optional[str] = None) -> Dict[str, Any]:
         config = _deep_merge(config, file_config)
         base_dir = path.parent
         config["_config_file"] = str(path)
+        # True when the user picked index.paths themselves. The built-in
+        # default (~/Documents) is only a suggestion for `citefind index`; the
+        # folder watcher doesn't start indexing it unasked.
+        index_section = file_config.get("index")
+        config["_index_paths_chosen"] = isinstance(index_section, dict) and "paths" in index_section
     else:
         config["_config_file"] = None
+        config["_index_paths_chosen"] = False
 
     config = _apply_env_overrides(config)
     return _resolve_paths(config, base_dir)

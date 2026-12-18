@@ -131,3 +131,26 @@ def test_watch_start_and_stop(client, docs):
     assert r.json()["status"] == "queued"
     assert client.post("/api/watch/stop").json()["running"] is False
     assert client.post("/api/watch/start", json={"paths": [str(docs / "nope")]}).status_code == 400
+
+
+def test_serve_watch_indexes_nothing_until_a_folder_is_chosen(config_file, docs, tmp_path, monkeypatch):
+    import yaml
+
+    plain = tmp_path / "plain.yaml"
+    plain.write_text(yaml.safe_dump({"qdrant": {"mode": "embedded"}, "paths": {"store": str(tmp_path / "store")}}))
+    monkeypatch.setenv("CITEFIND_CONFIG", str(plain))
+    monkeypatch.setenv("CITEFIND_WATCH_ENABLED", "1")
+    from citefind.web.server import app, get_watcher, stop_watcher
+
+    try:
+        with TestClient(app) as c:
+            # Nothing was chosen, so nothing is watched or indexed at start.
+            assert get_watcher() is None
+            assert c.get("/api/watch").json()["running"] is False
+            # The first folder picked in the web UI is indexed and watched.
+            r = c.post("/api/index", json={"path": str(docs)})
+            assert r.status_code == 200, r.text
+            assert r.json()["watching"] is True
+            assert get_watcher() is not None
+    finally:
+        stop_watcher()
