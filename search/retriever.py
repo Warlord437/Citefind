@@ -170,9 +170,20 @@ class HybridRetriever:
             
             if not clean_query:
                 return {}
-            
-            # Search FTS5
-            results = self.catalog.fts_search(clean_query, lex_k)
+
+            # Leave out words like "does" and "the": a question such as "does the
+            # retina regenerate" should not need every word to be in the text.
+            from .snippets import _STOPWORDS
+            terms = clean_query.split()
+            content = [t for t in terms if t not in _STOPWORDS] or terms
+
+            # Search FTS5: chunks with every word first; if that finds little,
+            # chunks with any of the words, ranked by how well they match.
+            results = self.catalog.fts_search(" ".join(content), lex_k)
+            if len(results) < 5 and len(content) > 1:
+                seen = {cid for cid, _ in results}
+                results += [r for r in self.catalog.fts_search(" ".join(content), lex_k, any_term=True)
+                            if r[0] not in seen]
             
             # Convert to candidate dict with normalized scores
             candidates = {}
@@ -270,7 +281,10 @@ class HybridRetriever:
                 text=chunk_text,
                 score=final_score,
                 score_breakdown=score_breakdown,
-                chunk_idx=chunk_meta["idx"]
+                chunk_idx=chunk_meta["idx"],
+                page_start=chunk_meta.get("page_start"),
+                page_end=chunk_meta.get("page_end"),
+                page_breaks=chunk_meta.get("page_breaks"),
             )
             
             scored_chunks.append(scored_chunk)

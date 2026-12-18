@@ -11,7 +11,7 @@ from typing import Dict, Any, Optional
 from .config import get_config
 from .retriever import create_retriever
 from .types import SearchHit, SearchOptions
-from .snippets import make_snippet, highlight_query, truncate_snippet, clean_snippet
+from .snippets import best_quote, make_snippet, highlight_query, truncate_snippet, clean_snippet
 
 logger = logging.getLogger(__name__)
 
@@ -198,6 +198,16 @@ class SearchAPI:
             if not opts.exact_match:
                 snippet = highlight_query(snippet, query)
         
+        # The quote and the page it is on. A chunk can run across two pages; the
+        # citation names the page of the quoted sentence.
+        quote = best_quote(chunk.text, query) if opts.include_snippets else ""
+        page_start = getattr(chunk, "page_start", None)
+        page_end = getattr(chunk, "page_end", None)
+        if quote and page_start and hasattr(chunk, "page_at"):
+            pos = chunk.text.find(quote.strip(".").strip())
+            if pos >= 0:
+                page_start = page_end = chunk.page_at(len(chunk.text[:pos].split()))
+
         # Determine file type (enables filtering by file_type in search)
         file_type = "unknown"
         if chunk.path:
@@ -227,7 +237,10 @@ class SearchAPI:
             snippet=snippet,
             context_range=context_range,
             file_id=chunk.file_id,
-            chunk_idx=chunk.chunk_idx
+            chunk_idx=chunk.chunk_idx,
+            page_start=page_start,
+            page_end=page_end,
+            quote=quote,
         )
     
     def _generate_cache_key(self, query: str, k: int, page: int, per_page: int, opts: Dict[str, Any]) -> str:

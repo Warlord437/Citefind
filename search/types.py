@@ -2,8 +2,19 @@
 Data contracts and type definitions for the hybrid search system.
 """
 
+import re
 from dataclasses import dataclass
-from typing import List, Dict, Any, Tuple
+from typing import List, Dict, Any, Optional, Tuple
+
+def format_citation(path: str, page_start: Optional[int] = None, page_end: Optional[int] = None) -> str:
+    """File name plus page, for example "paper.pdf, p. 12" or "paper.pdf, pp. 12-13"."""
+    name = re.split(r"[/\\]", path)[-1] if path else ""
+    if not page_start:
+        return name
+    if page_end and page_end != page_start:
+        return f"{name}, pp. {page_start}-{page_end}"
+    return f"{name}, p. {page_start}"
+
 
 @dataclass
 class Chunk:
@@ -17,6 +28,10 @@ class Chunk:
     mtime: int
     sha256: str
     idx: int = 0
+    page_start: Optional[int] = None  # first PDF page this chunk comes from (1-based)
+    page_end: Optional[int] = None
+    # Word offsets in ``text`` where the next page begins (one per page break).
+    page_breaks: Optional[List[int]] = None
 
 @dataclass
 class ScoreBreakdown:
@@ -39,6 +54,27 @@ class SearchHit:
     context_range: Tuple[int, int]
     file_id: str
     chunk_idx: int = 0
+    page_start: Optional[int] = None
+    page_end: Optional[int] = None
+    quote: str = ""  # the sentence that best answers the query, word for word
+
+    @property
+    def citation(self) -> str:
+        """Short citation such as "paper.pdf, p. 12"."""
+        return format_citation(self.path, self.page_start, self.page_end)
+
+def hit_brief(hit: "SearchHit") -> Dict[str, Any]:
+    """The fields an AI tool needs from a hit: where, which page, and the quote."""
+    out: Dict[str, Any] = {"path": hit.path, "score": round(hit.score, 3), "file_type": hit.file_type,
+                           "snippet": hit.snippet, "citation": hit.citation}
+    if hit.page_start:
+        out["page"] = hit.page_start
+        if hit.page_end and hit.page_end != hit.page_start:
+            out["page_end"] = hit.page_end
+    if hit.quote:
+        out["quote"] = hit.quote
+    return out
+
 
 @dataclass
 class FileMeta:
@@ -59,6 +95,15 @@ class ScoredChunk:
     score: float
     score_breakdown: ScoreBreakdown
     chunk_idx: int = 0
+    page_start: Optional[int] = None
+    page_end: Optional[int] = None
+    page_breaks: Optional[List[int]] = None
+
+    def page_at(self, word_offset: int) -> Optional[int]:
+        """The page of the word at ``word_offset`` in this chunk's text."""
+        if not self.page_start:
+            return None
+        return self.page_start + sum(1 for b in (self.page_breaks or []) if b <= word_offset)
 
 @dataclass
 class SearchOptions:

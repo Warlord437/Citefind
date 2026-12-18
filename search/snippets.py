@@ -139,3 +139,56 @@ if __name__ == "__main__":
     
     highlighted = highlight_query(snippet, test_query)
     print(f"Highlighted: {highlighted}")
+
+
+_SENTENCE_END = re.compile(r'(?<=[.!?])\s+')
+_WORD = re.compile(r"[\w'-]+")
+
+
+def _term_hits(sentence: str, terms: List[str]) -> int:
+    """How many query terms appear in the sentence. A term matches a word that
+    shares its first five letters, so "regenerate" finds "regeneration"."""
+    words = [w.lower() for w in _WORD.findall(sentence)]
+    hits = 0
+    for t in terms:
+        stem = t[:5] if len(t) >= 5 else None
+        if any(w == t or (stem and w.startswith(stem)) for w in words):
+            hits += 1
+    return hits
+
+
+def best_quote(chunk_text: str, query: str, max_chars: int = 320) -> str:
+    """The sentence (or two short ones) in a chunk that best matches the query,
+    copied word for word, so an answer can quote its source exactly.
+
+    Returns "" when no sentence shares a word with the query.
+    """
+    if not chunk_text or not query:
+        return ""
+    terms = [t for t in (_WORD.findall(w)[0] for w in _terms(query.lower()) if _WORD.findall(w))]
+    if not terms:
+        return ""
+    sentences = [s.strip() for s in _SENTENCE_END.split(chunk_text) if s.strip()]
+    best, best_hits = -1, 0
+    for i, s in enumerate(sentences):
+        h = _term_hits(s, terms)
+        if h > best_hits:
+            best, best_hits = i, h
+    if best < 0:
+        return ""
+    quote = sentences[best]
+    # A very short sentence ("See Table 2.") reads better with the next one.
+    if len(quote) < 60 and best + 1 < len(sentences):
+        quote = f"{quote} {sentences[best + 1]}"
+    if len(quote) <= max_chars:
+        return quote
+    # Too long (often a PDF table with no full stops): cut around the first match.
+    words = quote.split()
+    first = next((i for i, w in enumerate(words) if _term_hits(w, terms)), 0)
+    start = max(0, first - 15)
+    out = []
+    for w in words[start:]:
+        if len(" ".join(out + [w])) > max_chars - 6:
+            break
+        out.append(w)
+    return ("..." if start > 0 else "") + " ".join(out) + "..."
