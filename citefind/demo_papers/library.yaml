@@ -1,7 +1,7 @@
 # Sample papers for `citefind demo --papers`.
 #
 # The studies, authors, journals and numbers below are invented for the demo.
-# They are not real research. tools/make_demo_papers.py turns each entry into
+# They are not real research. scripts/make_demo_papers.py turns each entry into
 # the PDF next to this file, one page per item in `pages`, and the demo builds
 # a small Zotero library from the same entries.
 papers:

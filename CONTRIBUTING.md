@@ -59,17 +59,21 @@ citefind/          the engine
   api.py           search API with paging and caching
   browser_indexer.py, ocr.py, snippets.py, validation.py, ...
   web/             FastAPI server, GraphQL metrics and the static web UI
-search/            old package name, kept for one release (python -m search.cli)
+  demo_docs/, demo_papers/, eval_sets/   sample files and questions for demo and eval
 tests/             pytest suite
-docs/              longer docs; docs/history holds old development notes
+docs/              guides: install, usage, AI connections, research, architecture
+scripts/           maintainer scripts (citefind.sh runner, sample paper maker)
+compat/search/     old package name, kept for one release (python -m search.cli)
+assets/            images used by the README
+install.sh         installs from a checkout into its own virtual environment
 ```
 
 ## Making a change
 
 1. Create a branch: `git checkout -b fix/short-description`.
 2. Make the change and add or update tests for it.
-3. If you change a command, option or config key, update `README.md` and
-   `config.yaml.example` (a test checks that every key in the example exists).
+3. If you change a command, option or config key, update the guide in `docs/`
+   (and `README.md` if it shows it) and `config.yaml.example` (a test checks that every key in the example exists).
 4. Add a line to `CHANGELOG.md` under **Unreleased**.
 5. Run `ruff check .` and `pytest`, then open a pull request and fill in the
    template.
@@ -90,6 +94,20 @@ optional extra, like PyMuPDF.
 - Follow the existing code; `ruff` settings are in `pyproject.toml`.
 - User-facing messages should say what went wrong and what to do about it.
 - Don't log file contents. Paths are fine at debug level.
+
+## Roadmap and help wanted
+
+These are the next things that would make Citefind better. Pull requests
+are welcome, and the [issue tracker](https://github.com/Warlord437/Context-Based-File-Search/issues)
+is the place to suggest more.
+
+- MCP tools that write, such as tagging or moving files, behind a confirmation.
+- Read spreadsheets, slides and old `.doc` files.
+- Ship the web UI's fonts and 3D library with the package, so it works fully offline.
+- Pick the quote from the best sentences across a whole paper, not only the
+  best matching passage, so broad questions quote the result instead of the
+  abstract.
+- A menu bar or tray app for macOS and Windows.
 
 ## Releases
 

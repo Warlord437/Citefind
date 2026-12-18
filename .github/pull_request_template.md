@@ -10,5 +10,5 @@
 
 - [ ] `ruff check .` and `pytest` pass
 - [ ] Tests added or updated for behaviour changes
-- [ ] README / config.yaml.example updated if options or commands changed
+- [ ] Docs (README or docs/) and config.yaml.example updated if options or commands changed
 - [ ] CHANGELOG.md updated under "Unreleased"
