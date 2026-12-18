@@ -7,7 +7,7 @@
 
 ## Overview
 
-Local-Agent stores document chunks as vectors in Qdrant. Each chunk is a 384-dimensional embedding. Similar documents cluster together in this space—so you can explore how your files relate to each other and visualize them in the Qdrant dashboard.
+Citefind stores document chunks as vectors in Qdrant. Each chunk is a 384-dimensional embedding. Similar documents cluster together in this space—so you can explore how your files relate to each other and visualize them in the Qdrant dashboard.
 
 ---
 
@@ -36,7 +36,7 @@ Local-Agent stores document chunks as vectors in Qdrant. Each chunk is a 384-dim
 ### Qdrant API Fix
 - **Before**: Used deprecated `client.search()` → caused `'QdrantClient' object has no attribute 'search'`.  
 - **After**: Uses `client.query_points()` (current API in qdrant-client 1.7+).  
-- **Files**: `search/storage.py`
+- **Files**: `citefind/storage.py`
 
 ### Payload for Visualization
 Each indexed chunk now stores a **text snippet** in its payload so you can preview content in the dashboard:
@@ -49,7 +49,7 @@ Each indexed chunk now stores a **text snippet** in its payload so you can previ
 | `idx` | Chunk index within file |
 | `text` | First 500 chars of chunk text (for preview) |
 
-**Files**: `search/indexer.py` – payload extended with `text`.
+**Files**: `citefind/indexer.py` – payload extended with `text`.
 
 ---
 
@@ -120,8 +120,8 @@ After the payload update, existing points will not have the `text` field until y
 
 ```bash
 # Reset and re-index
-local-agent reset-db
-local-agent bfs-index ~/Documents --max-items 1000
+citefind reset-db
+citefind bfs-index ~/Documents --max-items 1000
 ```
 
 ---
@@ -130,6 +130,6 @@ local-agent bfs-index ~/Documents --max-items 1000
 
 | File | Purpose |
 |------|---------|
-| `search/storage.py` | Vector search via `query_points` |
-| `search/indexer.py` | Payload with `text` snippet |
+| `citefind/storage.py` | Vector search via `query_points` |
+| `citefind/indexer.py` | Payload with `text` snippet |
 | `requirements.txt` | `qdrant-client>=1.7.0` for compatibility |

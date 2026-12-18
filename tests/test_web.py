@@ -3,12 +3,12 @@ import pytest
 pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient  # noqa: E402
 
-from search.indexer import run_complete_index  # noqa: E402
+from citefind.indexer import run_complete_index  # noqa: E402
 
 
 @pytest.fixture
 def client(config, docs):
-    from web.server import app
+    from citefind.web.server import app
 
     with TestClient(app) as c:
         yield c

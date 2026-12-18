@@ -1,11 +1,29 @@
 # 📝 Changelog
 
-All notable changes to Local-Agent will be documented in this file.
+All notable changes to Citefind (formerly Local-Agent) will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+### Renamed
+- Local-Agent is now **Citefind**, a private research memory: it finds the
+  exact quote and page in your own files and gives any AI model cited answers
+  from them. The command is `citefind`, the Python package is `citefind`, the
+  per-user folder is `~/.citefind`, environment variables start with
+  `CITEFIND_`, and the AI app entry made by `connect` is called `citefind`.
+- Nothing breaks for one release: the `local-agent` command still works and
+  prints a short note, `LA_*`, `LOCAL_AGENT_HOME` and `LOCAL_AGENT_CONFIG`
+  still work (new names win when both are set), an existing `~/.local-agent`
+  folder keeps being used when `~/.citefind` does not exist, and AI app
+  entries that run `python -m search.cli mcp` still start. `citefind connect
+  ... --write` replaces the old `local-agent` entry. The old names will be
+  removed in the next release.
+- The vector collection keeps its old name, so existing indexes load without
+  re-indexing.
+- The web UI, README, landing page, screenshots, demo GIF, banner and social
+  preview use the new name.
 
 ### Fixed
 - Quotes no longer break at abbreviations ("Dr. Okafor", "et al."), and when

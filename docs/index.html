@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Local-Agent: search your own files by meaning</title>
-<meta name="description" content="Local-Agent is a free, open source search tool that finds your documents by meaning, not just keywords. It runs entirely on your computer.">
-<meta property="og:title" content="Local-Agent: search your own files by meaning">
-<meta property="og:description" content="Free, open source, private. Hybrid semantic and keyword search over your own PDFs, notes and documents, running on your computer.">
+<title>Citefind: private research memory with page citations</title>
+<meta name="description" content="Citefind is a free, open source research memory. It finds the exact quote and page in your own PDFs and documents, and gives any AI model cited answers from them. It runs entirely on your computer.">
+<meta property="og:title" content="Citefind: private research memory with page citations">
+<meta property="og:description" content="Free, open source, private. Find the exact quote and page in your own PDFs, notes and documents, and give any AI model cited answers from them.">
 <meta property="og:image" content="https://warlord437.github.io/Context-Based-File-Search/social-preview.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="logo.svg" type="image/svg+xml">
@@ -101,7 +101,7 @@
 <body>
 <div class="wrap">
   <nav>
-    <a class="brand" href="#"><img src="logo.svg" alt="">Local-Agent</a>
+    <a class="brand" href="#"><img src="logo.svg" alt="">Citefind</a>
     <div class="links">
       <a href="#try">Try it</a>
       <a href="#how">How it works</a>
@@ -112,9 +112,9 @@
 
   <header class="hero">
     <div class="pill">Free and open source · MIT licensed</div>
-    <h1>Search your own files<br><span>by meaning</span></h1>
-    <p class="lead">You remember what the document was about, not what you named it. Local-Agent finds it from a plain
-      question, and runs entirely on your computer.</p>
+    <h1>Find the exact quote<br><span>and the page</span></h1>
+    <p class="lead">You remember what you read, not where. Citefind finds the passage in your own papers and files
+      from a plain question, shows the page to cite, and gives any AI model the same cited answers. It runs entirely on your computer.</p>
     <div class="cta">
       <a class="btn primary" href="#try">Try it in a minute</a>
       <a class="btn" href="https://github.com/Warlord437/Context-Based-File-Search">View on GitHub</a>
@@ -128,15 +128,15 @@
 cd Context-Based-File-Search
 python3 -m venv .venv &amp;&amp; source .venv/bin/activate
 pip install -e .
-local-agent demo">Copy</button>
+citefind demo">Copy</button>
       </div>
 <pre><span class="p">$ </span>git clone https://github.com/Warlord437/Context-Based-File-Search.git
 <span class="p">$ </span>cd Context-Based-File-Search
 <span class="p">$ </span>python3 -m venv .venv &amp;&amp; source .venv/bin/activate
 <span class="p">$ </span>pip install -e .
-<span class="p">$ </span>local-agent demo          <span class="c"># index 8 sample files and ask them questions</span>
-<span class="p">$ </span>local-agent index ~/Documents
-<span class="p">$ </span>local-agent find "when is my rent due"</pre>
+<span class="p">$ </span>citefind demo          <span class="c"># index 8 sample files and ask them questions</span>
+<span class="p">$ </span>citefind index ~/Documents
+<span class="p">$ </span>citefind find "when is my rent due"</pre>
     </div>
   </header>
 </div>
@@ -169,7 +169,7 @@ local-agent demo">Copy</button>
       <div class="card"><div class="icon">&#8635;</div><h3>Stays up to date</h3>
         <p>Turn on live updates and the index follows your folders. New, changed, moved and deleted files are indexed within seconds, using your operating system's own file events.</p></div>
       <div class="card"><div class="icon">&#9881;</div><h3>A tool for AI assistants</h3>
-        <p>Run <code>local-agent mcp</code> and Claude Desktop, Claude Code or any MCP client can search, read and browse your files, locally.</p></div>
+        <p>Run <code>citefind mcp</code> and Claude Desktop, Claude Code or any MCP client can search, read and browse your files, locally.</p></div>
       <div class="card"><div class="icon">&#9638;</div><h3>See your folders</h3>
         <p>A zoomable map of every indexed folder, sized by file count and colored by file type, with a live feed of what changed.</p></div>
       <div class="card"><div class="icon">&#9729;</div><h3>No server to run</h3>
@@ -208,7 +208,7 @@ local-agent demo">Copy</button>
     <div class="table-wrap">
       <table>
         <tr><th></th><th>Finds by meaning</th><th>Exact words</th><th>Files stay local</th><th>Offline</th><th>Open source</th></tr>
-        <tr class="us"><td>Local-Agent</td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td></tr>
+        <tr class="us"><td>Citefind</td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td></tr>
         <tr><td>Spotlight / Windows Search</td><td class="mid">limited*</td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td><td class="no">no</td></tr>
         <tr><td>grep / ripgrep</td><td class="no">no</td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td></tr>
         <tr><td>Cloud AI assistants with file upload</td><td class="yes">yes</td><td class="mid">partly</td><td class="no">no</td><td class="no">no</td><td class="mid">usually not</td></tr>
@@ -222,7 +222,7 @@ local-agent demo">Copy</button>
   <div class="wrap">
     <h2>Questions</h2>
     <details><summary>Does anything leave my computer?</summary>
-      <p>No. Your files and the index stay in <code>~/.local-agent</code>. The embedding model is downloaded once from Hugging Face.
+      <p>No. Your files and the index stay in <code>~/.citefind</code>. The embedding model is downloaded once from Hugging Face.
         The web UI loads its fonts and 3D graph library from public CDNs; the command line does not.</p></details>
     <details><summary>Which systems does it run on?</summary>
       <p>macOS, Linux and Windows with Python 3.10 or newer. It is tested on Linux and macOS in CI.</p></details>
@@ -238,7 +238,7 @@ local-agent demo">Copy</button>
 
 <footer>
   <div class="wrap">
-    <span>Local-Agent · MIT licensed</span>
+    <span>Citefind · MIT licensed</span>
     <span><a href="https://github.com/Warlord437/Context-Based-File-Search">GitHub</a> ·
       <a href="https://github.com/Warlord437/Context-Based-File-Search/issues">Issues</a> ·
       <a href="https://github.com/Warlord437/Context-Based-File-Search/blob/main/CHANGELOG.md">Changelog</a></span>

@@ -96,7 +96,7 @@ class QdrantStore:
             msg = str(e)
             if "already accessed by another instance" in msg or "lock" in msg.lower():
                 self.init_error = (f"The embedded vector store at {embedded_path} is in use by another "
-                                   "local-agent process (for example the web server or daemon). Stop it "
+                                   "Citefind process (for example the web server or daemon). Stop it "
                                    "first, or run a Qdrant server so several processes can share the index.")
             else:
                 self.init_error = f"Could not open embedded Qdrant storage at {embedded_path}: {e}"
@@ -154,7 +154,7 @@ class QdrantStore:
             if size is not None and size != self.dim:
                 raise RuntimeError(
                     f"Qdrant collection '{self.collection_name}' stores {size}-dimensional vectors but "
-                    f"qdrant.dim is {self.dim}. Use a different collection name or run `local-agent reset-db`."
+                    f"qdrant.dim is {self.dim}. Use a different collection name or run `citefind reset-db`."
                 )
             logger.debug(f"Using existing Qdrant collection: {self.collection_name}")
             return

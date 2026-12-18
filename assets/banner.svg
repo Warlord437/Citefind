@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="380" viewBox="0 0 1200 380" role="img" aria-label="Local-Agent: search your own files by meaning. Private, offline, open source.">
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="380" viewBox="0 0 1200 380" role="img" aria-label="Citefind: private research memory. Exact quotes and pages from your own files, for you and any AI model. Private, offline, open source.">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#0f1222"/>
@@ -41,9 +41,9 @@
   </g>
 
   <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
-    <text x="210" y="122" font-size="58" font-weight="700" fill="#ffffff">Local-Agent</text>
-    <text x="212" y="168" font-size="27" fill="#c9cbe3">Search your own files by meaning, not just keywords.</text>
-    <text x="212" y="204" font-size="22" fill="#8f93b8">Private, runs offline on your computer, free and open source.</text>
+    <text x="210" y="122" font-size="58" font-weight="700" fill="#ffffff">Citefind</text>
+    <text x="212" y="168" font-size="27" fill="#c9cbe3">Private research memory with page citations.</text>
+    <text x="212" y="204" font-size="22" fill="#8f93b8">Exact quotes from your own files, for you and any AI model.</text>
   </g>
 
   <!-- example query -->
@@ -51,8 +51,8 @@
     <rect x="70" y="244" width="700" height="96" rx="14" fill="#0a0c18" stroke="#2c3160"/>
     <circle cx="96" cy="266" r="6" fill="#ff5f57"/><circle cx="116" cy="266" r="6" fill="#febc2e"/><circle cx="136" cy="266" r="6" fill="#28c840"/>
     <text x="94" y="302" fill="#7cf2df">$</text>
-    <text x="116" y="302" fill="#e8e9f5">local-agent index ~/Documents</text>
+    <text x="116" y="302" fill="#e8e9f5">citefind index ~/Papers</text>
     <text x="94" y="328" fill="#7cf2df">$</text>
-    <text x="116" y="328" fill="#e8e9f5">local-agent find "when is my rent due"</text>
+    <text x="116" y="328" fill="#e8e9f5">citefind find "which study linked sleep and memory"</text>
   </g>
 </svg>

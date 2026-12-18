@@ -1,25 +1,28 @@
 #!/usr/bin/env bash
-# Install Local-Agent into its own virtual environment.
+# Install Citefind into its own virtual environment.
 #
 # From a checkout:   ./install.sh
 # Or remotely:       curl -fsSL https://raw.githubusercontent.com/Warlord437/Context-Based-File-Search/main/install.sh | bash
 #
 # What it does:
-#   1. clones the repo to ~/.local-agent/app (skipped when run from a checkout)
+#   1. clones the repo to ~/.citefind/app (skipped when run from a checkout)
 #   2. creates a virtual environment in <repo>/.venv and installs the package
-#   3. links the `local-agent` command into ~/.local/bin
+#   3. links the `citefind` command into ~/.local/bin
 #
 # Nothing else on your system is changed. Docker is not required.
 set -euo pipefail
 
 REPO_URL="https://github.com/Warlord437/Context-Based-File-Search.git"
-APP_DIR="${LOCAL_AGENT_APP_DIR:-$HOME/.local-agent/app}"
-BIN_DIR="${LOCAL_AGENT_BIN_DIR:-$HOME/.local/bin}"
-EXTRAS="${LOCAL_AGENT_EXTRAS:-}"   # e.g. LOCAL_AGENT_EXTRAS=ocr,rtf ./install.sh
+# An install made under the old name (local-agent) is updated in place.
+DEFAULT_APP_DIR="$HOME/.citefind/app"
+[ -d "$HOME/.local-agent/app/.git" ] && [ ! -d "$DEFAULT_APP_DIR" ] && DEFAULT_APP_DIR="$HOME/.local-agent/app"
+APP_DIR="${CITEFIND_APP_DIR:-${LOCAL_AGENT_APP_DIR:-$DEFAULT_APP_DIR}}"
+BIN_DIR="${CITEFIND_BIN_DIR:-${LOCAL_AGENT_BIN_DIR:-$HOME/.local/bin}}"
+EXTRAS="${CITEFIND_EXTRAS:-${LOCAL_AGENT_EXTRAS:-}}"   # e.g. CITEFIND_EXTRAS=ocr,rtf ./install.sh
 
-if [ -f "pyproject.toml" ] && [ -d "search" ]; then
+if [ -f "pyproject.toml" ] && [ -d "citefind" ]; then
   APP_DIR="$(pwd)"
-  echo "Installing Local-Agent from $APP_DIR"
+  echo "Installing Citefind from $APP_DIR"
 else
   command -v git >/dev/null || { echo "git is required"; exit 1; }
   if [ -d "$APP_DIR/.git" ]; then
@@ -47,16 +50,20 @@ else
 fi
 
 mkdir -p "$BIN_DIR"
-ln -sf "$APP_DIR/.venv/bin/local-agent" "$BIN_DIR/local-agent"
+ln -sf "$APP_DIR/.venv/bin/citefind" "$BIN_DIR/citefind"
+# Keep an existing local-agent link working for one release.
+if [ -L "$BIN_DIR/local-agent" ]; then
+  ln -sf "$APP_DIR/.venv/bin/local-agent" "$BIN_DIR/local-agent"
+fi
 
 echo
 echo "Installed. Try:"
-echo "  local-agent index ~/Documents"
-echo "  local-agent find \"what you are looking for\""
-echo "  local-agent serve        # web UI at http://127.0.0.1:8000"
+echo "  citefind index ~/Documents"
+echo "  citefind find \"what you are looking for\""
+echo "  citefind serve        # web UI at http://127.0.0.1:8000"
 case ":$PATH:" in
   *":$BIN_DIR:"*) ;;
-  *) echo; echo "Note: $BIN_DIR is not on your PATH. Add it, or run $APP_DIR/.venv/bin/local-agent" ;;
+  *) echo; echo "Note: $BIN_DIR is not on your PATH. Add it, or run $APP_DIR/.venv/bin/citefind" ;;
 esac
 echo
 echo "The first index or search downloads the embedding model (about 90 MB)."

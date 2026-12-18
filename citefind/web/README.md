@@ -1,4 +1,4 @@
-# Local-Agent Web UI
+# Citefind Web UI
 
 Browser-based interface for the hybrid document search engine.
 
@@ -16,7 +16,7 @@ Browser-based interface for the hybrid document search engine.
 
 ```bash
 pip install -e .          # from the project root
-local-agent serve         # http://127.0.0.1:8000
+citefind serve            # http://127.0.0.1:8000
 ```
 
 For development with auto-reload:
@@ -32,7 +32,7 @@ login; see [SECURITY.md](../SECURITY.md).
 ## Folder Structure
 
 ```
-web/
+citefind/web/
 ├── README.md           # This file
 ├── server.py           # FastAPI backend + API routes
 └── static/
@@ -63,7 +63,7 @@ web/
 
 ## Development
 
-No build step. Edit files in `web/static/` and refresh the browser. The server reloads on code changes when run with `--reload`.
+No build step. Edit files in `citefind/web/static/` and refresh the browser. The server reloads on code changes when run with `--reload`.
 
 ## Future: Desktop App with Tauri?
 

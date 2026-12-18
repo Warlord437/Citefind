@@ -3,10 +3,10 @@
 import os
 import time
 
-from search.api import SearchAPI
-from search.folders import build_folder_tree, files_in_folder
-from search.indexer import BFSIndexer, run_complete_index
-from search.storage import create_storage
+from citefind.api import SearchAPI
+from citefind.folders import build_folder_tree, files_in_folder
+from citefind.indexer import BFSIndexer, run_complete_index
+from citefind.storage import create_storage
 
 
 def _paths(result):
@@ -98,7 +98,7 @@ def _wait_for(predicate, timeout=20.0):
 
 
 def test_live_indexer_picks_up_new_files(config, docs):
-    from search.watcher import LiveIndexer
+    from citefind.watcher import LiveIndexer
 
     config.setdefault("watch", {}).update({"debounce_seconds": 0.1, "rescan_minutes": 0, "use_polling": True})
     live = LiveIndexer([str(docs)], config=config)
@@ -123,7 +123,7 @@ def test_live_indexer_picks_up_new_files(config, docs):
 
 
 def test_live_indexer_add_root_indexes_a_new_folder(config, docs, tmp_path):
-    from search.watcher import LiveIndexer
+    from citefind.watcher import LiveIndexer
 
     config.setdefault("watch", {}).update({"debounce_seconds": 0.1, "rescan_minutes": 0, "use_polling": True})
     extra = tmp_path / "extra"
@@ -141,7 +141,7 @@ def test_live_indexer_add_root_indexes_a_new_folder(config, docs, tmp_path):
 
 
 def test_watch_roots_are_remembered(config, docs, tmp_path):
-    from search.watcher import load_watch_roots, remember_watch_root
+    from citefind.watcher import load_watch_roots, remember_watch_root
 
     extra = tmp_path / "more"
     extra.mkdir()
@@ -175,8 +175,8 @@ def test_folder_tree_handles_an_empty_index():
 
 def test_live_update_clears_cached_results(config, docs):
     """A search repeated after a live update sees the new file, not a cached answer."""
-    from search.api import get_api, reset_api
-    from search.watcher import LiveIndexer
+    from citefind.api import get_api, reset_api
+    from citefind.watcher import LiveIndexer
 
     reset_api()
     config.setdefault("watch", {}).update({"debounce_seconds": 0.1, "rescan_minutes": 0, "use_polling": True})
@@ -198,7 +198,7 @@ def test_live_update_clears_cached_results(config, docs):
 def test_first_scan_reports_progress_and_a_summary(config, docs):
     import io
 
-    from search.watcher import LiveIndexer, console_progress
+    from citefind.watcher import LiveIndexer, console_progress
 
     events = []
     out = io.StringIO()
@@ -230,8 +230,8 @@ def test_first_scan_reports_progress_and_a_summary(config, docs):
 def test_progress_is_visible_while_a_scan_runs(config, docs, monkeypatch):
     import threading
 
-    from search import indexer as indexer_mod
-    from search.watcher import LiveIndexer
+    from citefind import indexer as indexer_mod
+    from citefind.watcher import LiveIndexer
 
     gate = threading.Event()
     real = indexer_mod.BFSIndexer._extract_text
@@ -258,6 +258,6 @@ def test_progress_is_visible_while_a_scan_runs(config, docs, monkeypatch):
 def test_pdfminer_warnings_are_quiet():
     import logging
 
-    import search.indexer  # noqa: F401  (sets the level on import)
+    import citefind.indexer  # noqa: F401  (sets the level on import)
 
     assert logging.getLogger("pdfminer.pdffont").getEffectiveLevel() >= logging.ERROR

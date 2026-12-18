@@ -1,6 +1,6 @@
 import json
 
-from search.cli import main
+from citefind.cli import main
 
 
 def test_index_find_status_json(config_file, docs, capsys):
@@ -25,19 +25,19 @@ def test_reset_requires_yes_without_tty(config_file, docs, capsys, monkeypatch):
     monkeypatch.setattr("sys.stdin.isatty", lambda: False)
     assert main(["reset-db"]) != 0
     assert main(["reset-db", "--yes"]) == 0
-    from search.config import get_config
-    from search.storage import create_storage
+    from citefind.config import get_config
+    from citefind.storage import create_storage
 
     _, catalog = create_storage(get_config())
     assert catalog.get_file_stats()["total_files"] == 0
 
 
 def test_demo_uses_its_own_index(config_file, docs, tmp_path, capsys, monkeypatch):
-    from search.config import get_config
-    from search.storage import close_storage, create_storage
+    from citefind.config import get_config
+    from citefind.storage import close_storage, create_storage
 
     # The demo sets these in the process; register them so they are restored.
-    for var in ("LA_STORE_PATH", "LA_QDRANT_MODE"):
+    for var in ("CITEFIND_STORE_PATH", "CITEFIND_QDRANT_MODE"):
         monkeypatch.setenv(var, "x")
         monkeypatch.delenv(var)
 
@@ -60,7 +60,7 @@ def test_demo_uses_its_own_index(config_file, docs, tmp_path, capsys, monkeypatc
     # The user's own index still has only their files.
     import os
 
-    for var in ("LA_STORE_PATH", "LA_QDRANT_MODE"):
+    for var in ("CITEFIND_STORE_PATH", "CITEFIND_QDRANT_MODE"):
         os.environ.pop(var, None)
     close_storage()
     config = get_config()
@@ -70,7 +70,7 @@ def test_demo_uses_its_own_index(config_file, docs, tmp_path, capsys, monkeypatc
 
 
 def test_watch_and_mcp_commands_are_registered():
-    from search.cli import build_parser
+    from citefind.cli import build_parser
 
     parser = build_parser()
     args = parser.parse_args(["watch", "/tmp", "--debounce", "1", "--polling"])

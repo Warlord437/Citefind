@@ -115,7 +115,7 @@ class LiveIndexer:
         self._stop.clear()
         self._last_rescan = time.time()
         self._initial_scan = initial_scan
-        self._thread = threading.Thread(target=self._run, name="local-agent-watch", daemon=True)
+        self._thread = threading.Thread(target=self._run, name="citefind-watch", daemon=True)
         self._thread.start()
         return self
 

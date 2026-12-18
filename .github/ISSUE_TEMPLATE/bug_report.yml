@@ -14,8 +14,8 @@ body:
     attributes:
       label: Steps to reproduce
       placeholder: |
-        1. local-agent index ~/some-folder
-        2. local-agent find "..."
+        1. citefind index ~/some-folder
+        2. citefind find "..."
     validations:
       required: true
   - type: textarea
@@ -28,7 +28,7 @@ body:
     id: version
     attributes:
       label: Version
-      description: Output of `local-agent --version`
+      description: Output of `citefind --version`
   - type: input
     id: env
     attributes:
@@ -37,5 +37,5 @@ body:
   - type: textarea
     id: status
     attributes:
-      label: Output of `local-agent status`
+      label: Output of `citefind status`
       render: shell
