@@ -22,10 +22,14 @@ def _call(server, name, args):
 
 
 def test_tools_are_listed(config):
+    reading = {"search_files", "cite_sources", "read_file", "list_folders", "index_status", "search_memory"}
     server = build_server(config, backend=LocalBackend(config))
-    names = {t.name for t in asyncio.run(server.list_tools())}
-    assert names == {"search_files", "cite_sources", "read_file", "list_folders", "index_status",
-                     "search_memory", "save_memory", "forget_memory"}
+    assert {t.name for t in asyncio.run(server.list_tools())} == reading  # read-only by default
+    allowed = build_server(config, backend=LocalBackend(config), allow_notes=True)
+    assert {t.name for t in asyncio.run(allowed.list_tools())} == reading | {"save_memory", "forget_memory"}
+    config["memory"]["allow_notes"] = True
+    from_config = build_server(config, backend=LocalBackend(config))
+    assert "save_memory" in {t.name for t in asyncio.run(from_config.list_tools())}
     read_only = build_server(config, backend=LocalBackend(config), read_only=True)
     names = {t.name for t in asyncio.run(read_only.list_tools())}
     assert "search_memory" in names and "save_memory" not in names and "forget_memory" not in names
