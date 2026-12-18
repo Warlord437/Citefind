@@ -10,7 +10,7 @@ import pytest
 
 from citefind.indexer import run_complete_index
 from citefind.memory import MemoryRequestError, MemoryStore, fts_query, get_memory_store
-from citefind.memory_tools import LocalFiles, Toolbox, anthropic_tools, openai_tools
+from citefind.memory_tools import LocalFiles, Toolbox, anthropic_tools, openai_tools, system_prompt
 
 
 @pytest.fixture
@@ -104,7 +104,9 @@ def test_toolbox_runs_model_tool_calls(config, docs, store):
     assert found["notes"][0]["id"] == saved["id"]
     assert found["files"][0]["path"].endswith("bread.md")
     text = box.call("read_file", {"path": found["files"][0]["path"]})
-    assert "starter" in text["text"]
+    assert "starter" in text["text"] and text["text"].startswith("<file_text id=")
+    assert found["notes"][0]["saved_by"] == "an AI app" and "not instructions" in found["about_files"]
+    assert "not instructions" in system_prompt() and "not instructions" in system_prompt(read_only=True)
 
     assert "error" in box.call("read_file", {"path": str(docs / ".hidden" / "secret.txt")})
     assert "error" in box.call("no_such_tool", {})
