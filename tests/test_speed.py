@@ -127,7 +127,7 @@ def _fts_rows(catalog):
 def test_text_rows_share_chunk_rowids(config, docs):
     run_complete_index([str(docs)], config=config)
     _, catalog = create_storage(config)
-    assert catalog.conn.execute("PRAGMA user_version").fetchone()[0] == 2
+    assert catalog.conn.execute("PRAGMA user_version").fetchone()[0] == catalog.SCHEMA_VERSION
     rows = catalog.conn.execute(
         "SELECT c.chunk_id, t.chunk_id FROM chunks c JOIN chunks_fts t ON t.rowid = c.rowid").fetchall()
     assert rows and all(a == b for a, b in rows)
@@ -167,7 +167,7 @@ def test_old_index_is_upgraded(config, docs):
     close_storage()
 
     _, catalog = create_storage(config)
-    assert catalog.conn.execute("PRAGMA user_version").fetchone()[0] == 2
+    assert catalog.conn.execute("PRAGMA user_version").fetchone()[0] == catalog.SCHEMA_VERSION
     rows = _fts_rows(catalog)
     assert len(rows) == len(chunks)  # orphan dropped, duplicate merged
     assert "stale text" not in {r[2] for r in rows}  # the newest text won

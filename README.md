@@ -280,7 +280,8 @@ file tools, plus the memory tools described in
 
 | Tool | What it does |
 | --- | --- |
-| `search_files` | Hybrid search, with optional file type and folder filters |
+| `search_files` | Hybrid search, with optional file type and folder filters. Each hit has a citation such as `paper.pdf, p. 5` and the sentence that matched |
+| `cite_sources` | Answers a question with exact quotes from your files, each with its file and page, so the AI can cite instead of paraphrase |
 | `read_file` | Text of a file that is in the index |
 | `list_folders` | The folder tree with counts, sizes and file types |
 | `index_status` | How much is indexed and whether live updates are on |

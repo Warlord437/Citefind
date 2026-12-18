@@ -223,6 +223,12 @@ function renderResultCard(hit) {
   const type = getResultType(hit.path);
   const targetUrl = getTargetUrl(hit.path);
   const snippet = renderSnippet(hit.snippet || '(no snippet)');
+  const page = hit.page
+    ? `<span class="result-page" title="${escapeHtml(hit.citation || '')}">${hit.page_end && hit.page_end !== hit.page ? `pp. ${hit.page}-${hit.page_end}` : `p. ${hit.page}`}</span>`
+    : '';
+  const quote = hit.quote
+    ? `<blockquote class="result-quote">${escapeHtml(hit.quote)}</blockquote>`
+    : '';
   const score = `<span class="result-score" title="Relevance">${Math.min(100, Number(hit.score) * 100).toFixed(0)}%</span>`;
   const ft = String(hit.file_type || '').toLowerCase();
   const badge = `<span class="result-type" data-type="${escapeHtml(ft)}">${escapeHtml(TYPE_LABELS[ft] || ft.slice(0, 4).toUpperCase() || 'FILE')}</span>`;
@@ -248,9 +254,10 @@ function renderResultCard(hit) {
       <div class="result-header">
         ${badge}
         <div class="result-heading">${title}${sub}</div>
-        <div class="result-actions">${score}${action}</div>
+        <div class="result-actions">${page}${score}${action}</div>
       </div>
       <div class="result-snippet">${snippet}</div>
+      ${quote}
     </article>
   `;
 }

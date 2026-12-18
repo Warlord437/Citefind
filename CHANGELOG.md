@@ -25,11 +25,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Search results show the file type, file name and folder up front, with the
   score as a pill; results now sit above the folder map and filters start
   folded. Search time reads in milliseconds.
+- PDFs are re-indexed once after this update so their chunks learn page
+  numbers. Other files are not re-read. Older indexes gain the new page
+  columns automatically.
+- Keyword search ignores common words in questions ("does", "the") and, when
+  every word together finds little, also looks for files that match some of
+  the words. Questions written as sentences now find results.
 - Snippets no longer highlight common words such as "the" and "is".
 - README and landing page: demo GIF, new screenshots made on sample files,
   a screenshot grid and a how-it-works diagram.
 
 ### Added
+- Page numbers and quotes. PDF results now say which page they come from
+  ("paper.pdf, p. 5") and carry the sentence that matched, word for word. The
+  page is the page of that sentence, even when a chunk runs across two pages.
+  Citations show in the CLI, the web results page (a page pill and the
+  quoted sentence), the web API, the memory tools and the MCP tools.
+- `cite_sources` MCP tool: returns exact quotes for a question, each with its
+  file and page, so an assistant can cite your documents instead of
+  paraphrasing them.
 - Memory for any AI model: `search_memory`, `save_memory` and `forget_memory`
   tools that let Claude, OpenAI, Groq, Ollama and other models save notes,
   recall them by meaning and keywords, and search the user's files in the same

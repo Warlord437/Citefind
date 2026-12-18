@@ -147,7 +147,7 @@ def _cmd_find(args) -> int:
         from dataclasses import asdict
 
         out = dict(result)
-        out["items"] = [asdict(h) for h in result["items"]]
+        out["items"] = [{**asdict(h), "citation": h.citation} for h in result["items"]]
         print(json.dumps(out, indent=2, default=str))
         return 0
 
@@ -158,7 +158,8 @@ def _cmd_find(args) -> int:
         return 0
     start = (result["page"] - 1) * result["per_page"]
     for i, hit in enumerate(result["items"], start + 1):
-        print(f"\n{i}. {_display_path(hit.path)}")
+        page = f"  ({hit.citation.split(', ', 1)[1]})" if hit.page_start else ""
+        print(f"\n{i}. {_display_path(hit.path)}{page}")
         b = hit.score_breakdown
         print(f"   score {hit.score:.3f}  (semantic {b.cosine:.2f}, keyword {b.bm25:.2f}, exact {b.exact:.2f})  {hit.file_type}")
         if hit.snippet and not args.no_snippets:

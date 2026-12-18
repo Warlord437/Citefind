@@ -25,6 +25,9 @@ CREATE TABLE IF NOT EXISTS chunks (
     idx INTEGER NOT NULL,
     token_start INTEGER NOT NULL,
     token_end INTEGER NOT NULL,
+    page_start INTEGER,
+    page_end INTEGER,
+    page_breaks TEXT,
     created_at INTEGER DEFAULT (strftime('%s', 'now')),
     FOREIGN KEY (file_id) REFERENCES files(file_id) ON DELETE CASCADE,
     UNIQUE(file_id, idx)
