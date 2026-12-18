@@ -34,7 +34,13 @@ smaller.
 ```bash
 ruff check .     # lint
 pytest           # tests (about 10 seconds, no network needed)
+local-agent eval # search quality score with the real model (needs the full install)
 ```
+
+If your change touches search, chunking or extraction, run `local-agent eval`
+before and after and put both scores in the pull request. CI also runs it.
+When you find a search that should work and does not, add it to
+`search/eval_sets/samples.yaml`.
 
 The tests swap the embedding model for a tiny deterministic fake (see
 `tests/conftest.py`) and keep all data in a temporary folder, so they never

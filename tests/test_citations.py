@@ -127,3 +127,18 @@ def test_mcp_cite_sources(config, docs, paper):
     assert found[0]["citation"] == "retina-paper.pdf, p. 5"
     assert found[0]["page"] == 5
     assert "regenerates after injury" in found[0]["quote"]
+
+
+def test_quote_keeps_abbreviations_whole():
+    from search.snippets import best_quote
+
+    text = "Notes from Tuesday. Dr. Okafor reviewed the ECG. Bring the log next time."
+    assert best_quote(text, "Dr. Okafor").startswith("Dr. Okafor reviewed the ECG.")
+
+
+def test_quote_prefers_the_more_specific_word():
+    from search.snippets import best_quote
+
+    text = ("Your policy renews on the 15th of next month. "
+            "Collision cover stays the same, with a 500 deductible. Roadside help is included.")
+    assert "deductible" in best_quote(text, "what is the deductible on my car policy")
