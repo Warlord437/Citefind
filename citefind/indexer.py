@@ -96,7 +96,7 @@ class BFSIndexer:
             if model is None:
                 raise RuntimeError(
                     "Could not load the embedding model. Install the base dependencies "
-                    "(pip install -e .) and make sure the model can be downloaded once."
+                    "(pip install citefind) and make sure the model can be downloaded once."
                 )
             dim_fn = getattr(model, "get_sentence_embedding_dimension", None)
             dim = dim_fn() if dim_fn else None

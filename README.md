@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/banner.svg" alt="Citefind: private research memory. Find the exact quote and page in your own files, and give any AI model cited answers from them. Runs on your computer, free and open source." width="100%">
+  <img src="https://raw.githubusercontent.com/Warlord437/Context-Based-File-Search/main/assets/banner.svg" alt="Citefind: private research memory. Find the exact quote and page in your own files, and give any AI model cited answers from them. Runs on your computer, free and open source." width="100%">
 </p>
 
 <p align="center">
@@ -23,11 +23,11 @@
   <a href="#memory-for-any-ai-model">AI memory</a> ·
   <a href="#usage">Usage</a> ·
   <a href="#how-it-works">How it works</a> ·
-  <a href="CONTRIBUTING.md">Contribute</a>
+  <a href="https://github.com/Warlord437/Context-Based-File-Search/blob/main/CONTRIBUTING.md">Contribute</a>
 </p>
 
 <p align="center">
-  <img src="assets/demo.gif" alt="Searching sample files by meaning, then the folder map and the 3D map of files" width="880">
+  <img src="https://raw.githubusercontent.com/Warlord437/Context-Based-File-Search/main/assets/demo.gif" alt="Searching sample files by meaning, then the folder map and the 3D map of files" width="880">
 </p>
 
 <p align="center">
@@ -42,7 +42,7 @@
 </p>
 
 ```bash
-pip install -e .                          # from a clone of this repo
+pip install citefind                      # Python 3.10 or newer
 citefind index ~/Papers                   # read a folder once
 citefind serve --watch                    # web UI on 127.0.0.1:8000, kept in sync as files change
 citefind connect claude-desktop --write   # let Claude answer from your files, with page citations
@@ -74,12 +74,12 @@ file index in our tests.
 
 <table>
   <tr>
-    <td width="50%"><img src="assets/search.png" alt="Search results with file type, folder and match score"><br><sub><b>Search by meaning.</b> Each result shows the file, its folder, the matching passage and a score.</sub></td>
-    <td width="50%"><img src="assets/folder-map.png" alt="Folder map with a live feed of new and changed files"><br><sub><b>Folder map.</b> See where your files live, zoom into any folder, watch new files arrive.</sub></td>
+    <td width="50%"><img src="https://raw.githubusercontent.com/Warlord437/Context-Based-File-Search/main/assets/search.png" alt="Search results with file type, folder and match score"><br><sub><b>Search by meaning.</b> Each result shows the file, its folder, the matching passage and a score.</sub></td>
+    <td width="50%"><img src="https://raw.githubusercontent.com/Warlord437/Context-Based-File-Search/main/assets/folder-map.png" alt="Folder map with a live feed of new and changed files"><br><sub><b>Folder map.</b> See where your files live, zoom into any folder, watch new files arrive.</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="assets/graph-3d.png" alt="3D map of indexed files grouped by folder"><br><sub><b>3D map.</b> Every indexed file as a point, grouped by folder and type.</sub></td>
-    <td width="50%"><img src="assets/memory-cli.png" alt="Terminal connecting Claude Desktop and saving and recalling notes"><br><sub><b>Memory for AI.</b> One command connects Claude Desktop; agents save notes and recall them later.</sub></td>
+    <td width="50%"><img src="https://raw.githubusercontent.com/Warlord437/Context-Based-File-Search/main/assets/graph-3d.png" alt="3D map of indexed files grouped by folder"><br><sub><b>3D map.</b> Every indexed file as a point, grouped by folder and type.</sub></td>
+    <td width="50%"><img src="https://raw.githubusercontent.com/Warlord437/Context-Based-File-Search/main/assets/memory-cli.png" alt="Terminal connecting Claude Desktop and saving and recalling notes"><br><sub><b>Memory for AI.</b> One command connects Claude Desktop; agents save notes and recall them later.</sub></td>
   </tr>
 </table>
 
@@ -90,12 +90,12 @@ file index in our tests.
 You need Python 3.10 or newer.
 
 ```bash
-git clone https://github.com/Warlord437/Context-Based-File-Search.git
-cd Context-Based-File-Search
 python3 -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
-pip install -e .
+pip install citefind
 citefind demo
 ```
+
+To work on the code instead, clone this repo and run `pip install -e ".[dev]"`.
 
 `citefind demo` copies eight short sample files (a lease, a doctor's visit,
 a trip plan, a budget, a recipe and so on) into `~/.citefind/demo`, indexes
@@ -148,7 +148,7 @@ cite, and you would rather not upload them anywhere.
   its fonts and the 3D graph library from public CDNs; the command line does
   not.
 - The web UI listens on `127.0.0.1` only, has no login, and refuses requests
-  for other host names. See [SECURITY.md](SECURITY.md).
+  for other host names. See [SECURITY.md](https://github.com/Warlord437/Context-Based-File-Search/blob/main/SECURITY.md).
 
 ## Features
 
@@ -213,7 +213,7 @@ citefind find "travel" --json                    # machine-readable output
 citefind serve --watch          # web UI with live updates
 citefind watch ~/Documents      # live updates without the web UI
 
-# Let AI assistants search your files (pip install -e ".[mcp]")
+# Let AI assistants search your files
 citefind mcp
 
 # Everything else
@@ -279,7 +279,7 @@ zoom in, use the path above the map to go back, and see the files in the
 folder on the right. With live updates on, new, changed and deleted files show
 up in the feed next to the map, and the map redraws itself.
 
-![Folder map with live updates](assets/folder-map.png)
+![Folder map with live updates](https://raw.githubusercontent.com/Warlord437/Context-Based-File-Search/main/assets/folder-map.png)
 
 The same tree is available as JSON from `GET /api/folders` and to AI tools
 through MCP.
@@ -300,7 +300,7 @@ file tools, plus the memory tools described in
 | `index_status` | How much is indexed and whether live updates are on |
 
 `citefind connect claude-desktop --write` sets it up for you. To do it by
-hand, install the extra and add it to your client. For Claude Desktop, put this in
+hand, add it to your client. For Claude Desktop, put this in
 `claude_desktop_config.json` (use the full path to `citefind` if your client
 does not see your shell's `PATH`, for example the one `which citefind` prints):
 
@@ -316,8 +316,8 @@ does not see your shell's `PATH`, for example the one `which citefind` prints):
 ```
 
 ```bash
-pip install -e ".[mcp]"
-claude mcp add citefind -- citefind mcp     # Claude Code
+claude mcp add citefind -- citefind mcp          # Claude Code
+claude mcp add citefind -- uvx citefind mcp      # same, without installing first (needs uv)
 ```
 
 If `citefind serve` is running, the MCP server talks to it over HTTP, so the
@@ -344,7 +344,7 @@ tools, and everything stays on your computer:
 Notes live in their own small database (`memory.db` next to the index), so the
 file index is never changed by a model.
 
-![Connecting Claude Desktop, then saving and recalling notes from the command line](assets/memory-cli.png)
+![Connecting Claude Desktop, then saving and recalling notes from the command line](https://raw.githubusercontent.com/Warlord437/Context-Based-File-Search/main/assets/memory-cli.png)
 
 ### Connect an app in one command
 
@@ -453,7 +453,7 @@ Citefind is the new name of `local-agent`. Updating keeps everything you had:
 ## Configuration
 
 Every setting has a default, so a config file is optional. To change
-something, copy [`config.yaml.example`](config.yaml.example) to one of these
+something, copy [`config.yaml.example`](https://github.com/Warlord437/Context-Based-File-Search/blob/main/config.yaml.example) to one of these
 places (the first one found wins):
 
 1. the path given with `--config`
@@ -487,7 +487,7 @@ Environment variables override the file. The most useful ones:
 
 ## Optional extras
 
-Install with `pip install -e ".[extra1,extra2]"`.
+Install with `pip install "citefind[extra1,extra2]"`.
 
 | Extra | Adds |
 | --- | --- |
@@ -516,11 +516,11 @@ answers and embedded storage when it doesn't. The two keep separate data, so
 index again after switching.
 
 To run Citefind itself in a container, see the comments at the top of the
-[`Dockerfile`](Dockerfile).
+[`Dockerfile`](https://github.com/Warlord437/Context-Based-File-Search/blob/main/Dockerfile).
 
 ## How it works
 
-<p align="center"><img src="assets/how-it-works.svg" alt="Your files are watched and indexed into embeddings and keyword search; you use the web UI and command line, AI models use MCP and the tools API" width="100%"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/Warlord437/Context-Based-File-Search/main/assets/how-it-works.svg" alt="Your files are watched and indexed into embeddings and keyword search; you use the web UI and command line, AI models use MCP and the tools API" width="100%"></p>
 
 1. **Walk** the folders breadth first, skipping excluded and hidden folders.
    Progress is saved, so a big first index can be interrupted and resumed.
@@ -532,7 +532,7 @@ To run Citefind itself in a container, see the comments at the top of the
    reciprocal rank fusion), add small boosts for exact phrases and early
    matches, then keep the best chunk per file.
 
-More detail in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+More detail in [docs/ARCHITECTURE.md](https://github.com/Warlord437/Context-Based-File-Search/blob/main/docs/ARCHITECTURE.md).
 
 ### Search quality score
 
@@ -579,7 +579,7 @@ fewer than 80% of questions find the right file in the top 5.
 - `/graphql` metrics: index runs, search latency, top queries, file types
 
 The web UI has no login. Keep it on localhost unless you put your own
-authentication in front of it. See [SECURITY.md](SECURITY.md).
+authentication in front of it. See [SECURITY.md](https://github.com/Warlord437/Context-Based-File-Search/blob/main/SECURITY.md).
 
 ## Limitations
 
@@ -605,7 +605,6 @@ is the place to suggest more.
 - MCP tools that write, such as tagging or moving files, behind a confirmation.
 - Read spreadsheets, slides and old `.doc` files.
 - Ship the web UI's fonts and 3D library with the package, so it works fully offline.
-- A packaged release on PyPI, so `pip install citefind` works without cloning.
 - A menu bar or tray app for macOS and Windows.
 
 ## Troubleshooting
@@ -637,10 +636,10 @@ is the place to suggest more.
 
 ## Contributing
 
-Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md)
+Issues and pull requests are welcome. See [CONTRIBUTING.md](https://github.com/Warlord437/Context-Based-File-Search/blob/main/CONTRIBUTING.md)
 for setup and how to run the tests. Release notes are in
-[CHANGELOG.md](CHANGELOG.md).
+[CHANGELOG.md](https://github.com/Warlord437/Context-Based-File-Search/blob/main/CHANGELOG.md).
 
 ## License
 
-[MIT](LICENSE)
+[MIT](https://github.com/Warlord437/Context-Based-File-Search/blob/main/LICENSE)

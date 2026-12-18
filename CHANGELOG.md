@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Packaging
+
+- Citefind can be published to PyPI as `citefind`, so `pip install citefind`
+  works without cloning the repo. Publishing a GitHub release uploads it
+  through trusted publishing (`.github/workflows/publish.yml`). Setup and
+  release steps are in `docs/RELEASING.md`.
+- The MCP server is now installed by default, so AI assistants and agents can
+  connect with `citefind mcp` right after `pip install citefind`. The `mcp`
+  extra still works and installs nothing more.
+- README links and images use full addresses, so they work on the PyPI page.
+- CI builds the package and checks how PyPI will show it on every pull request.
+
 ### Renamed
 - Local-Agent is now **Citefind**, a private research memory: it finds the
   exact quote and page in your own files and gives any AI model cited answers
