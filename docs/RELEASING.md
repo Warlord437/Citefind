@@ -27,7 +27,17 @@ by whoever uploads first, so do the first release soon after the setup.
 ## Each release
 
 1. Set `__version__` in `citefind/__init__.py` and rename the `Unreleased`
-   heading in `CHANGELOG.md` to that version and date. Merge that change.
+   heading in `CHANGELOG.md` to that version and date. Merge that change once
+   its checks pass. The `install-check` job installs the built package in a
+   new environment on Linux and macOS and checks it end to end on three real
+   papers from arXiv, and on Linux it upgrades an index made by the latest
+   release on PyPI. You can run the same check yourself:
+
+   ```bash
+   python3 -m venv /tmp/cf-check && /tmp/cf-check/bin/pip install .
+   /tmp/cf-check/bin/python scripts/check_install.py --papers tests/install/papers.json --pdfs /tmp/papers --download
+   /tmp/cf-check/bin/python scripts/check_install.py --papers tests/install/papers.json --pdfs /tmp/papers
+   ```
 2. On GitHub, open **Releases > Draft a new release**. Make a new tag on
    `main` named after the version with a `v` in front, for example `v2.0.0`.
    Paste the changelog section as the notes and publish the release.

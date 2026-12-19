@@ -92,3 +92,70 @@ jobs:
           { echo '8-bit model:'; echo '```'; cat eval8.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           citefind eval --min-found 0.75 > /dev/null
           citefind eval --set papers --min-found 0.75 > /dev/null
+
+  # Installs the built package the way a new user would, in a new environment
+  # with the real embedding model, then checks it end to end on real research
+  # papers: indexing, search with page numbers, reusing vectors for a copied
+  # folder, the web UI in watch mode, and the MCP server. On Linux it also
+  # upgrades an index made by the latest release on PyPI.
+  install-check:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # The check gives Citefind its own home folder, so keep the model cache
+      # where actions/cache restores it.
+      - name: Keep the model cache in one place
+        run: echo "HF_HOME=$HOME/.cache/huggingface" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: hf-all-MiniLM-L6-v2-${{ runner.os }}
+      - uses: actions/cache@v4
+        with:
+          path: papers
+          key: install-check-papers-${{ hashFiles('tests/install/papers.json') }}
+      - name: Build the package
+        run: |
+          python -m pip install --upgrade pip build
+          python -m build --wheel
+      - name: Download the papers
+        run: python scripts/check_install.py --papers tests/install/papers.json --pdfs papers --download
+      - name: Install in a new environment
+        run: |
+          python -m venv "$RUNNER_TEMP/fresh"
+          PY="$RUNNER_TEMP/fresh/bin/python"
+          "$PY" -m pip install --upgrade pip
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            "$PY" -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          fi
+          "$PY" -m pip install dist/*.whl
+      - name: Check the install
+        run: |
+          VERSION=$(python -c "import re; print(re.search(r'__version__ = \"(.+?)\"', open('citefind/__init__.py').read())[1])")
+          "$RUNNER_TEMP/fresh/bin/python" scripts/check_install.py \
+            --papers tests/install/papers.json --pdfs papers --expect-version "$VERSION"
+      - name: Upgrade an index made by the latest release
+        if: runner.os == 'Linux'
+        env:
+          CITEFIND_STORE_PATH: ${{ runner.temp }}/upgrade-home/citefind-index
+        run: |
+          python -m venv "$RUNNER_TEMP/old"
+          PY="$RUNNER_TEMP/old/bin/python"
+          "$PY" -m pip install --upgrade pip
+          "$PY" -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          "$PY" -m pip install citefind
+          mkdir -p "$RUNNER_TEMP/upgrade-home"
+          HOME="$RUNNER_TEMP/upgrade-home" "$RUNNER_TEMP/old/bin/citefind" --version
+          HOME="$RUNNER_TEMP/upgrade-home" "$RUNNER_TEMP/old/bin/citefind" index "$PWD/papers"
+          # --force-reinstall, because the release and this build can have the same version.
+          "$PY" -m pip install --no-deps --force-reinstall dist/*.whl
+          "$PY" -m pip install dist/*.whl
+          "$PY" scripts/check_install.py --papers tests/install/papers.json --pdfs papers \
+            --home "$RUNNER_TEMP/upgrade-home" --upgraded
