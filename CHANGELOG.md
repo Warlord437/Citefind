@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-19
+
+Watch mode starts empty, and re-indexing reuses the search vectors it already
+has. Indexes made by 2.0.0 are upgraded once when you first run 2.1.0.
+
 ### Changed
 
 - `citefind serve --watch` starts empty and indexes nothing on its own. Type a
