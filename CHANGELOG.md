@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- Fact engine: closed every way the QA (docs/QA-REPORT.md) found to get an
+  unsupported claim Certified. Quotes now match on word boundaries ("safe" is
+  no longer found in "unsafe", "10" not in "100" or "10,000"); superscripts
+  and fractions are no longer folded into plain digits; a file that changed
+  while any agent task was open can't certify facts, under any task or none,
+  and the change time comes from the inode change time, which `os.utime`
+  can't set back; a stale fact can't be restored by writing its words back
+  during agent work; a file under a code root is always checked on disk; and
+  every Certified row is sealed with a keyed hash, so a row edited outside the
+  engine is served as a draft.
+- Indexer: long unpunctuated passages now keep true word offsets, so the
+  engine's rebuilt text equals the document; a rewrite that keeps a file's
+  size and modification time is now re-indexed.
+- Starting the same task from two agents at once no longer fails.
+
 ### Added
 
 - Fact engine (`citefind.engine`, docs/ENGINE.md): facts are Certified only
