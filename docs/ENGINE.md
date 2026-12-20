@@ -9,116 +9,480 @@ One engine serves every use of Citefind that needs claims to stay tied to eviden
 - **Shared memory for agents:** facts several agents can read and build on, where one agent's guess can't pass as a sourced fact.
 - **The January benchmark:** error spread between agents with plain shared memory versus Certified facts.
 
-People and agents use the same facts through the same calls.
+People and agents use the same facts through the same calls. Dashed boxes in the drawings below are planned, not built yet.
 
-## Layers
+## 1. The parts and how they connect
 
 ```mermaid
-flowchart LR
-    subgraph Sources
-        D[DocumentSource<br/>indexed PDFs, Word, Markdown]
-        C[CodeSource<br/>files under code_roots]
-        X[more adapters later]
+flowchart TB
+    subgraph IN["Your files"]
+        PDF["Papers and notes<br/>PDF, Word, Markdown"]
+        REPO["Code repositories<br/>under engine.code_roots"]
     end
-    N[normalize + find_quote] --> G
-    D --> N
-    C --> N
-    X --> N
-    G[Gate<br/>only way to Certified] --> S[(FactStore<br/>facts.db)]
-    W[Watcher events] --> K[Coherence<br/>source_changed]
-    K --> S
-    R[Check on read] --> S
-    S --> L[Library API]
-    L --> M[MCP tools]
-    L --> H[HTTP API]
-    L --> CLI[CLI]
-    M --> A1[Agents]
-    CLI --> A2[Draft check, PR check]
+    subgraph TODAY["Citefind today"]
+        IDX["Indexer<br/>extracts text, splits passages,<br/>keeps word offsets and pages"]
+        CAT[("catalog.db<br/>files, passages, text hash")]
+        VEC[("Qdrant<br/>passage vectors")]
+        WATCH["Folder watcher<br/>re-indexes changed files"]
+    end
+    subgraph ENGINE["Fact engine: citefind/engine"]
+        DS["DocumentSource<br/>rebuilds a document's text<br/>from catalog.db, with pages"]
+        CS["CodeSource<br/>reads files from disk,<br/>with line numbers"]
+        LOC["Locator<br/>normalize + find_quote<br/>exact match only"]
+        GATE["Gate<br/>the only way to Certified<br/>applies the five rules"]
+        COH["Coherence<br/>check on read<br/>source_changed"]
+        STORE[("facts.db<br/>facts, parents,<br/>events, tasks")]
+        QRY["Query layer<br/>Django-style filters"]
+    end
+    subgraph ACCESS["Ways in"]
+        LIB["Python Library<br/>and Whiteboard"]
+        MCP["MCP tools<br/>(next PR)"]
+        CLI["CLI: citefind facts<br/>(next PR)"]
+        HTTP["HTTP API<br/>(next PR)"]
+    end
+    subgraph APPS["What uses it"]
+        DRAFT["Draft check<br/>(2.3)"]
+        PRC["PR claim check<br/>(2.3)"]
+        AG["Agents sharing memory"]
+        BENCH["January benchmark"]
+    end
+    PDF --> IDX
+    IDX --> CAT
+    IDX --> VEC
+    WATCH --> IDX
+    CAT --> DS
+    REPO --> CS
+    DS --> LOC
+    CS --> LOC
+    LOC --> GATE
+    GATE --> STORE
+    COH --> STORE
+    COH --> LOC
+    WATCH -. "next PR" .-> COH
+    STORE --> QRY
+    QRY --> LIB
+    GATE --> LIB
+    LIB --> MCP
+    LIB --> CLI
+    LIB --> HTTP
+    MCP --> AG
+    CLI --> DRAFT
+    CLI --> PRC
+    LIB --> BENCH
+    classDef planned stroke-dasharray: 5 5
+    class MCP,CLI,HTTP,DRAFT,PRC planned
 ```
 
-| Layer | Module | Job |
-| --- | --- | --- |
-| Sources | `citefind/engine/sources.py` | Read a source's current text, give its version, turn a span into a page or line range |
-| Locator | `citefind/engine/normalize.py`, `locate.py` | Find a quote exactly, after unifying case, ligatures, quote marks, dashes, spaces and line-break hyphens |
-| Gate and coherence | `citefind/engine/core.py` | Certify, check on read, re-check on change, end of task, lineage |
-| Store | `citefind/engine/store.py` | Facts, parents, tasks and an event log in `<store>/facts.db` |
-| Queries | `citefind/engine/query.py` | Django-style filters with a fixed list of fields |
-| Python API | `citefind/engine/library.py` | `Library`, `Whiteboard` |
+Read it top to bottom.
 
-### Sources
+- **Your files.** Two kinds of file can back a fact. Documents (PDF, Word, Markdown, text) go through Citefind's normal indexing. Code lives in repositories that you name in `engine.code_roots`; the engine reads those files straight from disk.
+- **Citefind today.** The indexer, the catalog and the vector store already exist and are unchanged by the engine. The indexer extracts each document's text, splits it into passages of about 180 words, and stores for each passage its words, the word offset where it starts in the whole document, its first page and the word offsets where page breaks fall inside it. It also stores a hash of the document's whole extracted text. These stored offsets are what let the engine rebuild a document's text later without opening the PDF. The watcher re-indexes a file when it changes.
+- **The engine.** Two source adapters turn a path into "the text as Citefind sees it now, plus a version". The locator finds a quote in that text. The gate decides whether a fact is Certified, and is the only code that can make it so. Coherence keeps stored facts honest after they are saved: on every read, and whenever a source changes. The store keeps facts in their own database, `facts.db`, apart from the search index. The query layer answers Django-style filters.
+- **Ways in.** Today the engine is a Python library (`Library` and `Whiteboard`). The next pull request adds MCP tools, CLI commands and HTTP routes on top of the same library, so people and agents use one code path.
+- **What uses it.** The two checkers planned for 2.3, agents sharing memory, and the January benchmark all go through the library.
 
-Each source kind is an adapter with four methods: `trusted(path)`, `version(path)`, `read(path)` and, through the returned `SourceText`, `locate(start, end)`.
+The one new line from the existing system into the engine is the dashed arrow from the watcher to coherence. It is drawn dashed because that hook is in the next pull request: today, `source_changed` has to be called, and check on read catches changes in the meantime.
 
-- **`DocumentSource`** reads text back from Citefind's own index. Each passage's words sit at their word offset in the document, so laying the passages back on their offsets rebuilds the extracted text that search and citations already use, with page numbers, without parsing the PDF again. `version` is the hash of that text, stored by the indexer. Only indexed files count, and `engine.trusted_roots` can narrow that to some folders.
-- **`CodeSource`** reads files from disk, only under `engine.code_roots`. `version` is the SHA-256 of the file's bytes, and spans become line ranges.
+## 2. What a fact is
 
-A new kind of source (a web page snapshot, a Zotero note, a database row) is a new adapter registered in `SourceRegistry`. The gate, the store and every use above stay the same.
+```mermaid
+erDiagram
+    TASKS ||--o{ FACTS : "drafts on its whiteboard"
+    FACTS ||--o{ FACT_EVENTS : "history"
+    FACTS ||--o{ FACT_PARENTS : "is child in"
+    FACTS ||--o{ FACT_PARENTS : "is parent in"
+    FACTS {
+        text id PK "f_ plus 16 hex"
+        text text "the claim"
+        text state "draft, certified, stale, archived"
+        text scope "shared, task or agent"
+        text agent "who wrote it"
+        text task "task id or empty"
+        text tags "JSON list"
+        text reason "why not certified, or what was corrected"
+        text quote "the backing words"
+        text source_kind "document or code"
+        text source_path "file the quote is in"
+        text source_version "text hash or file hash"
+        int span_start "quote start in source text"
+        int span_end "quote end"
+        int page "first page, documents"
+        int page_end "last page if it spans two"
+        int line_start "first line, code"
+        int line_end "last line, code"
+        int needs_review "a parent went stale"
+        real created_at
+        real updated_at
+        real checked_at "last check against source"
+    }
+    FACT_PARENTS {
+        text child_id PK
+        text parent_id PK
+    }
+    FACT_EVENTS {
+        int seq PK
+        text fact_id FK
+        real at
+        text event "certified, drafted, moved, stale, restored, archived, parent_changed"
+        text state_from
+        text state_to
+        text detail "JSON"
+    }
+    TASKS {
+        text id PK
+        text agent
+        real started_at
+        real ended_at
+    }
+```
 
-## Facts
+A fact is one row in `facts`. The fields fall into five groups.
 
-| Field | Meaning |
-| --- | --- |
-| `text` | The claim, in the writer's words |
-| `quote`, `source_kind`, `source_path` | The words that back it and where they are |
-| `source_version`, `span_start`, `span_end` | The fingerprint: source version and the quote's position in it |
-| `page`, `page_end`, `line_start`, `line_end` | Where a person finds it |
-| `state`, `scope`, `reason` | See below; `reason` says why a fact isn't Certified, or what was corrected |
-| `agent`, `task`, `tags` | Who wrote it, on which task |
-| `needs_review` | A fact it was built from went stale |
+- **The claim:** `text` is what the writer says, in their own words. `tags` are free labels.
+- **The evidence:** `quote` is the exact words that back the claim. `source_kind` says which adapter reads it (`document` or `code`) and `source_path` says which file.
+- **The fingerprint:** `source_version` is the version of the source when the quote was last found. For a document it is the hash of the extracted text that the indexer stored; for code it is the SHA-256 of the file's bytes. `span_start` and `span_end` are the quote's character positions in that text. Together they say exactly which words, in exactly which version, back the fact.
+- **The human location:** `page` and `page_end` for documents, `line_start` and `line_end` for code. These are what a person reads: "client.py:7" or "retina-paper.pdf, p. 5".
+- **The status:** `state` is one of draft, certified, stale or archived. `scope` says who can see it: `shared` for Certified facts, `task` for drafts on a task's whiteboard, `agent` for drafts saved outside a task. `reason` says, in words, why a fact is not Certified ("quote not found in the source") or what was corrected ("quote is on page 5, not page 2"). `needs_review` is set when a fact this one was built from went stale. `checked_at` is the last time the fact was checked against its source.
 
-Every change is also written to `fact_events`, so each fact has a history: certified, moved, stale, restored, archived.
+Three small tables sit beside it:
 
-### States
+- **`fact_parents`** links a fact to the facts it was built from. A fact can have many parents and many children. The engine uses these links only to pass a warning down (`needs_review`), never to pass trust down.
+- **`fact_events`** records every change of every fact, in order: created as certified or drafted, moved, stale, restored, archived, parent changed. Each row keeps the state before and after and a small JSON detail, such as the reason or the new location. This is the audit trail: you can always ask why a fact is in the state it is.
+- **`tasks`** records when each task started and ended. The start time is what rule 4 below checks against.
 
-| State | Meaning | Who can read it |
-| --- | --- | --- |
-| `draft` | No quote, or the quote wasn't found in a trusted source | The task's whiteboard (`scope = task`) or the agent that wrote it (`scope = agent`) |
-| `certified` | Quote found, fingerprint stored | Everyone (`scope = shared`) |
-| `stale` | Was Certified; the source changed and the quote is gone | Everyone, marked stale |
-| `archived` | A draft left at the end of its task, or archived by request | Kept for history |
+The schema is plain SQL apart from SQLite's JSON functions for tags, so the same tables can move to Postgres for a team server later.
+
+## 3. How a fact gets saved: the gate
+
+```mermaid
+flowchart TD
+    A["save(text, quote, source, page or line,<br/>agent, task, parents, tags)"] --> B{"Text empty or<br/>over 8,000 characters?"}
+    B -- yes --> X1["Refused: EngineError"]
+    B -- no --> C{"Every parent id<br/>exists?"}
+    C -- no --> X2["Refused: unknown parent"]
+    C -- yes --> D{"Both a quote<br/>and a source?"}
+    D -- no --> DR1["Draft<br/>reason: no quote, or<br/>built on other facts and<br/>needs a quote of its own"]
+    D -- yes --> E{"Quote has at least<br/>min_quote_words words?"}
+    E -- no --> DR2["Draft<br/>reason: quote too short"]
+    E -- yes --> F{"Path under a<br/>code root?"}
+    F -- yes --> G1["CodeSource"]
+    F -- no --> G2["DocumentSource"]
+    G1 --> H{"Source trusted?"}
+    G2 --> H
+    H -- no --> DR3["Draft<br/>reason: not a folder you trust"]
+    H -- yes --> I["Read the current text<br/>and its version"]
+    I -- "missing, not indexed,<br/>too large" --> DR4["Draft<br/>reason: source unavailable"]
+    I --> J["Normalise source and quote:<br/>case, ligatures, quote marks,<br/>dashes, spaces, line-break hyphens"]
+    J --> K{"Exact match found?<br/>page or line hint<br/>only orders matches"}
+    K -- no --> DR5["Draft<br/>reason: quote not found"]
+    K -- yes --> L{"In a task, and the file<br/>changed after the task began?"}
+    L -- yes --> DR6["Draft<br/>reason: source changed<br/>during this task"]
+    L -- no --> M["Locate: page or line range<br/>Fingerprint: version, span start, span end"]
+    M --> N{"Hint points elsewhere?"}
+    N -- yes --> O["Keep the real page or line,<br/>note it in reason"]
+    N -- no --> P["Certified, scope shared"]
+    O --> P
+    P --> Q[("Write fact row, parent links<br/>and a 'certified' event")]
+    DR1 & DR2 & DR3 & DR4 & DR5 & DR6 --> R[("Write draft row: scope task if in a task,<br/>else agent; event 'drafted'")]
+```
+
+This is the write path, `Library.save(...)`, step by step.
+
+1. **Basic checks.** Empty text, text over 8,000 characters, or a parent id that does not exist is refused with an error, and nothing is saved.
+2. **No quote, no certificate.** If either the quote or the source is missing, the fact is saved as a draft. If it has parents, the reason says it was built on other facts and needs a quote of its own. This is rule 2: parents never lend their standing to a child.
+3. **Quote length.** A quote shorter than `engine.min_quote_words` words (default 4) makes a draft. Two or three common words can be found almost anywhere, so they prove nothing.
+4. **Pick the adapter.** If the path is under one of your code roots, the code adapter reads it; otherwise the document adapter does. A caller can also name the kind.
+5. **Trust.** The document adapter trusts only files that are in the index, and, if you set `engine.trusted_roots`, only those under them. The code adapter trusts only files under `engine.code_roots`. Anything else makes a draft.
+6. **Read the source as it is now.** The adapter returns the current text and its version. A file that is missing, not indexed, or over 2 MB of code makes a draft with the reason "source unavailable".
+7. **Normalise both sides.** The source text and the quote both go through the same normalisation: lower case, Unicode NFKC (which turns the ligature "ﬁ" into "fi"), curly quotes to straight quotes, every kind of dash to "-", runs of spaces and line breaks to one space, soft hyphens and zero-width characters removed, and a hyphen at a line break followed by a lower-case letter joined ("exam- ple" becomes "example"). The normaliser keeps a map from every character it outputs back to the original text, so a match can be reported at its real place.
+8. **Exact match.** The normalised quote must appear in the normalised source, character for character. There is no fuzzy matching (rule 5): a near miss is reported as a miss. If you gave a page or line hint, matches there are tried first, but a hint never makes a match.
+9. **Same-task rule.** If the fact is saved inside a task and the source file changed after the task began, the fact stays a draft (rule 4). This stops an agent from writing a file and then quoting it to make its own claim look sourced. Indexed documents keep whole-second modification times, so a change in the same second as the task start counts as during the task.
+10. **Locate and fingerprint.** The match's original span becomes a page range or a line range. The version, span start and span end are stored.
+11. **Correct a wrong hint.** If you said page 2 and the quote is on page 5, the fact is still Certified, the real page is stored, and `reason` says so.
+12. **Write.** A Certified fact gets scope `shared` and a "certified" event; a draft gets scope `task` or `agent` and a "drafted" event with its reason. Parent links are written in the same transaction.
+
+Only this path can produce the state `certified`. No call takes a state from the caller.
+
+## 4. How a fact is checked when it is read
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant U as Person or agent
+    participant L as Library / QuerySet
+    participant S as facts.db
+    participant E as Engine
+    participant A as Source adapter
+    U->>L: get(id) or lib.certified.filter(...)
+    L->>S: SELECT matching rows
+    S-->>L: rows
+    loop each row that is certified
+        L->>E: check_row(row)
+        E->>A: version(source_path)
+        Note over A: Document: one row from catalog.db<br/>Code: SHA-256 of the file
+        alt version unchanged
+            A-->>E: same version
+            E->>S: set checked_at
+        else version changed or file gone
+            E->>A: read(path) and find the quote again
+            alt quote still there
+                E->>S: new version, span, page or line, event 'moved'
+            else quote gone
+                E->>S: state stale, reason, event 'stale'
+                E->>S: mark children needs_review, event 'parent_changed'
+            end
+        end
+        E-->>L: row as it stands now
+    end
+    L->>L: drop rows no longer in the requested state
+    L-->>U: Fact objects
+```
+
+Every Certified fact is checked before anyone sees it, whether it is fetched by id or comes back from a query.
+
+1. The library reads the matching rows from `facts.db`.
+2. For each Certified row it asks the row's adapter for the source's current version. This is cheap: for a document it is one row from `catalog.db`, for code it is one hash of one file.
+3. **Same version:** nothing could have changed, so `checked_at` is updated and the fact is returned as it is.
+4. **Different version, or the file is gone:** the adapter reads the source again and the locator looks for the quote again.
+   - **Found:** the fact stays Certified. Its version, span and page or line are updated, and a "moved" event records the new location. This is what happens when someone adds a paragraph above the quoted sentence, or a line above the quoted code.
+   - **Not found:** the fact turns stale, with the reason, and a "stale" event. Every fact built on it, and every fact built on those, is marked `needs_review` with a "parent_changed" event.
+5. **The query keeps its word.** A query for Certified facts remembers that it asked for Certified facts, so a row that turned stale while being checked is dropped from the result instead of being returned under the wrong label.
+
+Stale facts are not re-read on every get. They come back only through a change check (next section).
+
+Documents are checked against the index, not the file on disk. An edit to a PDF is seen once the file is re-indexed, which the watcher does within seconds when it runs. Code is read from disk, so every edit is seen on the next read.
+
+## 5. What happens when a source changes
+
+```mermaid
+flowchart TD
+    A["A file changes on disk"] --> B{"Kind of source"}
+    B -- "document" --> C["Watcher re-indexes it:<br/>new passages, new text hash<br/>in catalog.db"]
+    B -- "code" --> D["Nothing to re-index:<br/>the file itself is the source"]
+    C --> E["source_changed(path)<br/>(called by the watcher from the next PR)"]
+    D --> E
+    E --> F["Look up facts quoting this path,<br/>or any file under this folder<br/>(index on source_path)"]
+    F --> G["Recheck each certified or stale fact:<br/>read the source, find the quote"]
+    G --> H{"Outcome"}
+    H -- "same version, same place" --> K1["kept: set checked_at"]
+    H -- "found at a new place" --> K2["moved: new span and page or line"]
+    H -- "was stale, words are back" --> K3["restored: certified again"]
+    H -- "quote gone" --> K4["stale: reason saved"]
+    K4 --> P["Walk fact_parents breadth first:<br/>every child, grandchild and so on<br/>gets needs_review"]
+    K1 & K2 & K3 & P --> R["Return lists: kept, moved,<br/>restored, stale"]
+```
+
+`Library.source_changed(path)` re-checks every fact that quotes a file, or any file under a folder.
+
+1. A file changes. For a document, the watcher re-indexes it, which writes new passages and a new text hash to `catalog.db`. For code, there is nothing to re-index, because the file itself is the source.
+2. `source_changed(path)` finds the facts that quote that path, using the index on `source_path`. If the path is a folder, it takes every fact whose source is under it.
+3. Each Certified or stale fact is checked the same way as on read, and gets one of four outcomes:
+   - **kept:** same version, quote in the same place.
+   - **moved:** the quote is still there, at a new place.
+   - **restored:** the fact was stale and its words are back, so it is Certified again.
+   - **stale:** the quote is gone.
+4. For every fact that turned stale, the engine walks the `fact_parents` links breadth first and marks every descendant `needs_review`. It does not turn them stale, because each descendant that is Certified rests on its own quote, which may still be true; it only warns that what it was built on changed.
+5. The call returns the four lists, so a caller (the watcher, a CLI command, an agent) can report what changed.
+
+Today this call is made by the caller. The next pull request makes the watcher call it after each batch of re-indexed files.
+
+## 6. The states a fact moves through
 
 ```mermaid
 stateDiagram-v2
-    [*] --> draft: no quote, or not found
+    [*] --> draft: saved without a found quote
     [*] --> certified: quote found in a trusted source
     draft --> certified: end of task, quote now found
     draft --> archived: end of task, no quote found
     certified --> certified: source changed, quote moved
     certified --> stale: source changed, quote gone
     stale --> certified: words come back
-    certified --> archived: by request
+    certified --> archived: archived by request
+    stale --> archived: archived by request
+    draft --> archived: archived by request
 ```
 
-## Rules
+- **draft:** saved without a quote that the gate found. Visible only on its task's whiteboard (scope `task`) or to the agent that wrote it (scope `agent`). Never served as Certified.
+- **certified:** the gate found the quote in a trusted source and stored the fingerprint. Visible to everyone (scope `shared`). Stays Certified as long as its words are in its source, even if they move.
+- **stale:** was Certified, then its words disappeared from its source. Still visible, clearly marked, with the reason. It comes back to Certified on its own if the words return.
+- **archived:** a draft left over at the end of its task, or any fact archived by request. Kept, with its history, but out of the way.
+
+## 7. The whiteboard and the end of a task
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant W as Writer agent
+    participant B as Whiteboard task-7
+    participant E as Engine
+    participant S as facts.db
+    participant R as Reader agent
+    W->>B: lib.whiteboard("task-7", agent="writer")
+    B->>S: tasks row with started_at
+    W->>B: note("Maybe the cache is the cause")
+    B->>E: propose, no quote
+    E->>S: draft, scope task
+    W->>B: note("Timeout is 30 s", quote, source)
+    B->>E: propose with quote
+    E->>S: certified, scope shared
+    R->>S: lib.certified.filter(...)
+    S-->>R: sees the certified fact only, never the task's drafts
+    W->>B: note("Deploys are safe", quote from a file written after started_at)
+    E->>S: draft, reason: source changed during this task
+    W->>B: end()
+    B->>E: end_task("task-7")
+    loop each draft of the task
+        alt it has a quote that is now found and allowed
+            E->>S: certified, scope shared, event 'certified'
+        else no quote, or still not found
+            E->>S: archived, reason 'task ended: ...'
+        end
+    end
+    E->>S: tasks row gets ended_at
+    E-->>W: lists of certified and archived ids
+```
+
+A whiteboard is scratch space for one task: an agent's or a person's rough notes while working, which nobody else needs to see.
+
+1. `lib.whiteboard("task-7", agent="writer")` records the task and its start time.
+2. A note without a quote ("Maybe the cache is the cause") is saved as a draft with scope `task`. Other agents querying Certified facts never see it.
+3. A note with a quote that the gate finds is Certified straight away and becomes shared. Notes don't have to wait for the end of the task to become useful to others.
+4. A note that quotes a file written after the task started stays a draft, with the reason "source changed during this task". This is rule 4 at work.
+5. `end()` goes through every draft of the task. A draft that carries a quote is tried once more, under the same rules, because the source may now be indexed or the quote may now be present. If it passes, it is Certified and shared. Every other draft is archived with the reason "task ended: ..." and stays in the history.
+6. The task's end time is recorded and the lists of certified and archived ids are returned.
+
+Nothing is promoted for being repeated or used often. The only way up is a found quote.
+
+## 8. How a query runs
+
+```mermaid
+flowchart LR
+    A["lib.certified<br/>.filter(source__path__startswith='/repo',<br/>agent='reviewer')<br/>.order_by('-created')[:10]"] --> B["QuerySet<br/>lazy: nothing runs yet"]
+    B --> C["Split each key into field and lookup:<br/>source__path + startswith"]
+    C --> D{"Field in the fixed list?<br/>Lookup known?"}
+    D -- no --> X["QueryError,<br/>nothing reaches SQL"]
+    D -- yes --> E["Condition with ? placeholders:<br/>substr(source_path, 1, ?) = ?"]
+    E --> F["Remember asked-for states:<br/>state = certified"]
+    F --> G["On iteration: SELECT * FROM facts<br/>WHERE ... ORDER BY created_at DESC<br/>LIMIT 10"]
+    G --> H["check_row on each certified row<br/>(see the read-time check)"]
+    H --> I["Drop rows that left<br/>the asked-for states"]
+    I --> J["Fact objects:<br/>id, state, quote, location, history"]
+```
+
+Queries use Django's style: `field__lookup=value`.
+
+1. Building a query runs nothing. Each `.filter()`, `.exclude()` or `.order_by()` returns a new query.
+2. Each key is split into a field and a lookup: `source__path__startswith` is the field `source__path` and the lookup `startswith`.
+3. The field must be in a fixed list, and the lookup must be one of `exact, iexact, in, contains, icontains, startswith, endswith, gt, gte, lt, lte, isnull`. Anything else raises `QueryError` before any SQL exists. Field names are never pasted into SQL from the caller; they are looked up in the list.
+4. Each condition becomes SQL with `?` placeholders, and every value is a bound parameter. `tags__contains` uses SQLite's JSON functions.
+5. The query remembers which states it asked for, if any.
+6. When the query is iterated, sliced, counted or asked for `.first()`, it runs one `SELECT` with the conditions, the order and the limit.
+7. Every Certified row is checked as in section 4, and rows that left the asked-for states are dropped.
+8. The caller gets `Fact` objects, which carry the fields above, a readable `location`, and `lib.history(fact.id)` for the event log.
+
+Fields you can filter on: `id, text, state, scope, agent, task, quote, reason, source__kind, source__path, source__version, page, line, line_start, line_end, needs_review, created, updated, checked, tags`.
+
+## 9. The two checkers on the shared engine (2.3)
+
+```mermaid
+flowchart TB
+    subgraph DRAFTC["Draft check: citefind check draft.md (2.3)"]
+        D1["Draft text"] --> D2["Split into sentences;<br/>keep citations like (Author, 2024)"]
+        D2 --> D3["Hybrid search over your library<br/>finds candidate passages per sentence"]
+        D3 --> D4["Pick the best quote<br/>in each candidate"]
+    end
+    subgraph PRC["PR claim check: citefind check-pr (2.3)"]
+        P1["PR description<br/>and commit messages"] --> P2["Split into claims:<br/>'adds a test for the empty case'"]
+        P3["git diff of the branch"] --> P4["Changed files and line ranges,<br/>including tests"]
+        P2 --> P5["Match each claim to changed<br/>hunks by names and words"]
+        P4 --> P5
+    end
+    subgraph CORE["Shared engine"]
+        G["Gate: find_quote in a trusted source,<br/>fingerprint, page or line"]
+        S[("facts.db")]
+    end
+    D4 --> G
+    P5 --> G
+    G --> V1["Backed: quote found,<br/>page and words shown"]
+    G --> V2["Partly backed: quote found,<br/>shares little with the claim"]
+    G --> V3["Not found in your library,<br/>or not in the diff"]
+    P2 --> V4["Not checkable by text:<br/>'no change in behaviour'"]
+    G -. "optional: save backed claims<br/>as certified facts" .-> S
+```
+
+Both checkers are planned for 2.3 and are not built yet. They share the gate, so "backed" means the same thing in both.
+
+**Draft check, for researchers.**
+
+1. Split the draft into sentences, keeping citations such as "(Author, 2024)" attached to their sentence.
+2. For each sentence, use Citefind's existing hybrid search to find candidate passages in your library. Search only finds candidates; it proves nothing.
+3. In each candidate, pick the best quote, the existing code that already picks quotes for search results.
+4. Send the quote to the gate. If the gate finds it in a trusted source, the sentence is backed, shown with page and words.
+5. If the quote is found but shares little with the sentence, it is marked partly backed, so you read it yourself. If nothing is found, it is marked not found in your library.
+
+**PR claim check, for codebases.**
+
+1. Read the PR description and commit messages on a local branch and split them into claims, such as "adds a test for the empty case".
+2. Read the branch's `git diff`: which files changed and which line ranges, tests included.
+3. Match each claim to changed hunks by the names and words they share.
+4. Send each matched hunk to the gate through the code adapter, so a backed claim points to exact lines in the changed code.
+5. Claims with no matching change are marked not in the diff. Claims that text matching cannot settle, such as "no change in behaviour", are marked not checkable, never passed.
+
+Either checker can save backed claims as Certified facts, so an agent reviewing the PR later reads them from shared memory with their sources. Nothing is posted to GitHub.
+
+## 10. How it scales
+
+```mermaid
+flowchart LR
+    subgraph S1["Stage 1, now: your laptop"]
+        A1["One Citefind process"]
+        A2[("facts.db, SQLite WAL")]
+        A3[("catalog.db and<br/>embedded Qdrant")]
+        A1 --> A2
+        A1 --> A3
+    end
+    subgraph S2["Stage 2: one server, many agents"]
+        B1["citefind serve<br/>single writer to facts.db"]
+        B2["Agents over MCP or HTTP<br/>with an API key"]
+        B3["Watcher pushes changes;<br/>rechecks batched per file version"]
+        B2 --> B1
+        B3 --> B1
+    end
+    subgraph S3["Stage 3, later: team or lab"]
+        C1["API servers"]
+        C2[("Postgres: same tables,<br/>per-user keys")]
+        C3["Workers re-check facts<br/>when a source changes"]
+        C4["Source mirrors: shared library,<br/>git object ids as versions"]
+        C1 --> C2
+        C3 --> C2
+        C4 --> C3
+    end
+    S1 -- "more agents" --> S2
+    S2 -- "more people" --> S3
+```
+
+- **Stage 1, now: your laptop.** One Citefind process, `facts.db` in SQLite with write-ahead logging, and the existing index. Writing a fact costs one read of one source and a text search inside it. Reading a Certified fact costs one version compare. A change costs a re-check of only the facts that quote the changed file.
+- **Stage 2: one server, many agents.** `citefind serve` becomes the single writer to `facts.db`, and agents reach it over MCP or HTTP with an API key, as the memory API already does. The watcher pushes changes, and re-checks are grouped by file version, so a hundred facts quoting one edited file cost one read of that file instead of a hundred.
+- **Stage 3, later: a team or a lab.** The same tables move to Postgres with a key per person. Workers re-check facts when a source changes. Shared sources (a lab's library, a team's repository) live as mirrors, and code uses git object ids as versions, so unchanged files cost nothing to check.
+
+| Pressure | What handles it now | What changes when it grows |
+| --- | --- | --- |
+| Many facts per source | Index on `source_path`; a change re-checks only that file's facts | Batch re-checks per file version instead of per fact |
+| Many reads | Check on read is one version compare; text is read only after a change | Cache versions per request; the watcher pushes changes |
+| Large repositories | Code is read per file, capped at 2 MB, only under `code_roots` | Git object ids as versions |
+| Many agents | One shared store, scopes for drafts, an event log | One server process as the single writer |
+| Teams and labs | Not yet | Postgres with per-user keys |
+| New kinds of source | `SourceRegistry` adapters | Web snapshots, Zotero notes, issue trackers |
+
+A new kind of source is one new adapter with four methods (`trusted`, `version`, `read`, and `locate` on the text it returns). The gate, the store, the queries and both checkers stay the same.
+
+## Rules, in one place
 
 1. **Only the gate certifies.** Callers pass a quote and a source, never a state.
-2. **Own quote only.** A fact built from other facts stays a draft unless it brings its own quote. Two real parents can't lend standing to a claim they don't support.
-3. **Quotes need substance.** At least `engine.min_quote_words` words (default 4), so "the results" can't back anything.
-4. **A file changed during a task can't certify that task's facts.** An agent can't write a file and then quote it. Indexed documents keep whole-second times, so the same second counts as during the task.
-5. **Exact matching, no fuzzy match.** Normalisation covers what extractors change; anything else is a miss, reported as one.
-
-## Paths
-
-**Write.** `Library.save(text, quote=..., source=...)` picks the adapter, checks trust, reads the source, finds the quote, applies rule 4, and stores the fact as Certified with its fingerprint, or as a draft with a reason. A page or line hint only orders matches; if the quote is elsewhere, the real page is stored and `reason` says so.
-
-**Read.** Every Certified fact returned by `get` or a query is checked first: the source's current version is compared with the stored one. For a document that is one row from the index; for code it is one file hash. If it differs, the quote is searched for again: found means the position is updated (`moved`), missing means `stale`. A query for Certified facts never returns one that turned stale while being checked.
-
-**Change.** `Library.source_changed(path)` re-checks every Certified or stale fact quoting that file, or any file under that folder, and marks facts built on newly stale ones as `needs_review`. The next pull request connects it to the folder watcher, so this happens as files change.
-
-**End of task.** `Whiteboard.end()` tries once more to certify the task's drafts that carry a quote, and archives the rest.
-
-## Queries
-
-```python
-from citefind.engine import Library
-
-lib = Library()
-lib.certified.filter(source__kind="code", source__path__startswith="/repo/pkg")
-lib.facts.filter(agent="reviewer", state__in=["draft", "stale"]).order_by("-created")[:20]
-lib.facts.filter(tags__contains="methods").exclude(needs_review=True)
-```
-
-Fields: `id, text, state, scope, agent, task, quote, reason, source__kind, source__path, source__version, page, line, line_start, line_end, needs_review, created, updated, checked, tags`. Lookups: `exact, iexact, in, contains, icontains, startswith, endswith, gt, gte, lt, lte, isnull`. Field names are checked against this list and values are always bound parameters, so no caller text reaches SQL.
+2. **Own quote only.** A fact built from other facts stays a draft unless it brings its own quote.
+3. **Quotes need substance.** At least `engine.min_quote_words` words, default 4.
+4. **A file changed during a task can't certify that task's facts.**
+5. **Exact matching only.** Normalisation covers what extractors change; anything else is a miss.
 
 ## Settings
 
@@ -131,22 +495,11 @@ paths:
   facts: null                       # default: <store>/facts.db
 ```
 
-## How it scales
-
-| Pressure | What handles it now | What changes when it grows |
-| --- | --- | --- |
-| Many facts per source | `facts_source` index; a change re-checks only that file's facts | Batch re-checks per file version instead of per fact |
-| Many reads | Check on read is one version compare; text is read only after a change | Cache versions per request; the watcher pushes changes instead of reads polling |
-| Large repositories | Code is read per file, capped at 2 MB, only under `code_roots` | Use git object ids as versions so unchanged files cost nothing |
-| Many agents | One shared store, scopes for drafts, an event log | One server process as the single writer, agents over MCP or HTTP |
-| Teams and labs | Not yet | The tables are plain SQL, so the store can move to Postgres with per-user keys |
-| New kinds of source | `SourceRegistry` adapters | Web snapshots, Zotero notes, issue trackers |
-
 ## Limits
 
-- **A true quote can back a wrong claim.** Matching proves the words exist, not that they support the claim. The draft and PR checkers will say "partly backed" where the quote and the claim share little, and a support score from a small entailment model is planned for 2.4 as a label, never as a gate.
+- **A true quote can back a wrong claim.** Matching proves the words exist, not that they support the claim. The checkers will say "partly backed" where the quote and the claim share little, and a support score from a small entailment model is planned for 2.4 as a label, never as a gate.
 - **Poison inside a trusted folder passes.** If false text sits in a file you trust, quoting it certifies it. `trusted_roots` and `code_roots` decide what counts.
-- **Documents are checked against the index.** An edit to a PDF is seen once the file is re-indexed, which the watcher does within seconds when it runs. Code is read from disk on every check.
+- **Documents are checked against the index.** An edit to a PDF is seen once the file is re-indexed. Code is read from disk on every check.
 - **Scanned PDFs and odd layouts** can extract text that no quote matches. That shows as a draft with "quote not found", never as a wrong Certified fact.
 
 ## Built so far, and next
@@ -156,5 +509,5 @@ paths:
 | Sources for documents and code, normalisation, quote finder | This pull request |
 | Gate, rules 1 to 5, check on read, re-check on change, lineage, end of task | This pull request |
 | Fact store with history, Django-style queries, `Library` and `Whiteboard` | This pull request |
-| Watcher hook, MCP tools, CLI (`citefind facts`) | Next pull request |
-| `citefind check` for drafts, `citefind check-pr` | 2.3 |
+| Watcher hook, MCP tools, CLI commands for facts | Next pull request |
+| Draft check and PR claim check | 2.3 |
