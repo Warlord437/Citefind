@@ -24,6 +24,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   size and modification time is now re-indexed.
 - Starting the same task from two agents at once no longer fails.
 
+### Fixed
+
+- Fact engine: true quotes a person would copy are accepted. A code line such
+  as `MAX_RETRIES = 3` is enough; Chinese, Japanese and Korean quotes count
+  characters; a hyphen at a line break (and the PDF soft-hyphen mark) matches
+  both "example" and "state-of-the-art"; quotes wrapped in quotation marks and
+  Markdown emphasis match; files in older Windows encodings and with old Mac
+  line endings are read. Quotes made only of common words, or of one dotted
+  token like "1.2.3.4", are refused.
+- Code is matched with its case, and files in `.git`, `node_modules`, virtual
+  environments, caches, build output, `.gitignore` and binary files never
+  back a fact. Source paths are stored absolute.
+- Queries: `count()` checks on read like iterating does; `.checked(False)`
+  rows are not reported as Certified; negative indexes raise; slices of
+  slices stay inside; unknown states and wrongly typed values raise; `__in`
+  takes any number of values; new `source__path__under` lookup.
+- Whiteboards: other tasks' drafts are left out of `lib.facts` (use
+  `lib.all`), and notes for an ended task are refused.
+- Word tables in `.docx` files are indexed; a file with no text says so.
+
 ### Added
 
 - Fact engine (`citefind.engine`, docs/ENGINE.md): facts are Certified only

@@ -76,44 +76,75 @@ def _clusters(text: str):
         i = j
 
 
-def normalize(text: str) -> Normalized:
-    """Case-folded text with ligatures, quotes, dashes, spaces and hyphen breaks unified.
+# Stands where a hyphen at a line break was ("exam-" + newline + "ple", or the
+# soft-hyphen mark some PDF extractors emit). Matching tries the text both with
+# it removed ("example") and as a real hyphen ("state-of-the-art").
+OPTIONAL_HYPHEN = "\ufffe"
+_PDF_SOFT_HYPHEN = "\x02"  # pypdfium2 marks a hyphen at a line end this way
+_MARKUP = frozenset("*`")
 
-    Every character keeps a pointer to where it came from in ``text``, so a
-    match can be reported at its real position.
+
+def normalize(text: str, *, casefold: bool = True, markup: bool = False) -> Normalized:
+    """Text with case, ligatures, quotes, dashes, spaces and hyphen breaks unified.
+
+    ``casefold=False`` keeps case, for code. ``markup=True`` drops Markdown
+    emphasis and code marks (``*`` and backticks), for documents, so a quote
+    copied from rendered Markdown matches the raw file. Every character keeps a
+    pointer to where it came from in ``text``, so a match can be reported at
+    its real position.
     """
     out: List[str] = []
     origin: List[int] = []
     ends: List[int] = []
     pending_space = False
+    swallow_space = False
     for i, cluster in _clusters(text or ""):
         ch = cluster[0]
-        if ch in _DROP:
+        if ch == _PDF_SOFT_HYPHEN:
+            if out and out[-1].isalnum():
+                out.append(OPTIONAL_HYPHEN)
+                origin.append(i)
+                ends.append(i + 1)
+                swallow_space = True
+            continue
+        if ch in _DROP or (markup and ch in _MARKUP):
             continue
         ch = _TRANSLATE.get(ch, ch)
         if ch.isspace():
-            pending_space = bool(out)
+            pending_space = bool(out) and not swallow_space
             continue
-        for piece in _fold(ch + cluster[1:]).casefold():
+        folded = _fold(ch + cluster[1:])
+        for piece in (folded.casefold() if casefold else folded):
             if piece.isspace():
                 pending_space = bool(out)
                 continue
             if pending_space:
-                # "exam- ple" or "exam-\nple": a hyphen at a line break joins the word.
-                if out and out[-1] == "-" and ch.isalpha() and ch.islower() and len(out) > 1 \
-                        and out[-2].isalpha():
-                    out.pop()
-                    origin.pop()
-                    ends.pop()
+                # "exam- ple", "state-of-the-\nart": a hyphen at a line break may be
+                # a printed break or a real hyphen; mark it so both readings match.
+                if out and out[-1] == "-" and piece.isalnum() and len(out) > 1 and out[-2].isalnum():
+                    out[-1] = OPTIONAL_HYPHEN
                 else:
                     out.append(" ")
                     origin.append(i)
                     ends.append(i)
                 pending_space = False
+            swallow_space = False
             out.append(piece)
             origin.append(i)
             ends.append(i + len(cluster))
     return Normalized("".join(out), origin, ends)
+
+
+def readings(n: Normalized) -> List[Normalized]:
+    """``n`` with each optional hyphen removed, and with each one as a real hyphen."""
+    if OPTIONAL_HYPHEN not in n.text:
+        return [n]
+    joined = [(c, o, e) for c, o, e in zip(n.text, n.origin, n.ends or n.origin) if c != OPTIONAL_HYPHEN]
+    hyphen = [("-" if c == OPTIONAL_HYPHEN else c, o, e) for c, o, e in zip(n.text, n.origin, n.ends or n.origin)]
+    out = []
+    for rows in (joined, hyphen):
+        out.append(Normalized("".join(r[0] for r in rows), [r[1] for r in rows], [r[2] for r in rows]))
+    return out
 
 
 def is_word_char(ch: str) -> bool:

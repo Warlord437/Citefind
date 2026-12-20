@@ -208,9 +208,9 @@ class FactStore:
                limit: Optional[int] = None, offset: int = 0) -> List[Dict[str, Any]]:
         sql = "SELECT * FROM facts" + (f" WHERE {where}" if where else "") + f" ORDER BY {order}"
         args = list(params)
-        if limit is not None:
+        if limit is not None or offset:
             sql += " LIMIT ? OFFSET ?"
-            args += [int(limit), int(offset)]
+            args += [-1 if limit is None else int(limit), int(offset)]
         with self._lock:
             rows = self._conn.execute(sql, args).fetchall()
         return [self._row(r) for r in rows]
@@ -226,7 +226,7 @@ class FactStore:
         return [r["id"] for r in rows]
 
     def ids_under(self, root: str) -> List[str]:
-        prefix = root.rstrip("/\\") + "/"
+        prefix = root.rstrip("/\\") + os.sep
         with self._lock:
             rows = self._conn.execute(
                 "SELECT id, source_path FROM facts WHERE source_path = ? OR substr(source_path, 1, ?) = ?",

@@ -4,26 +4,40 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from .normalize import is_word_char, normalize
-from .sources import SourceText
+from .normalize import Normalized, is_word_char, normalize, readings
+from .sources import CODE, SourceText
+
+_QUOTE_MARKS = "\"'"
 
 
-def find_quote(source: SourceText, quote: str, near: Optional[dict] = None) -> List[Tuple[int, int]]:
-    """Every place ``quote`` occurs in ``source``, as original-text spans.
+def normalize_for(kind: Optional[str], text: str) -> Normalized:
+    """Normalisation for a kind of source: code keeps case and its * and backticks."""
+    if kind == CODE:
+        return normalize(text, casefold=False)
+    return normalize(text, markup=True)
 
-    Matching is exact after normalisation (case, ligatures, quote marks,
-    dashes, spaces and line-break hyphens), never fuzzy: a fact is only as
-    good as the words it can point to. A match must also start and end on a
-    word boundary, so "safe to deploy" is not found in "unsafe to deploy" and
-    "dose was 10" is not found in "dose was 100". When ``near`` names a page
-    or line, matches there come first.
-    """
-    q = normalize(quote).text.strip()
-    if not q:
-        return []
-    hay = normalize(source.text)
-    spans: List[Tuple[int, int]] = []
-    h = hay.text
+
+def clean_quote(kind: Optional[str], quote: str) -> Normalized:
+    """The quote as it will be matched: normalised, without quotation marks wrapped around it."""
+    q = normalize_for(kind, quote)
+    text = q.text
+    lo, hi = 0, len(text)
+    while lo < hi and text[lo] == " ":
+        lo += 1
+    while hi > lo and text[hi - 1] == " ":
+        hi -= 1
+    if kind != CODE and hi - lo >= 2 and text[lo] in _QUOTE_MARKS and text[hi - 1] == text[lo]:
+        lo, hi = lo + 1, hi - 1
+        while lo < hi and text[lo] == " ":
+            lo += 1
+        while hi > lo and text[hi - 1] == " ":
+            hi -= 1
+    ends = q.ends or q.origin
+    return Normalized(text[lo:hi], q.origin[lo:hi], ends[lo:hi])
+
+
+def _matches(h: str, q: str) -> List[Tuple[int, int]]:
+    out: List[Tuple[int, int]] = []
     edge_start, edge_end = is_word_char(q[0]), is_word_char(q[-1])
     start = h.find(q)
     while start != -1:
@@ -36,8 +50,37 @@ def find_quote(source: SourceText, quote: str, near: Optional[dict] = None) -> L
         if clean_left and q[0].isdigit() and start > 1 and h[start - 1] in ".," and h[start - 2].isdigit():
             clean_left = False
         if clean_left and clean_right:
-            spans.append(hay.span_in_original(start, end))
+            out.append((start, end))
         start = h.find(q, start + 1)
+    return out
+
+
+def find_quote(source: SourceText, quote: str, near: Optional[dict] = None) -> List[Tuple[int, int]]:
+    """Every place ``quote`` occurs in ``source``, as original-text spans.
+
+    Matching is exact after normalisation (case for documents, ligatures,
+    quote marks, dashes, spaces and line-break hyphens), never fuzzy: a fact is
+    only as good as the words it can point to. A match must also start and end
+    on a word boundary, so "safe to deploy" is not found in "unsafe to deploy"
+    and "dose was 10" is not found in "dose was 100". Code keeps its case. When
+    ``near`` names a page or line, matches there come first.
+    """
+    kind = getattr(source, "kind", None)
+    q = clean_quote(kind, quote)
+    if not q.text:
+        return []
+    spans: List[Tuple[int, int]] = []
+    seen = set()
+    for hay in readings(normalize_for(kind, source.text)):
+        for qr in readings(q):
+            if not qr.text:
+                continue
+            for start, end in _matches(hay.text, qr.text):
+                span = hay.span_in_original(start, end)
+                if span not in seen:
+                    seen.add(span)
+                    spans.append(span)
+    spans.sort()
     if near and spans:
         def distance(span):
             loc = source.locate(*span)
@@ -47,3 +90,45 @@ def find_quote(source: SourceText, quote: str, near: Optional[dict] = None) -> L
             return 0
         spans.sort(key=distance)
     return spans
+
+
+_STOPWORDS = frozenset("""
+a an the and or but nor so yet of in on at to for from by with without about as into onto over under
+than then that this these those there here it its is are was were be been being am do does did done
+have has had having i me my we our you your he him his she her they them their one ones all any some
+no not only also very just more most such each other same own can could will would shall should may
+might must if when while where who whom whose which what how why up down out off again further once
+""".split())
+
+
+def _is_cjk(ch: str) -> bool:
+    o = ord(ch)
+    return (0x3040 <= o <= 0x30FF or 0x3400 <= o <= 0x4DBF or 0x4E00 <= o <= 0x9FFF
+            or 0xAC00 <= o <= 0xD7AF or 0xF900 <= o <= 0xFAFF or 0x20000 <= o <= 0x2FA1F)
+
+
+def quote_problem(kind: Optional[str], quote: str, min_words: int) -> Optional[str]:
+    """Why ``quote`` is too weak to certify anything, or None.
+
+    Words are counted between spaces, so "1.2.3.4" is one word. In Chinese,
+    Japanese and Korean text, every two characters count as a word. A code
+    quote can instead be one line of at least 12 characters other than
+    spaces, such as ``MAX_RETRIES = 3``. Prose needs at least two words that
+    carry meaning, so "one of the best" proves nothing.
+    """
+    q = readings(clean_quote(kind, quote))[0].text
+    tokens = q.split()
+    cjk = sum(1 for ch in q if _is_cjk(ch))
+    plain = [t for t in ("".join(ch for ch in tok if not _is_cjk(ch)) for tok in tokens) if t]
+    n = len(plain) + (cjk + 1) // 2
+    if kind == CODE:
+        if n >= min_words or (len(tokens) >= 2 and sum(len(t) for t in tokens) >= 12):
+            return None
+        return f"quote too short: {n} words, at least {min_words} needed (or one line of 12 characters)"
+    if n < min_words:
+        return f"quote too short: {n} words, at least {min_words} needed"
+    if not cjk:
+        content = [t for t in plain if t.strip(".,;:!?()[]{}\"'").lower() not in _STOPWORDS]
+        if len(content) < 2:
+            return "quote is mostly common words; it needs at least two words that carry meaning"
+    return None

@@ -735,11 +735,31 @@ class BFSIndexer:
         """Extract text from DOCX file."""
         try:
             from docx import Document
-            
+            from docx.table import Table
+            from docx.text.paragraph import Paragraph
+
             doc = Document(file_path)
-            paragraphs = [p.text for p in doc.paragraphs if p.text.strip()]
-            
-            return '\n'.join(paragraphs)
+            # Paragraphs and tables in document order; each table row is one
+            # line with its cells separated by tabs (merged cells once).
+            lines = []
+            for child in doc.element.body.iterchildren():
+                tag = child.tag.rsplit('}', 1)[-1]
+                if tag == 'p':
+                    text = Paragraph(child, doc).text
+                    if text.strip():
+                        lines.append(text)
+                elif tag == 'tbl':
+                    for row in Table(child, doc).rows:
+                        cells, seen = [], []
+                        for cell in row.cells:
+                            if any(cell._tc is tc for tc in seen):
+                                continue
+                            seen.append(cell._tc)
+                            if cell.text.strip():
+                                cells.append(cell.text.strip())
+                        if cells:
+                            lines.append('\t'.join(cells))
+            return '\n'.join(lines)
             
         except ImportError:
             logger.debug("python-docx not available")

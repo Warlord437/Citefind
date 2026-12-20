@@ -34,6 +34,19 @@ CODE_EXTENSIONS = frozenset(
 )
 MAX_CODE_BYTES = 2_000_000
 
+# Folders under a code root that never back a fact: version-control data,
+# installed packages, caches and build output. Anything a root's .gitignore
+# names is skipped too.
+IGNORED_DIRS = frozenset(
+    ".git .hg .svn node_modules .venv venv env __pycache__ .mypy_cache .pytest_cache .ruff_cache .tox "
+    "dist build .eggs site-packages .idea .vscode".split()
+)
+
+
+def canonical(path: str) -> str:
+    """The absolute, normalised form of ``path`` (``~`` expanded, ``..`` and ``//`` removed)."""
+    return os.path.normpath(os.path.abspath(os.path.expanduser(str(path))))
+
 
 class SourceUnavailable(LookupError):
     """The source can't be read now: deleted, not indexed, or outside every trusted root."""
@@ -124,6 +137,9 @@ class DocumentSource:
         with self._conn() as conn:
             frow = conn.execute("SELECT file_id, sha256, mtime FROM files WHERE path = ?", (path,)).fetchone()
             if frow is None:
+                if os.path.isfile(path):
+                    raise SourceUnavailable(
+                        f"Not indexed, or no text could be read from it (a scanned PDF needs OCR): {path}")
                 raise SourceUnavailable(f"Not indexed: {path}")
             rows = conn.execute(
                 """SELECT c.idx, c.token_start, c.page_start, c.page_breaks, t.text
@@ -170,9 +186,55 @@ class CodeSource:
 
     def __init__(self, roots: Optional[Iterable[str]] = None):
         self.roots = [str(Path(r).expanduser()) for r in (roots or [])]
+        self._ignores: Dict[str, List[str]] = {}
+
+    def _root_of(self, path: str) -> Optional[str]:
+        p = os.path.realpath(path)
+        for root in self.roots:
+            r = os.path.realpath(root)
+            if p == r or p.startswith(r.rstrip(os.sep) + os.sep):
+                return r
+        return None
+
+    def _gitignore(self, root: str) -> List[str]:
+        if root not in self._ignores:
+            patterns: List[str] = []
+            try:
+                with open(os.path.join(root, ".gitignore"), encoding="utf-8", errors="replace") as f:
+                    for line in f:
+                        line = line.strip()
+                        if line and not line.startswith(("#", "!")):
+                            patterns.append(line)
+            except OSError:
+                pass
+            self._ignores[root] = patterns
+        return self._ignores[root]
+
+    def ignored(self, path: str) -> bool:
+        """True for files in version-control, package, cache or build folders, or named by .gitignore."""
+        import fnmatch
+
+        root = self._root_of(path)
+        if root is None:
+            return True
+        rel = os.path.relpath(os.path.realpath(path), root).replace(os.sep, "/")
+        parts = rel.split("/")
+        if any(part in IGNORED_DIRS for part in parts[:-1]):
+            return True
+        for pat in self._gitignore(root):
+            anchored = pat.startswith("/")
+            pat = pat.strip("/")
+            if not pat:
+                continue
+            if anchored or "/" in pat:
+                if fnmatch.fnmatch(rel, pat) or fnmatch.fnmatch(rel, pat + "/*") or rel.startswith(pat + "/"):
+                    return True
+            elif any(fnmatch.fnmatch(part, pat) for part in parts):
+                return True
+        return False
 
     def trusted(self, path: str) -> bool:
-        return bool(self.roots) and _under(path, self.roots)
+        return bool(self.roots) and _under(path, self.roots) and not self.ignored(path)
 
     def handles(self, path: str) -> bool:
         return self.trusted(path)
@@ -185,7 +247,10 @@ class CodeSource:
             raise SourceUnavailable(f"File not found: {path}")
         if p.stat().st_size > MAX_CODE_BYTES:
             raise SourceUnavailable(f"File is larger than {MAX_CODE_BYTES} bytes: {path}")
-        return p.read_bytes()
+        data = p.read_bytes()
+        if b"\x00" in data[:8192]:
+            raise SourceUnavailable(f"Binary file, not text: {path}")
+        return data
 
     def version(self, path: str) -> Optional[str]:
         try:
@@ -195,10 +260,14 @@ class CodeSource:
 
     def read(self, path: str) -> SourceText:
         data = self._bytes(path)
-        text = data.decode("utf-8", errors="replace")
+        try:
+            text = data.decode("utf-8")
+        except UnicodeDecodeError:
+            text = data.decode("cp1252", errors="replace")  # older Windows and Latin-1 files
         starts = [0]
         for i, ch in enumerate(text):
-            if ch == "\n" and i + 1 < len(text):
+            # A line ends at \n, at \r\n, or at a lone \r (old Mac files).
+            if (ch == "\n" or (ch == "\r" and text[i + 1:i + 2] != "\n")) and i + 1 < len(text):
                 starts.append(i + 1)
         return SourceText(CODE, path, hashlib.sha256(data).hexdigest(), text,
                           mtime=os.path.getmtime(path), changed_at=changed_at(path),

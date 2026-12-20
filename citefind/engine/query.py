@@ -9,6 +9,7 @@ SQL except as a bound value.
 
 from __future__ import annotations
 
+import json
 from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tuple
 
 FIELDS: Dict[str, str] = {
@@ -34,8 +35,10 @@ FIELDS: Dict[str, str] = {
     "tags": "tags",
 }
 
-LOOKUPS = ("exact", "iexact", "in", "contains", "icontains", "startswith", "endswith",
+LOOKUPS = ("exact", "iexact", "in", "contains", "icontains", "startswith", "endswith", "under",
            "gt", "gte", "lt", "lte", "isnull")
+STATES = ("draft", "certified", "stale", "archived")
+_SCALARS = (str, int, float, bool, type(None))
 
 
 class QueryError(ValueError):
@@ -56,10 +59,26 @@ def _condition(key: str, value: Any) -> Tuple[str, List[Any]]:
     if field not in FIELDS:
         raise QueryError(f"Unknown field {field!r}. Fields: {', '.join(sorted(FIELDS))}")
     col = FIELDS[field]
+    if lookup == "in":
+        if isinstance(value, (str, bytes)) or not hasattr(value, "__iter__"):
+            raise QueryError(f"{key} needs a list of values, not {type(value).__name__}")
+        value = list(value)
+        bad = [v for v in value if not isinstance(v, _SCALARS)]
+        if bad:
+            raise QueryError(f"{key} values must be text or numbers")
+    elif lookup != "isnull" and not isinstance(value, _SCALARS):
+        raise QueryError(f"{key} needs a single value, not {type(value).__name__}")
+    if field == "state":
+        for v in (value if lookup == "in" else [value]):
+            if lookup in ("exact", "in") and v not in STATES:
+                raise QueryError(f"Unknown state {v!r}. States: {', '.join(STATES)}")
     if field == "tags":
         if lookup not in ("contains", "exact"):
             raise QueryError("tags supports only tags=... or tags__contains=...")
         return "EXISTS (SELECT 1 FROM json_each(facts.tags) WHERE json_each.value = ?)", [value]
+    if lookup == "under":
+        root = str(value).rstrip("/\\")
+        return f"({col} = ? OR substr({col}, 1, ?) IN (?, ?))", [root, len(root) + 1, root + "/", root + "\\"]
     if field == "needs_review" and isinstance(value, bool):
         value = int(value)
     if lookup == "exact":
@@ -69,10 +88,10 @@ def _condition(key: str, value: Any) -> Tuple[str, List[Any]]:
     if lookup == "iexact":
         return f"lower({col}) = lower(?)", [value]
     if lookup == "in":
-        values = list(value)
-        if not values:
+        if not value:
             return "0", []
-        return f"{col} IN ({', '.join('?' for _ in values)})", values
+        # One JSON parameter, so a list of any length stays under SQLite's variable limit.
+        return f"{col} IN (SELECT value FROM json_each(?))", [json.dumps(value)]
     if lookup in ("contains", "icontains"):
         # SQLite LIKE ignores ASCII case; "contains" adds an exact instr check.
         cond = f"{col} LIKE ? ESCAPE '\\'"
@@ -84,7 +103,7 @@ def _condition(key: str, value: Any) -> Tuple[str, List[Any]]:
     if lookup == "startswith":
         return f"substr({col}, 1, ?) = ?", [len(str(value)), str(value)]
     if lookup == "endswith":
-        return f"substr({col}, -?) = ?", [len(str(value)), str(value)]
+        return f"substr({col}, length({col}) - ? + 1) = ?", [len(str(value)), str(value)]
     if lookup in ("gt", "gte", "lt", "lte"):
         op = {"gt": ">", "gte": ">=", "lt": "<", "lte": "<="}[lookup]
         return f"{col} {op} ?", [value]
@@ -98,8 +117,10 @@ class QuerySet:
 
     def __init__(self, store, wrap: Callable[[Dict[str, Any]], Any], check: Optional[Callable] = None,
                  conds: Sequence[Tuple[str, List[Any]]] = (), order: str = "created_at DESC",
-                 limit: Optional[int] = None, offset: int = 0, states: Optional[frozenset] = None):
+                 limit: Optional[int] = None, offset: int = 0, states: Optional[frozenset] = None,
+                 unchecked: bool = False):
         self._store = store
+        self._unchecked = unchecked
         # Rows can change state when they are checked on read; a query that asked for
         # certified facts must not return one that just turned stale.
         self._states = states
@@ -112,7 +133,8 @@ class QuerySet:
 
     def _clone(self, **kw) -> "QuerySet":
         args = dict(store=self._store, wrap=self._wrap, check=self._check, conds=self._conds,
-                    order=self._order, limit=self._limit, offset=self._offset, states=self._states)
+                    order=self._order, limit=self._limit, offset=self._offset, states=self._states,
+                    unchecked=self._unchecked)
         args.update(kw)
         return QuerySet(**args)
 
@@ -146,8 +168,12 @@ class QuerySet:
         return self._clone(order=", ".join(parts) or "created_at DESC")
 
     def checked(self, on: bool = True) -> "QuerySet":
-        """Turn the check against the source on read off (``False``) for bulk exports."""
-        return self._clone(check=self._check if on else None)
+        """Turn the check against the source on read off (``False``) for bulk exports.
+
+        Rows read this way were not checked, so a Certified row comes back with
+        ``verified`` False and ``.certified`` False: it may have gone stale.
+        """
+        return self._clone(check=self._check if on else None, unchecked=not on)
 
     def _where(self) -> Tuple[str, List[Any]]:
         sql = " AND ".join(f"({c})" for c, _ in self._conds)
@@ -155,8 +181,12 @@ class QuerySet:
         return sql, args
 
     def count(self) -> int:
+        """How many facts the query returns. Certified rows are checked first, as when iterating."""
+        if self._check is not None and (self._states is None or "certified" in self._states):
+            return len(self.all())
         where, args = self._where()
-        return self._store.count(where, args)
+        total = max(0, self._store.count(where, args) - self._offset)
+        return total if self._limit is None else min(total, self._limit)
 
     def exists(self) -> bool:
         return self[:1].first() is not None
@@ -168,6 +198,8 @@ class QuerySet:
             rows = [self._check(r) for r in rows]
             if self._states is not None:
                 rows = [r for r in rows if r["state"] in self._states]
+        elif self._unchecked:
+            rows = [dict(r, verified=False) if r["state"] == "certified" else r for r in rows]
         return [self._wrap(r) for r in rows]
 
     def first(self) -> Optional[Any]:
@@ -184,7 +216,7 @@ class QuerySet:
         return iter(self.all())
 
     def __len__(self) -> int:
-        return self.count() if self._limit is None else len(self.all())
+        return self.count()
 
     def __getitem__(self, key):
         if isinstance(key, slice):
@@ -192,9 +224,19 @@ class QuerySet:
                 raise QueryError("Slices with a step are not supported")
             start = key.start or 0
             stop = key.stop
+            if start < 0 or (stop is not None and stop < 0):
+                raise QueryError("Negative indexes are not supported; use order_by() to reverse")
             limit = None if stop is None else max(0, stop - start)
+            if self._limit is not None:  # slicing a slice stays inside it
+                room = max(0, self._limit - start)
+                limit = room if limit is None else min(limit, room)
             return self._clone(offset=self._offset + start, limit=limit)
-        items = self._clone(offset=self._offset + int(key), limit=1).all()
+        index = int(key)
+        if index < 0:
+            raise QueryError("Negative indexes are not supported; use order_by() to reverse")
+        if self._limit is not None and index >= self._limit:
+            raise IndexError(key)
+        items = self._clone(offset=self._offset + index, limit=1).all()
         if not items:
             raise IndexError(key)
         return items[0]

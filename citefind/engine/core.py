@@ -30,9 +30,8 @@ import time
 from dataclasses import dataclass
 from typing import Any, Dict, Iterable, List, Optional, Sequence
 
-from .locate import find_quote
-from .normalize import words
-from .sources import SourceRegistry, SourceUnavailable
+from .locate import find_quote, quote_problem
+from .sources import SourceRegistry, SourceUnavailable, canonical
 from .store import FactStore
 
 DRAFT = "draft"
@@ -75,7 +74,13 @@ class Fact:
 
     @property
     def certified(self) -> bool:
-        return self._row["state"] == CERTIFIED
+        """True for a Certified fact that was checked when it was read."""
+        return self._row["state"] == CERTIFIED and self._row.get("verified", True)
+
+    @property
+    def verified(self) -> bool:
+        """False when the fact was read with ``checked(False)``, so its state was not checked."""
+        return bool(self._row.get("verified", True))
 
     @property
     def location(self) -> str:
@@ -129,6 +134,8 @@ class Engine:
             if self.store.get(p) is None:
                 raise EngineError(f"Unknown parent fact: {p}")
         if task:
+            if self.store.task_ended(task):
+                raise EngineError(f"Task {task!r} has ended; start a new task for new notes.")
             self.store.start_task(task, agent)
         now = time.time()
         row: Dict[str, Any] = {
@@ -172,12 +179,16 @@ class Engine:
 
     def _ground(self, quote: str, path: str, kind: Optional[str], page: Optional[int] = None,
                 line: Optional[int] = None, check_work: bool = True) -> Grounding:
+        path = canonical(path)
         fields: Dict[str, Any] = {"quote": quote, "source_path": path}
-        n = len(words(quote))
-        if n < self.min_quote_words:
-            return Grounding(False, f"quote too short: {n} words, at least {self.min_quote_words} needed", fields)
         try:
             k = self.sources.kind_for(path, kind)
+        except SourceUnavailable as e:
+            return Grounding(False, f"source unavailable: {e}", fields)
+        problem = quote_problem(k, quote, self.min_quote_words)
+        if problem:
+            return Grounding(False, problem, fields)
+        try:
             adapter = self.sources.get(k)
             fields["source_kind"] = k
             if not adapter.trusted(path):
@@ -280,6 +291,7 @@ class Engine:
 
     def source_changed(self, path: str) -> Dict[str, List[str]]:
         """Re-check every Certified or stale fact that quotes ``path`` (or any file under it)."""
+        path = canonical(path)
         ids = self.store.ids_for_source(path) or self.store.ids_under(path)
         result: Dict[str, List[str]] = {"kept": [], "moved": [], "restored": [], "stale": []}
         for fid in ids:
