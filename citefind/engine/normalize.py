@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from array import array
 from dataclasses import dataclass
 from typing import List, Optional
 
@@ -84,6 +85,9 @@ _PDF_SOFT_HYPHEN = "\x02"  # pypdfium2 marks a hyphen at a line end this way
 _MARKUP = frozenset("*`")
 
 
+_NON_SPACE = re.compile(r"\S+")
+
+
 def normalize(text: str, *, casefold: bool = True, markup: bool = False) -> Normalized:
     """Text with case, ligatures, quotes, dashes, spaces and hyphen breaks unified.
 
@@ -92,59 +96,109 @@ def normalize(text: str, *, casefold: bool = True, markup: bool = False) -> Norm
     copied from rendered Markdown matches the raw file. Every character keeps a
     pointer to where it came from in ``text``, so a match can be reported at
     its real position.
+
+    Plain ASCII words, which are most of any English text, take a fast path
+    that handles a whole word at once; other words go character by character.
     """
-    out: List[str] = []
-    origin: List[int] = []
-    ends: List[int] = []
+    text = text or ""
+    parts: List[str] = []
+    origin = array("q")
+    ends = array("q")
+    last = ""       # the last character written
+    before = ""     # the one before it
     pending_space = False
     swallow_space = False
-    for i, cluster in _clusters(text or ""):
-        ch = cluster[0]
-        if ch == _PDF_SOFT_HYPHEN:
-            if out and out[-1].isalnum():
-                out.append(OPTIONAL_HYPHEN)
-                origin.append(i)
-                ends.append(i + 1)
-                swallow_space = True
-            continue
-        if ch in _DROP or (markup and ch in _MARKUP):
-            continue
-        ch = _TRANSLATE.get(ch, ch)
-        if ch.isspace():
-            pending_space = bool(out) and not swallow_space
-            continue
-        folded = _fold(ch + cluster[1:])
-        for piece in (folded.casefold() if casefold else folded):
-            if piece.isspace():
-                pending_space = bool(out)
-                continue
+
+    def join_or_space(first: str, at: int) -> None:
+        # Called before writing a word's first character after whitespace.
+        nonlocal last
+        if last == "-" and first.isalnum() and before.isalnum():
+            # "exam- ple", "state-of-the-\nart": a hyphen at a line break may be a
+            # printed break or a real hyphen; mark it so both readings match.
+            parts[-1] = parts[-1][:-1] + OPTIONAL_HYPHEN
+            last = OPTIONAL_HYPHEN
+        else:
+            parts.append(" ")
+            origin.append(at)
+            ends.append(at)
+            _push(" ")
+
+    def _push(ch: str) -> None:
+        nonlocal last, before
+        before, last = last, ch
+
+    for m in _NON_SPACE.finditer(text):
+        word, start = m.group(), m.start()
+        if m.start() > 0 or parts:
+            # Whitespace came before this word, unless it starts the text.
+            pending_space = bool(parts) and not swallow_space
+        if word.isascii() and "\x02" not in word and not (markup and ("*" in word or "`" in word)) \
+                and word.isprintable():
+            w = word.lower() if casefold else word
             if pending_space:
-                # "exam- ple", "state-of-the-\nart": a hyphen at a line break may be
-                # a printed break or a real hyphen; mark it so both readings match.
-                if out and out[-1] == "-" and piece.isalnum() and len(out) > 1 and out[-2].isalnum():
-                    out[-1] = OPTIONAL_HYPHEN
-                else:
-                    out.append(" ")
-                    origin.append(i)
-                    ends.append(i)
+                join_or_space(w[0], start)
                 pending_space = False
+            parts.append(w)
             swallow_space = False
-            out.append(piece)
-            origin.append(i)
-            ends.append(i + len(cluster))
-    return Normalized("".join(out), origin, ends)
+            origin.extend(range(start, start + len(w)))
+            ends.extend(range(start + 1, start + len(w) + 1))
+            if len(w) >= 2:
+                before, last = w[-2], w[-1]
+            else:
+                _push(w)
+            continue
+        for i, cluster in _clusters(word):
+            i += start
+            ch = cluster[0]
+            if ch == _PDF_SOFT_HYPHEN:
+                if parts and last.isalnum():
+                    parts.append(OPTIONAL_HYPHEN)
+                    origin.append(i)
+                    ends.append(i + 1)
+                    _push(OPTIONAL_HYPHEN)
+                    swallow_space = True
+                continue
+            if ch in _DROP or (markup and ch in _MARKUP) or (not ch.isprintable() and not ch.isspace()):
+                continue
+            ch = _TRANSLATE.get(ch, ch)
+            if ch.isspace():
+                pending_space = bool(parts) and not swallow_space
+                continue
+            folded = _fold(ch + cluster[1:])
+            for piece in (folded.casefold() if casefold else folded):
+                if piece.isspace():
+                    pending_space = bool(parts)
+                    continue
+                if pending_space:
+                    join_or_space(piece, i)
+                    pending_space = False
+                swallow_space = False
+                parts.append(piece)
+                origin.append(i)
+                ends.append(i + len(cluster))
+                _push(piece)
+    return Normalized("".join(parts), origin, ends)
 
 
 def readings(n: Normalized) -> List[Normalized]:
     """``n`` with each optional hyphen removed, and with each one as a real hyphen."""
     if OPTIONAL_HYPHEN not in n.text:
         return [n]
-    joined = [(c, o, e) for c, o, e in zip(n.text, n.origin, n.ends or n.origin) if c != OPTIONAL_HYPHEN]
-    hyphen = [("-" if c == OPTIONAL_HYPHEN else c, o, e) for c, o, e in zip(n.text, n.origin, n.ends or n.origin)]
-    out = []
-    for rows in (joined, hyphen):
-        out.append(Normalized("".join(r[0] for r in rows), [r[1] for r in rows], [r[2] for r in rows]))
-    return out
+    ends = n.ends if n.ends is not None else array("q", (o + 1 for o in n.origin))
+    hyphen = Normalized(n.text.replace(OPTIONAL_HYPHEN, "-"), n.origin, ends)
+    origin, new_ends = array("q"), array("q")
+    pos = 0
+    text = n.text
+    while True:
+        k = text.find(OPTIONAL_HYPHEN, pos)
+        stop = len(text) if k == -1 else k
+        origin.extend(n.origin[pos:stop])
+        new_ends.extend(ends[pos:stop])
+        if k == -1:
+            break
+        pos = k + 1
+    joined = Normalized(text.replace(OPTIONAL_HYPHEN, ""), origin, new_ends)
+    return [joined, hyphen]
 
 
 def is_word_char(ch: str) -> bool:

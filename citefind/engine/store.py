@@ -96,6 +96,7 @@ class FactStore:
         if self.path != ":memory:":
             Path(self.path).parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
+        self._depth = 0
         self._conn = sqlite3.connect(self.path, check_same_thread=False, timeout=30, isolation_level=None)
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA journal_mode=WAL")
@@ -144,13 +145,24 @@ class FactStore:
 
     @contextmanager
     def transaction(self) -> Iterator[sqlite3.Connection]:
+        """One write transaction. Nested calls join the outer one, so a batch commits once."""
         with self._lock:
+            if self._depth:
+                self._depth += 1
+                try:
+                    yield self._conn
+                finally:
+                    self._depth -= 1
+                return
             self._conn.execute("BEGIN IMMEDIATE")
+            self._depth = 1
             try:
                 yield self._conn
             except BaseException:
+                self._depth = 0
                 self._conn.execute("ROLLBACK")
                 raise
+            self._depth = 0
             self._conn.execute("COMMIT")
 
     # rows -----------------------------------------------------------------
@@ -172,7 +184,7 @@ class FactStore:
                 c.execute("INSERT OR IGNORE INTO fact_parents(child_id, parent_id) VALUES (?, ?)", (row["id"], p))
             self._event(c, row["id"], event, None, row["state"], detail)
 
-    def update(self, fact_id: str, changes: Dict[str, Any], event: str,
+    def update(self, fact_id: str, changes: Dict[str, Any], event: Optional[str],
                detail: Optional[Dict[str, Any]] = None) -> None:
         changes = dict(changes)
         changes.setdefault("updated_at", time.time())
@@ -185,7 +197,8 @@ class FactStore:
                 return
             c.execute(f"UPDATE facts SET {', '.join(f'{k} = ?' for k in cols)} WHERE id = ?",
                       [changes[k] for k in cols] + [fact_id])
-            self._event(c, fact_id, event, before["state"], changes.get("state", before["state"]), detail)
+            if event:
+                self._event(c, fact_id, event, before["state"], changes.get("state", before["state"]), detail)
 
     def touch(self, fact_id: str, at: Optional[float] = None) -> None:
         with self._lock:

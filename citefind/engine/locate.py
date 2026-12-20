@@ -55,7 +55,13 @@ def _matches(h: str, q: str) -> List[Tuple[int, int]]:
     return out
 
 
-def find_quote(source: SourceText, quote: str, near: Optional[dict] = None) -> List[Tuple[int, int]]:
+def source_readings(source: SourceText) -> List[Normalized]:
+    """The normalised readings of a source's text, which the engine caches per version."""
+    return readings(normalize_for(getattr(source, "kind", None), source.text))
+
+
+def find_quote(source: SourceText, quote: str, near: Optional[dict] = None,
+               hay: Optional[List[Normalized]] = None) -> List[Tuple[int, int]]:
     """Every place ``quote`` occurs in ``source``, as original-text spans.
 
     Matching is exact after normalisation (case for documents, ligatures,
@@ -71,12 +77,12 @@ def find_quote(source: SourceText, quote: str, near: Optional[dict] = None) -> L
         return []
     spans: List[Tuple[int, int]] = []
     seen = set()
-    for hay in readings(normalize_for(kind, source.text)):
+    for h in (hay if hay is not None else source_readings(source)):
         for qr in readings(q):
             if not qr.text:
                 continue
-            for start, end in _matches(hay.text, qr.text):
-                span = hay.span_in_original(start, end)
+            for start, end in _matches(h.text, qr.text):
+                span = h.span_in_original(start, end)
                 if span not in seen:
                     seen.add(span)
                     spans.append(span)

@@ -473,8 +473,8 @@ flowchart LR
 
 | Pressure | What handles it now | What changes when it grows |
 | --- | --- | --- |
-| Many facts per source | Index on `source_path`; a change re-checks only that file's facts | Batch re-checks per file version instead of per fact |
-| Many reads | Check on read is one version compare; text is read only after a change | Cache versions per request; the watcher pushes changes |
+| Many facts per source | Index on `source_path`; a change re-checks only that file's facts; each source is read and normalised once per version and kept in a small cache, so 1,000 facts on one changed file take about a second | Normalised text stored at index time |
+| Many reads | Check on read is one version compare on one reused connection (a code file is hashed again only when its stat changes), and nothing is written for a fact checked in the last minute: 1,000 Certified facts list in about 35 ms | The watcher pushes changes |
 | Large repositories | Code is read per file, capped at 2 MB, only under `code_roots` | Git object ids as versions |
 | Many agents | One shared store, scopes for drafts, an event log | One server process as the single writer |
 | Teams and labs | Not yet | Postgres with per-user keys |

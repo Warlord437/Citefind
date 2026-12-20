@@ -26,12 +26,15 @@ How the promise is kept:
 
 from __future__ import annotations
 
+import dataclasses
+import threading
 import time
+from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Any, Dict, Iterable, List, Optional, Sequence
 
-from .locate import find_quote, quote_problem
-from .sources import SourceRegistry, SourceUnavailable, canonical
+from .locate import find_quote, quote_problem, source_readings
+from .sources import SourceRegistry, SourceUnavailable, canonical, changed_at
 from .store import FactStore
 
 DRAFT = "draft"
@@ -113,10 +116,49 @@ class Fact:
 
 
 class Engine:
+    # Sources kept read and normalised, by (kind, path, version). Saving many
+    # facts against one long PDF, or re-checking every fact on a changed file,
+    # then reads and normalises it once.
+    CACHE_SIZE = 8
+    # A Certified fact checked on read more recently than this is not written
+    # back with a new checked_at, so reading a long list writes nothing.
+    TOUCH_EVERY = 60.0
+
     def __init__(self, store: FactStore, sources: SourceRegistry, min_quote_words: int = 4):
         self.store = store
         self.sources = sources
         self.min_quote_words = max(1, int(min_quote_words))
+        self._cache: "OrderedDict[tuple, tuple]" = OrderedDict()
+        self._cache_lock = threading.Lock()
+
+    def _read(self, adapter, kind: str, path: str):
+        """The source's current text and its normalised readings, from the cache when unchanged."""
+        version = adapter.version(path)
+        key = (kind, path, version)
+        if version is not None:
+            with self._cache_lock:
+                hit = self._cache.get(key)
+                if hit is not None:
+                    self._cache.move_to_end(key)
+            if hit is not None:
+                text, hay = hit
+                return dataclasses.replace(text, changed_at=changed_at(path)), hay
+        text = adapter.read(path)
+        hay = source_readings(text)
+        with self._cache_lock:
+            self._cache[(kind, path, text.version)] = (text, hay)
+            while len(self._cache) > self.CACHE_SIZE:
+                self._cache.popitem(last=False)
+        return text, hay
+
+    def close(self) -> None:
+        for adapter in self.sources.adapters.values():
+            close = getattr(adapter, "close", None)
+            if close:
+                close()
+        with self._cache_lock:
+            self._cache.clear()
+        self.store.close()
 
     # writing -------------------------------------------------------------
     def propose(self, text: str, *, quote: Optional[str] = None, source: Optional[str] = None,
@@ -193,11 +235,11 @@ class Engine:
             fields["source_kind"] = k
             if not adapter.trusted(path):
                 return Grounding(False, "source is not in a folder you trust", fields)
-            text = adapter.read(path)
+            text, hay = self._read(adapter, k, path)
         except SourceUnavailable as e:
             return Grounding(False, f"source unavailable: {e}", fields)
         near = {"page": page} if page else ({"line_start": line} if line else None)
-        spans = find_quote(text, quote, near=near)
+        spans = find_quote(text, quote, near=near, hay=hay)
         if not spans:
             return Grounding(False, "quote not found in the source", fields)
         if check_work:
@@ -233,7 +275,9 @@ class Engine:
         except (KeyError, SourceUnavailable):
             version = None
         if version is not None and version == row["source_version"]:
-            self.store.touch(row["id"])
+            now = time.time()
+            if not row.get("checked_at") or now - float(row["checked_at"]) > self.TOUCH_EVERY:
+                self.store.touch(row["id"], now)
             return row
         self._recheck(row)
         return self.store.get(row["id"]) or row
@@ -257,9 +301,13 @@ class Engine:
             changes = {k: g.fields.get(k) for k in ("source_version", "span_start", "span_end", "page",
                                                      "page_end", "line_start", "line_end")}
             changes.update({"state": CERTIFIED, "scope": SHARED, "reason": None, "checked_at": now})
-            if was == CERTIFIED and changes["source_version"] == row["source_version"] and \
-                    changes["span_start"] == row["span_start"]:
-                self.store.touch(row["id"], now)
+            same_place = changes["span_start"] == row["span_start"] and changes["span_end"] == row["span_end"]
+            if was == CERTIFIED and same_place:
+                if changes["source_version"] == row["source_version"]:
+                    self.store.touch(row["id"], now)
+                else:  # the file changed elsewhere; the quote didn't move, so no event
+                    changes["seal"] = self.store.seal_for({**row, **changes})
+                    self.store.update(row["id"], changes, event=None)
                 return "kept"
             outcome = "restored" if was == STALE else "moved"
             changes["seal"] = self.store.seal_for({**row, **changes})
@@ -294,10 +342,11 @@ class Engine:
         path = canonical(path)
         ids = self.store.ids_for_source(path) or self.store.ids_under(path)
         result: Dict[str, List[str]] = {"kept": [], "moved": [], "restored": [], "stale": []}
-        for fid in ids:
-            outcome = self.recheck(fid)
-            if outcome:
-                result[outcome].append(fid)
+        with self.store.transaction():
+            for fid in ids:
+                outcome = self.recheck(fid)
+                if outcome:
+                    result[outcome].append(fid)
         return result
 
     # tasks and housekeeping ----------------------------------------------
@@ -307,6 +356,12 @@ class Engine:
     def end_task(self, task: str) -> Dict[str, List[str]]:
         """Move the task's drafts that now have a found quote to shared memory; archive the rest."""
         result: Dict[str, List[str]] = {"certified": [], "archived": []}
+        with self.store.transaction():
+            self._end_task_rows(task, result)
+        self.store.end_task_row(task)
+        return result
+
+    def _end_task_rows(self, task: str, result: Dict[str, List[str]]) -> None:
         for row in self.store.select("task = ? AND state = ?", (task, DRAFT)):
             g = None
             if row.get("quote") and row.get("source_path"):
@@ -323,8 +378,6 @@ class Engine:
                 self.store.update(row["id"], {"state": ARCHIVED, "reason": f"task ended: {reason}"},
                                   event="archived", detail={"at": "end of task"})
                 result["archived"].append(row["id"])
-        self.store.end_task_row(task)
-        return result
 
     def archive(self, fact_id: str, reason: str = "archived by request") -> Optional[Fact]:
         if self.store.get(fact_id) is None:
