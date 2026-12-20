@@ -416,7 +416,7 @@ Both checkers are planned for 2.3 and are not built yet. They share the gate, so
 
 1. Split the draft into sentences, keeping citations such as "(Author, 2024)" attached to their sentence.
 2. For each sentence, use Citefind's existing hybrid search to find candidate passages in your library. Search only finds candidates; it proves nothing.
-3. In each candidate, pick the best quote, the existing code that already picks quotes for search results.
+3. In each candidate, pick the best quote, using the code that already picks quotes for search results.
 4. Send the quote to the gate. If the gate finds it in a trusted source, the sentence is backed, shown with page and words.
 5. If the quote is found but shares little with the sentence, it is marked partly backed, so you read it yourself. If nothing is found, it is marked not found in your library.
 
