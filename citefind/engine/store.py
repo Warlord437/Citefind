@@ -1,0 +1,251 @@
+"""SQLite storage for facts, their lineage and their history.
+
+One file, ``<store>/facts.db``, next to the search index but separate from
+it, so the engine can be reset, copied or moved without touching the index.
+Every state change is written to ``fact_events``, which makes each fact's
+history auditable ("certified from page 4 on Dec 22, stale when the file
+changed on Jan 3").
+
+The schema is plain SQL with no SQLite-only tricks outside the optional text
+index, so the same tables can move to Postgres when one server serves a team.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import threading
+import time
+import uuid
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence
+
+SCHEMA_VERSION = 1
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS facts (
+    id TEXT PRIMARY KEY,
+    text TEXT NOT NULL,
+    state TEXT NOT NULL,
+    scope TEXT NOT NULL,
+    agent TEXT NOT NULL,
+    task TEXT,
+    tags TEXT NOT NULL DEFAULT '[]',
+    reason TEXT,
+    quote TEXT,
+    source_kind TEXT,
+    source_path TEXT,
+    source_version TEXT,
+    span_start INTEGER,
+    span_end INTEGER,
+    page INTEGER,
+    page_end INTEGER,
+    line_start INTEGER,
+    line_end INTEGER,
+    needs_review INTEGER NOT NULL DEFAULT 0,
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL,
+    checked_at REAL
+);
+CREATE INDEX IF NOT EXISTS facts_source ON facts(source_path);
+CREATE INDEX IF NOT EXISTS facts_state ON facts(state, scope);
+CREATE INDEX IF NOT EXISTS facts_task ON facts(task);
+CREATE TABLE IF NOT EXISTS fact_parents (
+    child_id TEXT NOT NULL,
+    parent_id TEXT NOT NULL,
+    PRIMARY KEY (child_id, parent_id)
+);
+CREATE INDEX IF NOT EXISTS fact_parents_parent ON fact_parents(parent_id);
+CREATE TABLE IF NOT EXISTS fact_events (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    fact_id TEXT NOT NULL,
+    at REAL NOT NULL,
+    event TEXT NOT NULL,
+    state_from TEXT,
+    state_to TEXT,
+    detail TEXT
+);
+CREATE INDEX IF NOT EXISTS fact_events_fact ON fact_events(fact_id, seq);
+CREATE TABLE IF NOT EXISTS tasks (
+    id TEXT PRIMARY KEY,
+    agent TEXT,
+    started_at REAL NOT NULL,
+    ended_at REAL
+);
+CREATE TABLE IF NOT EXISTS engine_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+"""
+
+COLUMNS = (
+    "id", "text", "state", "scope", "agent", "task", "tags", "reason", "quote", "source_kind", "source_path",
+    "source_version", "span_start", "span_end", "page", "page_end", "line_start", "line_end", "needs_review",
+    "created_at", "updated_at", "checked_at",
+)
+
+
+class FactStore:
+    """Thread-safe access to ``facts.db``."""
+
+    def __init__(self, path: str):
+        self.path = str(path)
+        if self.path != ":memory:":
+            Path(self.path).parent.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.RLock()
+        self._conn = sqlite3.connect(self.path, check_same_thread=False, timeout=30, isolation_level=None)
+        self._conn.row_factory = sqlite3.Row
+        self._conn.execute("PRAGMA journal_mode=WAL")
+        self._conn.execute("PRAGMA foreign_keys=ON")
+        self._conn.executescript(_SCHEMA)
+        self._conn.execute(
+            "INSERT OR IGNORE INTO engine_meta(key, value) VALUES ('schema_version', ?)", (str(SCHEMA_VERSION),)
+        )
+
+    def close(self) -> None:
+        with self._lock:
+            self._conn.close()
+
+    @contextmanager
+    def transaction(self) -> Iterator[sqlite3.Connection]:
+        with self._lock:
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                yield self._conn
+            except BaseException:
+                self._conn.execute("ROLLBACK")
+                raise
+            self._conn.execute("COMMIT")
+
+    # rows -----------------------------------------------------------------
+    @staticmethod
+    def new_id() -> str:
+        return "f_" + uuid.uuid4().hex[:16]
+
+    def insert(self, row: Dict[str, Any], parents: Sequence[str] = (), event: str = "created",
+               detail: Optional[Dict[str, Any]] = None) -> None:
+        values = {k: row.get(k) for k in COLUMNS}
+        values["tags"] = json.dumps(list(row.get("tags") or []))
+        values["needs_review"] = int(bool(row.get("needs_review")))
+        with self.transaction() as c:
+            c.execute(
+                f"INSERT INTO facts({', '.join(COLUMNS)}) VALUES ({', '.join('?' for _ in COLUMNS)})",
+                [values[k] for k in COLUMNS],
+            )
+            for p in parents:
+                c.execute("INSERT OR IGNORE INTO fact_parents(child_id, parent_id) VALUES (?, ?)", (row["id"], p))
+            self._event(c, row["id"], event, None, row["state"], detail)
+
+    def update(self, fact_id: str, changes: Dict[str, Any], event: str,
+               detail: Optional[Dict[str, Any]] = None) -> None:
+        changes = dict(changes)
+        changes.setdefault("updated_at", time.time())
+        if "tags" in changes:
+            changes["tags"] = json.dumps(list(changes["tags"] or []))
+        cols = [k for k in changes if k in COLUMNS and k != "id"]
+        with self.transaction() as c:
+            before = c.execute("SELECT state FROM facts WHERE id = ?", (fact_id,)).fetchone()
+            if before is None:
+                return
+            c.execute(f"UPDATE facts SET {', '.join(f'{k} = ?' for k in cols)} WHERE id = ?",
+                      [changes[k] for k in cols] + [fact_id])
+            self._event(c, fact_id, event, before["state"], changes.get("state", before["state"]), detail)
+
+    def touch(self, fact_id: str, at: Optional[float] = None) -> None:
+        with self._lock:
+            self._conn.execute("UPDATE facts SET checked_at = ? WHERE id = ?", (at or time.time(), fact_id))
+
+    @staticmethod
+    def _event(c: sqlite3.Connection, fact_id: str, event: str, state_from: Optional[str],
+               state_to: Optional[str], detail: Optional[Dict[str, Any]]) -> None:
+        c.execute(
+            "INSERT INTO fact_events(fact_id, at, event, state_from, state_to, detail) VALUES (?, ?, ?, ?, ?, ?)",
+            (fact_id, time.time(), event, state_from, state_to, json.dumps(detail) if detail else None),
+        )
+
+    def get(self, fact_id: str) -> Optional[Dict[str, Any]]:
+        with self._lock:
+            row = self._conn.execute("SELECT * FROM facts WHERE id = ?", (fact_id,)).fetchone()
+        return self._row(row) if row else None
+
+    def select(self, where: str = "", params: Sequence[Any] = (), order: str = "created_at DESC",
+               limit: Optional[int] = None, offset: int = 0) -> List[Dict[str, Any]]:
+        sql = "SELECT * FROM facts" + (f" WHERE {where}" if where else "") + f" ORDER BY {order}"
+        args = list(params)
+        if limit is not None:
+            sql += " LIMIT ? OFFSET ?"
+            args += [int(limit), int(offset)]
+        with self._lock:
+            rows = self._conn.execute(sql, args).fetchall()
+        return [self._row(r) for r in rows]
+
+    def count(self, where: str = "", params: Sequence[Any] = ()) -> int:
+        sql = "SELECT COUNT(*) FROM facts" + (f" WHERE {where}" if where else "")
+        with self._lock:
+            return int(self._conn.execute(sql, list(params)).fetchone()[0])
+
+    def ids_for_source(self, path: str) -> List[str]:
+        with self._lock:
+            rows = self._conn.execute("SELECT id FROM facts WHERE source_path = ?", (path,)).fetchall()
+        return [r["id"] for r in rows]
+
+    def ids_under(self, root: str) -> List[str]:
+        prefix = root.rstrip("/\\") + "/"
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT id, source_path FROM facts WHERE source_path = ? OR substr(source_path, 1, ?) = ?",
+                (root, len(prefix), prefix),
+            ).fetchall()
+        return [r["id"] for r in rows]
+
+    def parents(self, fact_id: str) -> List[str]:
+        with self._lock:
+            rows = self._conn.execute("SELECT parent_id FROM fact_parents WHERE child_id = ?", (fact_id,)).fetchall()
+        return [r["parent_id"] for r in rows]
+
+    def children(self, fact_ids: Iterable[str]) -> List[str]:
+        ids = list(fact_ids)
+        if not ids:
+            return []
+        with self._lock:
+            rows = self._conn.execute(
+                f"SELECT DISTINCT child_id FROM fact_parents WHERE parent_id IN ({', '.join('?' for _ in ids)})", ids
+            ).fetchall()
+        return [r["child_id"] for r in rows]
+
+    def history(self, fact_id: str) -> List[Dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT at, event, state_from, state_to, detail FROM fact_events WHERE fact_id = ? ORDER BY seq",
+                (fact_id,),
+            ).fetchall()
+        out = []
+        for r in rows:
+            d = dict(r)
+            d["detail"] = json.loads(d["detail"]) if d["detail"] else None
+            out.append(d)
+        return out
+
+    # tasks ----------------------------------------------------------------
+    def start_task(self, task: str, agent: Optional[str]) -> float:
+        now = time.time()
+        with self._lock:
+            row = self._conn.execute("SELECT started_at FROM tasks WHERE id = ?", (task,)).fetchone()
+            if row:
+                return float(row["started_at"])
+            self._conn.execute("INSERT INTO tasks(id, agent, started_at) VALUES (?, ?, ?)", (task, agent, now))
+        return now
+
+    def task_started(self, task: str) -> Optional[float]:
+        with self._lock:
+            row = self._conn.execute("SELECT started_at FROM tasks WHERE id = ?", (task,)).fetchone()
+        return float(row["started_at"]) if row else None
+
+    def end_task_row(self, task: str) -> None:
+        with self._lock:
+            self._conn.execute("UPDATE tasks SET ended_at = ? WHERE id = ?", (time.time(), task))
+
+    @staticmethod
+    def _row(row: sqlite3.Row) -> Dict[str, Any]:
+        d = dict(row)
+        d["tags"] = json.loads(d.get("tags") or "[]")
+        d["needs_review"] = bool(d.get("needs_review"))
+        return d

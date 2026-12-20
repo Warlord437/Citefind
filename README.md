@@ -151,6 +151,7 @@ cite, and you would rather not upload them anywhere.
 - [AI assistants and agents](https://github.com/Warlord437/Context-Based-File-Search/blob/main/docs/AI.md): MCP tools, memory API, connecting apps
 - [Research and Zotero](https://github.com/Warlord437/Context-Based-File-Search/blob/main/docs/RESEARCH.md): paper details, the research demo, search quality score
 - [Architecture](https://github.com/Warlord437/Context-Based-File-Search/blob/main/docs/ARCHITECTURE.md): how indexing and ranking work
+- [Fact engine](https://github.com/Warlord437/Context-Based-File-Search/blob/main/docs/ENGINE.md): Certified facts that stay tied to the words of their sources
 
 > **Renamed from Local-Agent.** The `local-agent` command, `LA_*` variables,
 > the `~/.local-agent` folder and existing AI app connections keep working for
