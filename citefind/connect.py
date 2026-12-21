@@ -91,9 +91,25 @@ def add_mcp_server(path: Path, entry: Dict[str, Any], name: str = SERVER_NAME) -
     removed_old = name == SERVER_NAME and servers.pop(OLD_SERVER_NAME, None) is not None
     servers[name] = entry
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
+    # Write a private temporary file in the same folder (a new, unguessable name,
+    # never a file someone else put there), give it the old file's mode, which
+    # may be 0600 because the file can hold other apps' tokens, then swap it in.
+    import tempfile
+
+    mode = (path.stat().st_mode & 0o777) if path.exists() else 0o600
+    fd, tmp_name = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(json.dumps(data, indent=2) + "\n")
+        if os.name != "nt":
+            os.chmod(tmp_name, mode)
+        os.replace(tmp_name, path)
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
     return {"path": str(path), "backup": str(backup) if backup else None, "replaced": replaced,
             "removed_old": removed_old}
 

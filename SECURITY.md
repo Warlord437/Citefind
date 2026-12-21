@@ -30,5 +30,24 @@ Please include what you found, how to reproduce it and which version you used
   send any host name, which is why those requests also need the key.
 - "Open file" in the web UI only opens files that are in the index and inside
   your home folder.
+- **Tunnels make remote users look local.** A request that reaches the server
+  through an SSH tunnel, `socat` or a similar forwarder running on this
+  computer arrives from `127.0.0.1`, so it is treated as local and needs no
+  key. Don't forward the port to people you wouldn't give your files to.
+- Websites you visit can't make the server change anything: requests other
+  than reads are refused when the browser says they came from another site
+  (`Origin` or `Sec-Fetch-Site`). Pages carry a Content-Security-Policy that
+  allows scripts only from this server and the one pinned graph library.
+- Files are read only when they are regular files in the index. A file that
+  was indexed and then replaced by a symbolic link, a pipe or a device is not
+  read, and a link inside a watched folder is not followed out of it, also in
+  polling mode. `/` and system folders can't be added as folders to index.
+- Search results and file text given to AI apps are marked as file content,
+  so text inside a file is not taken as a request from you.
 - The index (`store/` or `~/.citefind/store`) contains text from your files.
-  Treat it like the files themselves and never commit it.
+  Citefind creates that folder readable only by you and sets its database
+  files (`catalog.db`, `memory.db`, `facts.db` and the seal key
+  `facts.db.key`) to mode 0600. Treat it like the files themselves and never
+  commit it.
+- `pyproject.toml` sets minimum versions of the PDF, XML, web and MCP
+  libraries at the first releases with no known security advisories.

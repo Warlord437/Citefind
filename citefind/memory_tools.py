@@ -213,11 +213,13 @@ class LocalFiles:
         return [hit_brief(h) for h in result["items"]]
 
     def read(self, path: str, max_chars: int) -> Dict[str, Any]:
+        from .validation import regular_file
+
         from .indexer import BFSIndexer
         from .storage import create_storage
 
         _, catalog = create_storage(self.config)
-        if not catalog.is_indexed_path(path):
+        if not catalog.is_indexed_path(path) or not regular_file(path):
             raise MemoryRequestError("Not an indexed file. Use a path that search_memory returned.")
         text = BFSIndexer(self.config)._extract_text(path) or ""
         return {"path": path, "text": text[:max_chars], "truncated": len(text) > max_chars, "chars": len(text)}

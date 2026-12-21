@@ -94,12 +94,17 @@ class FactStore:
     def __init__(self, path: str):
         self.path = str(path)
         if self.path != ":memory:":
-            Path(self.path).parent.mkdir(parents=True, exist_ok=True)
+            from ..validation import make_private_dir
+
+            make_private_dir(Path(self.path).parent)
         self._lock = threading.RLock()
         self._depth = 0
         self._conn = sqlite3.connect(self.path, check_same_thread=False, timeout=30, isolation_level=None)
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA journal_mode=WAL")
+        from ..validation import make_private_files
+
+        make_private_files(self.path)
         self._conn.execute("PRAGMA foreign_keys=ON")
         self._conn.executescript(_SCHEMA)
         cols = {r["name"] for r in self._conn.execute("PRAGMA table_info(facts)")}

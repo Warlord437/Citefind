@@ -263,7 +263,17 @@ class LiveIndexer:
         try:
             from watchdog.events import FileSystemEventHandler
             if self.use_polling:
-                from watchdog.observers.polling import PollingObserver as Observer
+                from watchdog.observers.polling import PollingObserverVFS
+
+                roots = {os.path.abspath(r) for r in self.roots}
+
+                def no_follow(path):
+                    # Polling walks with lstat, so a link inside a watched folder
+                    # is not followed out of it; a watched folder may itself be a link.
+                    return os.stat(path) if os.path.abspath(path) in roots else os.lstat(path)
+
+                def Observer():
+                    return PollingObserverVFS(no_follow, os.scandir)
             else:
                 from watchdog.observers import Observer
         except ImportError:

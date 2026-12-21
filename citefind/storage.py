@@ -20,6 +20,10 @@ from .config import get_config
 
 logger = logging.getLogger(__name__)
 
+# How many recent searches the metrics page keeps.
+SEARCH_HISTORY_KEPT = 5000
+
+
 class QdrantStore:
     """Qdrant vector store.
 
@@ -355,8 +359,10 @@ class Catalog:
     """
 
     def __init__(self, db_path: str):
+        from .validation import make_private_dir
+
         self.db_path = Path(db_path)
-        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        make_private_dir(self.db_path.parent)
         self._local = threading.local()
         self._all_conns: List[sqlite3.Connection] = []
         self._conns_lock = threading.Lock()
@@ -364,7 +370,10 @@ class Catalog:
         self._init_db()
 
     def _connect(self) -> sqlite3.Connection:
+        from .validation import make_private_files
+
         conn = sqlite3.connect(str(self.db_path), timeout=30, check_same_thread=False)
+        make_private_files(self.db_path)  # the catalog holds the text of your files
         conn.row_factory = sqlite3.Row
         try:
             conn.execute("PRAGMA journal_mode = WAL")
@@ -972,7 +981,7 @@ class Catalog:
                 "final_results, duration_seconds, cache_hit, timestamp, "
                 "datetime(timestamp, 'unixepoch') as timestamp_str "
                 "FROM search_stats ORDER BY timestamp DESC LIMIT ?",
-                (limit,),
+                (max(0, min(int(limit), 1000)),),
             )
             return [dict(row) for row in cursor.fetchall()]
         except Exception as e:
@@ -1045,6 +1054,10 @@ class Catalog:
                 "final_results, duration_seconds, cache_hit) VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (query[:500], total_candidates, vector_candidates, lexical_candidates, final_results, duration_seconds, 1 if cache_hit else 0),
             )
+            # Keep only the newest searches; older ones are dropped now and then.
+            row = self.conn.execute("SELECT MAX(id) FROM search_stats").fetchone()
+            if row and row[0] and row[0] % 100 == 0:
+                self.conn.execute("DELETE FROM search_stats WHERE id <= ?", (row[0] - SEARCH_HISTORY_KEPT,))
             self.conn.commit()
         except Exception as e:
             logger.debug(f"insert_search_stats: {e}")

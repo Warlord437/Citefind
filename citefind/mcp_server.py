@@ -83,7 +83,9 @@ class LocalBackend:
         return [hit_brief(h) for h in result["items"]]
 
     def read(self, path: str, max_chars: int) -> Dict[str, Any]:
-        if not self.catalog.is_indexed_path(path):
+        from .validation import regular_file
+
+        if not self.catalog.is_indexed_path(path) or not regular_file(path):
             raise ValueError("Not an indexed file. Use a path returned by search_files.")
         from .indexer import BFSIndexer
 
@@ -115,15 +117,18 @@ class HttpBackend:
         self.base = base_url.rstrip("/")
         self.api_key = api_key
 
+    def _auth(self) -> Dict[str, str]:
+        # A server on another machine asks for the key on every route, not only /memory.
+        return {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
+
     def _get(self, endpoint: str, **params) -> Dict[str, Any]:
         query = urllib.parse.urlencode({k: v for k, v in params.items() if v is not None})
-        with urllib.request.urlopen(f"{self.base}{endpoint}?{query}", timeout=30) as r:
+        req = urllib.request.Request(f"{self.base}{endpoint}?{query}", headers=self._auth())
+        with urllib.request.urlopen(req, timeout=30) as r:
             return json.loads(r.read().decode())
 
     def _post(self, endpoint: str, body: Dict[str, Any]) -> Dict[str, Any]:
-        headers = {"Content-Type": "application/json"}
-        if self.api_key and endpoint.startswith("/memory"):
-            headers["Authorization"] = f"Bearer {self.api_key}"
+        headers = {"Content-Type": "application/json", **self._auth()}
         req = urllib.request.Request(f"{self.base}{endpoint}", data=json.dumps(body).encode(),
                                      headers=headers, method="POST")
         with urllib.request.urlopen(req, timeout=60) as r:
@@ -166,6 +171,7 @@ class HttpBackend:
         return out
 
     def read(self, path: str, max_chars: int) -> Dict[str, Any]:
+
         try:
             return self._get("/api/file-text", path=path, max_chars=max_chars)
         except urllib.error.HTTPError as e:
@@ -294,7 +300,7 @@ def build_server(config: Dict[str, Any], backend=None, agent: Optional[str] = No
             filters["file_ext"] = [e if e.startswith(".") else "." + e for e in exts]
         hits = get_backend().search(question, max(1, min(limit * 2, 50)), filters)
         out = [{k: h[k] for k in ("quote", "citation", "path", "page", "page_end",
-                                  "title", "authors", "year") if k in h}
+                                  "title", "authors", "year", "note") if k in h}
                for h in hits if h.get("quote")]
         return out[: max(1, min(limit, 25))]
 

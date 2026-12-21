@@ -160,6 +160,44 @@ async def other_machines_need_the_key(request: Request, call_next):
                             content={"detail": "Send the API key as: Authorization: Bearer <key>"})
     return await call_next(request)
 
+_SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+# Scripts may come only from this server and the one pinned graph library.
+# Inline styles stay allowed because the page uses style attributes.
+CONTENT_SECURITY_POLICY = ("script-src 'self' https://unpkg.com/3d-force-graph@1.73.3/; object-src 'none'; "
+                           "base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+
+
+def _same_origin(origin: str, host_header: str) -> bool:
+    from urllib.parse import urlsplit
+
+    try:
+        o = urlsplit(origin)
+    except ValueError:
+        return False
+    return bool(o.scheme in ("http", "https") and o.netloc) and o.netloc.lower() == (host_header or "").lower()
+
+
+@app.middleware("http")
+async def no_writes_from_other_sites(request: Request, call_next):
+    """A web page on another site can't make this server index, stop or change anything.
+
+    Browsers send ``Origin`` (and ``Sec-Fetch-Site``) with every cross-site
+    POST, even a bodiless form post that needs no preflight. A request that
+    changes something is refused when either says it came from another site.
+    Programs that send neither, such as AI apps and scripts, are not affected.
+    """
+    if request.method not in _SAFE_METHODS:
+        site = request.headers.get("sec-fetch-site", "")
+        origin = request.headers.get("origin")
+        if site == "cross-site" or (origin is not None and not _same_origin(origin, request.headers.get("host", ""))):
+            return JSONResponse(status_code=403, content={"detail": "Requests from other websites are not allowed."})
+    response = await call_next(request)
+    response.headers.setdefault("Content-Security-Policy", CONTENT_SECURITY_POLICY)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    return response
+
+
 # GraphQL API for metrics
 graphql_app = GraphQLRouter(schema, graphql_ide="graphiql")
 app.include_router(graphql_app, prefix="/graphql")
@@ -309,9 +347,14 @@ def start_index(request: IndexRequest) -> Dict[str, Any]:
         from citefind.indexer import run_complete_index
         from citefind.api import get_api
 
+        from citefind.validation import is_system_root
+
         resolved, err = sanitize_file_path(request.path, must_exist=True)
         if err:
             raise HTTPException(status_code=400, detail=err)
+        if is_system_root(str(resolved)):
+            raise HTTPException(status_code=400, detail="Choose a folder of your own, not the whole disk or a "
+                                                        "system folder")
         path = Path(resolved)
         is_dir = path.is_dir()
         if not is_dir and not path.is_file():
@@ -689,8 +732,10 @@ def get_file_text(path: str, max_chars: int = 20000) -> Dict[str, Any]:
     """Text of an indexed file, for AI tools. Only indexed files can be read."""
     from citefind.storage import create_storage
 
+    from citefind.validation import regular_file
+
     _, catalog = create_storage(get_config())
-    if not catalog.is_indexed_path(path):
+    if not catalog.is_indexed_path(path) or not regular_file(path):
         raise HTTPException(status_code=404, detail="Not an indexed file")
     from citefind.indexer import BFSIndexer
 
@@ -730,6 +775,10 @@ def watch_start(request: WatchRequest) -> Dict[str, Any]:
                 resolved, err = sanitize_file_path(p, must_exist=True)
                 if err or not Path(resolved).exists():
                     raise HTTPException(status_code=400, detail=err or f"Not found: {p}")
+                from citefind.validation import is_system_root
+                if is_system_root(str(resolved)):
+                    raise HTTPException(status_code=400, detail="Choose a folder of your own, not the whole disk "
+                                                                "or a system folder")
                 roots.append(str(resolved))
         return start_watcher(roots).status()
     except HTTPException:
