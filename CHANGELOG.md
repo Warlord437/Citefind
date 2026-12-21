@@ -7,6 +7,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-21
+
+Search and quotes in Bengali, Hindi and other languages, an optional
+multilingual model, and one name everywhere: the project's links now point to
+github.com/Warlord437/citefind, matching the PyPI name.
+
+### Added
+
+- Bengali, Hindi and other scripts: keyword search keeps whole words with
+  their vowel signs, snippets and quotes end sentences at a danda (।) and at
+  CJK full stops, and the fact engine certifies a Bengali or Hindi quote only
+  when it starts and ends on whole words with every vowel sign in place.
+- `embedding.model: multilingual` (intfloat/multilingual-e5-small, about 100
+  languages), so an English question can find a Bengali or Hindi passage.
+  E5 models get their "query: " and "passage: " prefixes on their own, and
+  `embedding.query_prefix` and `embedding.passage_prefix` set them for any
+  other model. `english` names the default model.
+- `index.ocr_languages` (for example `eng+ben+hin`) for scanned pages, with
+  Tesseract, EasyOCR and PaddleOCR. A missing Tesseract language pack falls
+  back to English with a warning.
+- `citefind eval --set languages`: 13 questions over Bengali, Hindi, English
+  and mixed sample files, scored in CI with the multilingual model.
+
+### Changed
+
+- Every link points to github.com/Warlord437/citefind and its Pages site.
+  docs/RELEASING.md lists the steps for renaming the repository and moving
+  the PyPI trusted publisher.
+- Changing the embedding model is part of each file's ID, so the next index
+  run embeds every file again with the new model, and the fact engine waits
+  for that before it certifies quotes from those files.
+- PyPI summary, keywords and classifiers describe what Citefind is for, and
+  docs/index.html has search metadata.
+- docs/ENGINE.md and docs/ARCHITECTURE.md describe what is built now.
+
+### Fixed
+
+- Keyword search dropped Bengali and Hindi words: SQLite splits them at
+  their vowel signs, so a query found nothing or the wrong file. Words that
+  aren't plain ASCII are now searched as phrases.
+
 ## [2.2.0] - 2026-12-21
 
 The fact engine: agents and people can save facts that are Certified only
