@@ -4,6 +4,7 @@ These follow the high and medium findings of docs/QA-REPORT.md (H1 to H3,
 H6, M1 to M7, M10, M21). Each test names the finding it covers.
 """
 
+import os
 import time
 
 import pytest
@@ -223,3 +224,27 @@ def test_docx_tables_are_indexed(setup, config):
     fact = lib.save("x", quote="Control 412 milliseconds on average", source=str(docs / "results.docx"))
     assert fact.certified
     assert CERTIFIED == fact.state
+
+
+
+# Quotes cut from a long passage by cite_sources end in "..." -------------------------
+def test_ellipsis_at_the_ends_of_a_quote_is_not_text(setup, config):
+    from citefind.engine.locate import clean_quote
+    from citefind.snippets import best_quote
+
+    lib, docs, _ = setup
+    path = docs / "table.txt"
+    filler = " ".join(f"sample {i} measured" for i in range(60))
+    words = f"{filler} zebrafish retina regenerates after injury {filler}"  # no full stops: one long passage
+    path.write_text(words + "\n")
+    old = time.time() - 3600
+    os.utime(path, (old, old))
+    run_complete_index([str(docs)], config=config)
+    quote = best_quote(words, "zebrafish retina", max_chars=120)
+    assert quote.startswith("...") and quote.endswith("...")
+    assert lib.save("x", quote=quote, source=str(path)).certified
+    assert lib.save("x", quote="\u2026 zebrafish retina regenerates after injury \u2026", source=str(path)).certified
+    # Words left out in the middle are not in the file as written.
+    assert not lib.save("x", quote="zebrafish retina ... after injury", source=str(path)).certified
+    # In code, "..." is text (Python's Ellipsis).
+    assert clean_quote("code", "def handler(event): ...").text.endswith("...")

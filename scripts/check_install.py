@@ -10,8 +10,13 @@ The check indexes them with the command line, searches each paper's question,
 indexes a copy of the folder (which should reuse the stored vectors), starts
 the web UI in watch mode and adds a file through it, and asks the MCP server.
 
+It also checks quotes with the fact engine through the MCP server: a quote
+that cite_sources found is backed and Certified, a made-up one is not.
+
 With --upgraded it checks an index made by an older version instead: search
-works before anything is re-indexed, and indexing again skips every file.
+works before anything is re-indexed, the first index run reads each file once
+more with the current chunk format and reuses stored vectors, the next one
+skips every file, and the fact engine certifies a true quote.
 """
 
 import argparse
@@ -190,6 +195,50 @@ async def _ask_mcp(question):
             return tools, text
 
 
+def _content(result):
+    text = "".join(getattr(c, "text", "") for c in result.content)
+    try:
+        return json.loads(text)
+    except ValueError:
+        return text
+
+
+async def _check_facts(question, path):
+    """check_claims and save_fact, through the MCP server with writes allowed."""
+    from mcp import ClientSession, StdioServerParameters
+    from mcp.client.stdio import stdio_client
+
+    params = StdioServerParameters(command=citefind_exe(), args=["mcp", "--allow-facts"], env=dict(os.environ))
+    async with stdio_client(params) as (read, write):
+        async with ClientSession(read, write) as session:
+            await session.initialize()
+            # A tool that returns a list sends one content item per element.
+            found = await session.call_tool("cite_sources", {"question": question, "limit": 3})
+            hits = [json.loads(c.text) for c in found.content if getattr(c, "text", "").startswith("{")]
+            quote = next((h["quote"] for h in hits if h.get("path") == path and len(h["quote"].split()) >= 6), None)
+            if not quote:
+                fail(f"cite_sources gave no quote of six words or more from {path}: {hits}")
+            words = quote.split()
+            made_up = " ".join(words[:3] + ["never", "observed", "anywhere"] + words[3:6])
+            checked = _content(await session.call_tool("check_claims", {"claims": [
+                {"claim": "a true quote", "quote": quote, "source": path},
+                {"claim": "a made-up quote", "quote": made_up, "source": path}]}))
+            saved = _content(await session.call_tool("save_fact", {"text": "a true quote", "quote": quote,
+                                                                   "source": path}))
+            return quote, checked, saved
+
+
+def check_facts(paper, pdfs, label="fact engine"):
+    path = str(pdfs / paper["file"])
+    quote, checked, saved = asyncio.run(asyncio.wait_for(_check_facts(paper["question"], path), 300))
+    states = [r.get("status") for r in checked.get("results", [])] if isinstance(checked, dict) else checked
+    if states != ["backed", "not_backed"]:
+        fail(f"{label}: check_claims gave {checked} for the quote {quote!r}")
+    if not isinstance(saved, dict) or saved.get("state") != "certified":
+        fail(f"{label}: save_fact did not certify a quote that cite_sources found: {saved}")
+    ok(f"{label}: a quote from {paper['file']} is backed and Certified, a made-up one is not")
+
+
 def check_mcp(paper):
     tools, text = asyncio.run(asyncio.wait_for(_ask_mcp(paper["question"]), 300))
     for name in ("search_files", "cite_sources", "read_file"):
@@ -239,11 +288,20 @@ def main():
 
     if args.upgraded:
         check_search(papers, label="search on the old index")
+        # 2.2.0 changed how long passages are split (true word offsets for the
+        # fact engine), so the first run reads each file once more, reusing the
+        # stored vectors wherever a passage's text is unchanged.
+        stats = index_stats(pdfs)
+        if stats["files"] and not stats["reused"]:
+            fail(f"re-reading {stats['files']} files after the upgrade reused none of their vectors")
+        ok(f"after the upgrade, indexing re-read {stats['files']} files and reused "
+           f"{stats['reused']} of {stats['created']} passages")
         stats = index_stats(pdfs)
         if stats["files"]:
             fail(f"indexing the same folder again re-read {stats['files']} unchanged files")
         ok("indexing the same folder again skipped every unchanged file")
         check_search(papers, label="search after re-indexing")
+        check_facts(papers[0], pdfs, label="fact engine after the upgrade")
         return
 
     _, seconds = run("index", str(pdfs))
@@ -260,6 +318,7 @@ def main():
 
     check_watch_ui(pdfs / papers[0]["file"], papers[0]["question"], work)
     check_mcp(papers[1])
+    check_facts(papers[2], pdfs)
     ok("all checks passed")
 
 

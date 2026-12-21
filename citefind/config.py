@@ -353,6 +353,21 @@ WORDS_PER_MODEL_TOKEN = 0.7
 _warned_chunk_cap = False
 
 
+# How files are split into passages. It is part of every file ID, so a change
+# here re-indexes each file once. v3 (2.2.0): long passages with no sentence
+# punctuation keep true word offsets, which the fact engine relies on.
+CHUNK_FORMAT = "chunks-v3"
+
+
+def chunk_salt(config: Dict, path: str) -> str:
+    """The chunking part of a file's ID: format, sizes and PDF page settings."""
+    idx = config.get("index", {})
+    words, overlap = chunk_sizes(config)
+    salt = (f"{CHUNK_FORMAT}:{words}:{overlap}:"
+            f"{int(bool(idx.get('sentence_chunking', True)))}:{idx.get('max_pdf_pages', 500)}")
+    return salt + (":pages1" if str(path).lower().endswith(".pdf") else "")
+
+
 def chunk_sizes(config: Dict) -> Tuple[int, int]:
     """Return (words per chunk, overlap words), capped to what the embedding
     model reads. Longer chunks would be cut off by the model unseen."""
