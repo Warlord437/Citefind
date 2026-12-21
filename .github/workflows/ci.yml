@@ -55,6 +55,33 @@ jobs:
           python -m pip install dist/*.whl --no-deps
           cd /tmp && python -c "import citefind, importlib.resources as r; assert any(r.files('citefind.demo_docs').iterdir()); print('citefind', citefind.__version__)"
 
+  # Opens the web UI in headless Chromium: the 3D graph must draw under the
+  # page's Content-Security-Policy, the API reference pages must render, and
+  # the graph library must match its integrity hash.
+  web-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-test.txt
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-test.txt playwright
+          pip install -e . --no-deps
+          python -m playwright install --with-deps chromium
+      - name: Check in the browser
+        run: python scripts/check_web.py --shots web-shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: web-shots
+          path: web-shots
+          if-no-files-found: ignore
+
   # Runs the bundled search quality questions with the real embedding model,
   # so a change that makes search worse shows up here.
   search-quality:
