@@ -36,9 +36,9 @@ flowchart TB
     end
     subgraph ACCESS["Ways in"]
         LIB["Python Library<br/>and Whiteboard"]
-        MCP["MCP tools<br/>(next PR)"]
-        CLI["CLI: citefind facts<br/>(next PR)"]
-        HTTP["HTTP API<br/>(next PR)"]
+        MCP["MCP tools"]
+        CLI["CLI: citefind facts<br/>(planned)"]
+        HTTP["HTTP API<br/>(planned)"]
     end
     subgraph APPS["What uses it"]
         DRAFT["Draft check<br/>(2.3)"]
@@ -58,7 +58,7 @@ flowchart TB
     GATE --> STORE
     COH --> STORE
     COH --> LOC
-    WATCH -. "next PR" .-> COH
+    WATCH -- "source_changed" --> COH
     STORE --> QRY
     QRY --> LIB
     GATE --> LIB
@@ -66,11 +66,13 @@ flowchart TB
     LIB --> CLI
     LIB --> HTTP
     MCP --> AG
+    MCP -- "check_claims" --> DRAFT
+    MCP -- "check_claims" --> PRC
     CLI --> DRAFT
     CLI --> PRC
     LIB --> BENCH
     classDef planned stroke-dasharray: 5 5
-    class MCP,CLI,HTTP,DRAFT,PRC planned
+    class CLI,HTTP,DRAFT,PRC planned
 ```
 
 Read it top to bottom.
@@ -78,10 +80,10 @@ Read it top to bottom.
 - **Your files.** Two kinds of file can back a fact. Documents (PDF, Word, Markdown, text) go through Citefind's normal indexing. Code lives in repositories that you name in `engine.code_roots`; the engine reads those files straight from disk.
 - **Citefind today.** The indexer, the catalog and the vector store already exist and are unchanged by the engine. The indexer extracts each document's text, splits it into passages of about 180 words, and stores for each passage its words, the word offset where it starts in the whole document, its first page and the word offsets where page breaks fall inside it. It also stores a hash of the document's whole extracted text. These stored offsets are what let the engine rebuild a document's text later without opening the PDF. The watcher re-indexes a file when it changes.
 - **The engine.** Two source adapters turn a path into "the text as Citefind sees it now, plus a version". The locator finds a quote in that text. The gate decides whether a fact is Certified, and is the only code that can make it so. Coherence keeps stored facts honest after they are saved: on every read, and whenever a source changes. The store keeps facts in their own database, `facts.db`, apart from the search index. The query layer answers Django-style filters.
-- **Ways in.** Today the engine is a Python library (`Library` and `Whiteboard`). The next pull request adds MCP tools, CLI commands and HTTP routes on top of the same library, so people and agents use one code path.
+- **Ways in.** The engine is a Python library (`Library` and `Whiteboard`) with MCP tools on top of it (`check_claims`, `search_facts`, `get_fact`, and with `--allow-facts` the write tools). CLI commands and HTTP routes are planned on the same library, so people and agents use one code path.
 - **What uses it.** The two checkers planned for 2.3, agents sharing memory, and the January benchmark all go through the library.
 
-The one new line from the existing system into the engine is the dashed arrow from the watcher to coherence. It is drawn dashed because that hook is in the next pull request: today, `source_changed` has to be called, and check on read catches changes in the meantime.
+The one new line from the existing system into the engine is the arrow from the watcher to coherence: after each batch of re-indexed files, the watcher calls `source_changed` for each one. Check on read also catches any change the watcher missed.
 
 ## 2. What a fact is
 
