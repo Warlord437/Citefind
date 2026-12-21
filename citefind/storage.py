@@ -61,6 +61,9 @@ class QdrantStore:
         self.Distance = Distance
         self.PointStruct = PointStruct
 
+        from .validation import make_private_store
+
+        make_private_store(self.config["paths"]["store"])  # before the vector store writes into it
         q = self.config["qdrant"]
         mode = (q.get("mode") or "auto").lower()
         url = q.get("url") or "http://localhost:6333"

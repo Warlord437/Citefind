@@ -38,9 +38,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   dropped from the index, a linked folder inside a root is not followed
   (polling mode included), and `/` and system folders can't be indexed.
 - Requests that change something are refused when a browser says they came
-  from another website, and pages carry a Content-Security-Policy.
-- The store folder is created readable only by you and its database files
-  are set to mode 0600; `citefind connect --write` keeps a private client
+  from another website, and pages carry a Content-Security-Policy. The API
+  reference pages (`/docs`, `/redoc`, `/memory/docs` and GraphiQL at
+  `/graphql`) keep every rule but the script one, because they load their
+  scripts from CDNs.
+- The store folder is created readable only by you (0700), a store folder
+  that an older release left readable by other users is closed when Citefind
+  opens it, and its database files are set to mode 0600; `citefind connect --write` keeps a private client
   config private and writes through a temporary file nobody can plant.
 - Search results for AI apps say that their text is file content; control
   and text-direction characters are removed from citations.

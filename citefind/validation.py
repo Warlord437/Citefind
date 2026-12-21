@@ -197,6 +197,32 @@ def make_private_dir(path) -> None:
             pass
 
 
+def make_private_store(path) -> None:
+    """Make Citefind's store folder readable only by you.
+
+    It holds file text (the catalog and the vector store's payloads), so a
+    new store is created with mode 0700, and a store that an older release
+    left open to other users (0755) is closed, when you own it.
+    """
+    import os
+    import stat
+    from pathlib import Path
+
+    p = Path(path)
+    if not p.exists():
+        make_private_dir(p)
+        return
+    if os.name == "nt":
+        return
+    try:
+        st = p.stat()
+        if (stat.S_ISDIR(st.st_mode) and st.st_uid == os.getuid() and stat.S_IMODE(st.st_mode) & 0o077
+                and p.resolve() not in (Path.home().resolve(), Path("/"))):
+            os.chmod(p, 0o700)
+    except OSError:
+        pass
+
+
 def make_private_files(db_path) -> None:
     """Make a database file and its -wal and -shm files readable only by you."""
     import os
