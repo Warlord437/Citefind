@@ -7,9 +7,25 @@
 <meta name="description" content="Citefind is a free, open source research memory. It finds the exact quote and page in your own PDFs and documents, and gives any AI model cited answers from them. It runs entirely on your computer.">
 <meta property="og:title" content="Citefind: private research memory with page citations">
 <meta property="og:description" content="Free, open source, private. Find the exact quote and page in your own PDFs, notes and documents, and give any AI model cited answers from them.">
-<meta property="og:image" content="https://warlord437.github.io/Context-Based-File-Search/social-preview.png">
+<meta property="og:image" content="https://warlord437.github.io/citefind/social-preview.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="logo.svg" type="image/svg+xml">
+<link rel="canonical" href="https://warlord437.github.io/citefind/">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "Citefind",
+  "description": "Free, open source research memory: local semantic search of your PDFs and documents with the exact quote and page, and an MCP server that gives AI agents cited, checked answers.",
+  "applicationCategory": "DeveloperApplication",
+  "operatingSystem": "macOS, Linux, Windows",
+  "license": "https://opensource.org/licenses/MIT",
+  "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
+  "codeRepository": "https://github.com/Warlord437/citefind",
+  "downloadUrl": "https://pypi.org/project/citefind/",
+  "url": "https://warlord437.github.io/citefind/"
+}
+</script>
 <style>
   :root {
     --bg: #0b0d1a; --panel: #13162b; --line: #262b52; --text: #e8e9f5; --muted: #a3a7c7;
@@ -106,7 +122,7 @@
       <a href="#try">Try it</a>
       <a href="#how">How it works</a>
       <a href="#faq">FAQ</a>
-      <a class="gh" href="https://github.com/Warlord437/Context-Based-File-Search">GitHub</a>
+      <a class="gh" href="https://github.com/Warlord437/citefind">GitHub</a>
     </div>
   </nav>
 
@@ -117,21 +133,21 @@
       from a plain question, shows the page to cite, and gives any AI model the same cited answers. It runs entirely on your computer.</p>
     <div class="cta">
       <a class="btn primary" href="#try">Try it in a minute</a>
-      <a class="btn" href="https://github.com/Warlord437/Context-Based-File-Search">View on GitHub</a>
+      <a class="btn" href="https://github.com/Warlord437/citefind">View on GitHub</a>
     </div>
 
     <div class="term" id="try">
       <div class="bar">
         <span class="dot" style="background:#ff5f57"></span><span class="dot" style="background:#febc2e"></span><span class="dot" style="background:#28c840"></span>
         <span class="t">Python 3.10 or newer</span>
-        <button class="copy" data-copy="git clone https://github.com/Warlord437/Context-Based-File-Search.git
-cd Context-Based-File-Search
+        <button class="copy" data-copy="git clone https://github.com/Warlord437/citefind.git
+cd citefind
 python3 -m venv .venv &amp;&amp; source .venv/bin/activate
 pip install -e .
 citefind demo">Copy</button>
       </div>
-<pre><span class="p">$ </span>git clone https://github.com/Warlord437/Context-Based-File-Search.git
-<span class="p">$ </span>cd Context-Based-File-Search
+<pre><span class="p">$ </span>git clone https://github.com/Warlord437/citefind.git
+<span class="p">$ </span>cd citefind
 <span class="p">$ </span>python3 -m venv .venv &amp;&amp; source .venv/bin/activate
 <span class="p">$ </span>pip install -e .
 <span class="p">$ </span>citefind demo          <span class="c"># index 8 sample files and ask them questions</span>
@@ -180,11 +196,11 @@ citefind demo">Copy</button>
 
 <section>
   <div class="wrap">
-    <img class="shot" src="https://raw.githubusercontent.com/Warlord437/Context-Based-File-Search/main/assets/demo.gif"
+    <img class="shot" src="https://raw.githubusercontent.com/Warlord437/citefind/main/assets/demo.gif"
          alt="Searching sample files by meaning, then the folder map and the 3D map of files" loading="lazy">
-    <img class="shot" src="https://raw.githubusercontent.com/Warlord437/Context-Based-File-Search/main/assets/folder-map.png"
+    <img class="shot" src="https://raw.githubusercontent.com/Warlord437/citefind/main/assets/folder-map.png"
          alt="Folder map: indexed folders as blocks sized by file count, with a live feed of added and updated files" loading="lazy" style="margin-top:1.5rem">
-    <img class="shot" src="https://raw.githubusercontent.com/Warlord437/Context-Based-File-Search/main/assets/memory-cli.png"
+    <img class="shot" src="https://raw.githubusercontent.com/Warlord437/citefind/main/assets/memory-cli.png"
          alt="Terminal connecting Claude Desktop, then saving and recalling notes" loading="lazy" style="margin-top:1.5rem">
   </div>
 </section>
@@ -232,16 +248,16 @@ citefind demo">Copy</button>
       <p>Yes. Any sentence-transformers model works, including multilingual ones. Re-index after switching.</p></details>
     <details><summary>How can I help?</summary>
       <p>Try it, open an issue with what worked and what didn't, or pick something from the roadmap in CONTRIBUTING.md.
-        See <a href="https://github.com/Warlord437/Context-Based-File-Search/blob/main/CONTRIBUTING.md">CONTRIBUTING.md</a>.</p></details>
+        See <a href="https://github.com/Warlord437/citefind/blob/main/CONTRIBUTING.md">CONTRIBUTING.md</a>.</p></details>
   </div>
 </section>
 
 <footer>
   <div class="wrap">
     <span>Citefind · MIT licensed</span>
-    <span><a href="https://github.com/Warlord437/Context-Based-File-Search">GitHub</a> ·
-      <a href="https://github.com/Warlord437/Context-Based-File-Search/issues">Issues</a> ·
-      <a href="https://github.com/Warlord437/Context-Based-File-Search/blob/main/CHANGELOG.md">Changelog</a></span>
+    <span><a href="https://github.com/Warlord437/citefind">GitHub</a> ·
+      <a href="https://github.com/Warlord437/citefind/issues">Issues</a> ·
+      <a href="https://github.com/Warlord437/citefind/blob/main/CHANGELOG.md">Changelog</a></span>
   </div>
 </footer>
 

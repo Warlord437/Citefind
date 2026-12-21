@@ -2,7 +2,7 @@
 # Install Citefind into its own virtual environment.
 #
 # From a checkout:   ./install.sh
-# Or remotely:       curl -fsSL https://raw.githubusercontent.com/Warlord437/Context-Based-File-Search/main/install.sh | bash
+# Or remotely:       curl -fsSL https://raw.githubusercontent.com/Warlord437/citefind/main/install.sh | bash
 #
 # What it does:
 #   1. clones the repo to ~/.citefind/app (skipped when run from a checkout)
@@ -12,7 +12,7 @@
 # Nothing else on your system is changed. Docker is not required.
 set -euo pipefail
 
-REPO_URL="https://github.com/Warlord437/Context-Based-File-Search.git"
+REPO_URL="https://github.com/Warlord437/citefind.git"
 # An install made under the old name (local-agent) is updated in place.
 DEFAULT_APP_DIR="$HOME/.citefind/app"
 [ -d "$HOME/.local-agent/app/.git" ] && [ ! -d "$DEFAULT_APP_DIR" ] && DEFAULT_APP_DIR="$HOME/.local-agent/app"

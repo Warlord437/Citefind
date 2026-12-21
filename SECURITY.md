@@ -6,7 +6,7 @@ Citefind indexes your private files, so security reports are taken seriously.
 
 Please report vulnerabilities privately through GitHub:
 **Security → Report a vulnerability** on this repository
-(https://github.com/Warlord437/Context-Based-File-Search/security/advisories/new).
+(https://github.com/Warlord437/citefind/security/advisories/new).
 Do not open a public issue for security problems.
 
 Please include what you found, how to reproduce it and which version you used

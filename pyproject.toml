@@ -5,19 +5,21 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "citefind"
 dynamic = ["version"]
-description = "Private research memory: find the exact quote and page in your own files, and give any AI model cited answers from them"
+description = "Private research memory: local semantic search of your PDFs and documents with the exact quote and page, and an MCP server that gives AI agents cited, checked answers"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.10"
 authors = [{ name = "Tathagata Saha" }]
-keywords = ["citations", "research", "pdf", "mcp", "search", "semantic-search", "hybrid-search", "qdrant", "sqlite", "fts5", "embeddings", "local-first"]
+keywords = ["citations", "citation", "research", "academic", "literature-review", "zotero", "pdf", "pdf-search", "document-search", "desktop-search", "semantic-search", "hybrid-search", "vector-search", "full-text-search", "rag", "retrieval-augmented-generation", "llm", "ai-agents", "agent-memory", "fact-checking", "mcp", "model-context-protocol", "claude", "cursor", "embeddings", "qdrant", "sqlite", "fts5", "local-first", "privacy", "offline"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Environment :: Console",
     "Environment :: Web Environment",
     "Intended Audience :: End Users/Desktop",
     "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Intended Audience :: Education",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.10",
@@ -25,6 +27,12 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Topic :: Text Processing :: Indexing",
+    "Topic :: Text Processing :: General",
+    "Topic :: Internet :: WWW/HTTP :: Indexing/Search",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Scientific/Engineering :: Information Analysis",
+    "Topic :: Utilities",
+    "Framework :: FastAPI",
 ]
 dependencies = [
     "qdrant-client>=1.9",
@@ -72,9 +80,9 @@ citefind = "citefind.cli:main"
 local-agent = "citefind.cli:legacy_main"
 
 [project.urls]
-Homepage = "https://github.com/Warlord437/Context-Based-File-Search"
-Issues = "https://github.com/Warlord437/Context-Based-File-Search/issues"
-Changelog = "https://github.com/Warlord437/Context-Based-File-Search/blob/main/CHANGELOG.md"
+Homepage = "https://github.com/Warlord437/citefind"
+Issues = "https://github.com/Warlord437/citefind/issues"
+Changelog = "https://github.com/Warlord437/citefind/blob/main/CHANGELOG.md"
 
 [tool.setuptools]
 # "search" is the old package name, kept for one release so old MCP settings
