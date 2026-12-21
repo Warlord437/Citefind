@@ -7,32 +7,69 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-21
+
+The fact engine: agents and people can save facts that are Certified only
+when their quote is found in your own documents or code, and that turn stale
+when those words change. Agents use it through new MCP tools. This release
+also hardens the app against crafted files, links and other websites.
+
+### Added
+
+- Fact engine (`citefind.engine`, docs/ENGINE.md). A fact is Certified only
+  when Citefind finds its quote in an indexed document or in a file under
+  `engine.code_roots`. Each fact keeps a fingerprint of its source, is
+  checked against it on every read, and turns stale when the words are gone
+  and Certified again when they return. Facts built from other facts need a
+  quote of their own, and every change is kept in a history. Python API with
+  Django-style queries (`Library().certified.filter(source__kind="code")`,
+  `source__path__under=...`) and task whiteboards for rough notes. New
+  settings `engine.code_roots`, `engine.trusted_roots`,
+  `engine.min_quote_words`, `engine.mcp_writes` and `paths.facts`.
+- How the engine keeps facts honest: quotes match on word and number
+  boundaries ("safe" is not found in "unsafe", "10" not in "100");
+  normalising never changes meaning (superscripts and fractions stay as
+  they are); code is matched with its case and always read from disk;
+  `.git`, `node_modules`, virtual environments, build output, `.gitignore`d
+  and binary files never back a fact; quotes made only of common words are
+  refused. A file that changed while an agent task was open can't certify
+  anything, judged by the inode change time, which `os.utime` can't set
+  back, so an agent can't vouch for a file it wrote. Every Certified row is
+  sealed with a keyed hash, so a row edited outside the engine is served as a
+  draft. True quotes a person would copy are accepted: a code line such as
+  `MAX_RETRIES = 3`, Chinese, Japanese and Korean text, words hyphenated at a
+  line break, quotes in quotation marks or Markdown emphasis, quotes cut with
+  "..." at either end (as `cite_sources` gives them), and files in older
+  Windows encodings.
+- MCP tools for the fact engine. Every connection gets `check_claims` (are
+  these quotes in these files right now, and where: for a draft's citations
+  or what a pull request says about your code), `search_facts` and
+  `get_fact`. With `citefind mcp --allow-facts` or `engine.mcp_writes: true`
+  the app can also `save_fact`, keep a whiteboard (`note`, `read_whiteboard`,
+  `end_task`) and `recheck_source`. Each session runs in its own task with a
+  heartbeat. `citefind connect ... --allow-facts` sets it up, and the README
+  has steps for Claude Desktop, Claude Code and Cursor.
+- The folder watcher re-checks the facts that quote each file it re-indexes.
+- Word tables in `.docx` files are indexed.
+
+### Changed
+
+- Upgrading from 2.1.0 or earlier: the first `citefind index` (or
+  `serve --watch`) reads each file once more, because long passages with no
+  sentence punctuation are now split with true word offsets, which the fact
+  engine needs. Stored vectors are reused wherever a passage's text is
+  unchanged. Until a file has been read again, the fact engine refuses to
+  check quotes against it and says to run `citefind index`.
+- `index.extraction_timeout` (now 120 s) limits how long one PDF may take.
+- Raised minimum versions of pdfminer.six, lxml, mcp, strawberry-graphql,
+  sentence-transformers, starlette and h11 to releases with no known
+  security advisories.
+
 ### Security
 
-- Fact engine: closed every way the QA (docs/QA-REPORT.md) found to get an
-  unsupported claim Certified. Quotes now match on word boundaries ("safe" is
-  no longer found in "unsafe", "10" not in "100" or "10,000"); superscripts
-  and fractions are no longer folded into plain digits; a file that changed
-  while any agent task was open can't certify facts, under any task or none,
-  and the change time comes from the inode change time, which `os.utime`
-  can't set back; a stale fact can't be restored by writing its words back
-  during agent work; a file under a code root is always checked on disk; and
-  every Certified row is sealed with a keyed hash, so a row edited outside the
-  engine is served as a draft.
-- Indexer: long unpunctuated passages now keep true word offsets, so the
-  engine's rebuilt text equals the document; a rewrite that keeps a file's
-  size and modification time is now re-indexed.
-- Upgrading: an index made by 2.1.0 or earlier can hold the old, wrong
-  offsets. The chunk format is now part of every file's ID, so the first
-  `citefind index` (or `serve --watch`) after upgrading reads each file once
-  more, reusing the stored vectors of passages whose text is unchanged. Until
-  a file has been read again, the fact engine refuses to check quotes against
-  it and says to run `citefind index`.
-- Starting the same task from two agents at once no longer fails.
 - A small `.docx` that unpacks to a huge document (a zip bomb) is skipped
-  instead of taking minutes and gigabytes to index. `index.extraction_timeout`
-  (now 120 s) limits how long one PDF may take, and a single very long "word"
-  is cut so it can't fill one passage.
+  instead of taking minutes and gigabytes to index, and a single very long
+  "word" is cut so it can't fill a passage.
 - Files are read only when they are regular files in the index: an indexed
   file replaced by a symbolic link, FIFO or device is not served and is
   dropped from the index, a linked folder inside a root is not followed
@@ -42,73 +79,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reference pages (`/docs`, `/redoc`, `/memory/docs` and GraphiQL at
   `/graphql`) keep every rule but the script one, because they load their
   scripts from CDNs.
-- The store folder is created readable only by you (0700), a store folder
-  that an older release left readable by other users is closed when Citefind
-  opens it, and its database files are set to mode 0600; `citefind connect --write` keeps a private client
-  config private and writes through a temporary file nobody can plant.
-- Search results for AI apps say that their text is file content; control
+- The store folder, which holds your files' text, is created readable only by
+  you (0700), a store that an older release left readable by other users is
+  closed when Citefind opens it, and its database files are mode 0600.
+  `citefind connect --write` keeps a private client config private and writes
+  it through a temporary file nobody can plant.
+- The 3D graph library is loaded with an integrity hash, so the browser
+  refuses it if the CDN ever serves something else.
+- Search results for AI apps say that their text is file content, and control
   and text-direction characters are removed from citations.
-- Raised minimum versions of pdfminer.six, lxml, mcp, strawberry-graphql,
-  sentence-transformers, starlette and h11 to releases with no known
-  advisories.
 - The MCP server sends the API key on every route to a remote server; the
   browser-history temp copy is private and removed; search history is capped.
 
 ### Fixed
 
-- Fact engine: true quotes a person would copy are accepted. A code line such
-  as `MAX_RETRIES = 3` is enough; Chinese, Japanese and Korean quotes count
-  characters; a hyphen at a line break (and the PDF soft-hyphen mark) matches
-  both "example" and "state-of-the-art"; quotes wrapped in quotation marks and
-  Markdown emphasis match; files in older Windows encodings and with old Mac
-  line endings are read. Quotes made only of common words, or of one dotted
-  token like "1.2.3.4", are refused.
-- Code is matched with its case, and files in `.git`, `node_modules`, virtual
-  environments, caches, build output, `.gitignore` and binary files never
-  back a fact. Source paths are stored absolute.
-- Queries: `count()` checks on read like iterating does; `.checked(False)`
-  rows are not reported as Certified; negative indexes raise; slices of
-  slices stay inside; unknown states and wrongly typed values raise; `__in`
-  takes any number of values; new `source__path__under` lookup.
-- Whiteboards: other tasks' drafts are left out of `lib.facts` (use
-  `lib.all`), and notes for an ended task are refused.
-- Word tables in `.docx` files are indexed; a file with no text says so.
+- A file rewritten with the same size and modification time is re-indexed.
+- A file with no text says so instead of failing quietly.
 
 ### Performance
 
 - Fact engine: each source is read and normalised once per version. Saving a
-  fact against a 500-page document went from about 0.4 s to under 10 ms after
-  the first save, re-checking 1,000 facts on a changed file from minutes to
-  about a second, and ending a task with 5,000 drafts from 15 s to under
-  0.5 s (one transaction). Checking on read reuses one connection, hashes a
-  code file again only when it changes, and no longer writes a row per fact.
-  Normalising is about 2.5 times faster and uses about a third of the memory.
-
-### Added
-
-- MCP tools for the fact engine. Every connection gets `check_claims` (are
-  these quotes in these files right now, and where: the draft check and the
-  PR claim check), `search_facts` and `get_fact`. With
-  `citefind mcp --allow-facts` or `engine.mcp_writes: true` the app can also
-  `save_fact`, keep a whiteboard (`note`, `read_whiteboard`, `end_task`) and
-  `recheck_source`. The agent's name comes from `--agent`, and a session task
-  with a heartbeat keeps files changed during the session from certifying
-  anything. `citefind connect ... --allow-facts` sets it up; the README has
-  steps for Claude Desktop, Claude Code and Cursor.
-- The folder watcher re-checks the facts that quote each file it re-indexes,
-  so they turn stale when their words go and come back when they return.
-
-- Fact engine (`citefind.engine`, docs/ENGINE.md): facts are Certified only
-  when Citefind finds their quote in an indexed document or in a file under
-  `engine.code_roots`. Each keeps a fingerprint of its source, is checked
-  against it on every read, and turns stale when the words are gone. Facts
-  built from other facts need a quote of their own, a file changed during a
-  task can't certify that task's facts, and every change is kept in a history.
-  Python API with Django-style queries
-  (`Library().certified.filter(source__kind="code")`) and task whiteboards.
-  New settings `engine.code_roots`, `engine.trusted_roots`,
-  `engine.min_quote_words` and `paths.facts`. Not yet connected to the
-  watcher, MCP tools or the CLI.
+  fact against a 500-page document takes under 10 ms after the first save,
+  re-checking 1,000 facts on a changed file about a second, and ending a task
+  with 5,000 drafts under 0.5 s.
 
 ## [2.1.0] - 2026-12-19
 
