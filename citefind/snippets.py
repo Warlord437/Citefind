@@ -5,6 +5,8 @@ Snippet generation utilities for search results.
 import re
 from typing import Dict, List, Tuple
 
+from .textutil import SENTENCE_END, WORD_WITH_JOINERS
+
 # Common words that would otherwise be highlighted all over a snippet.
 _STOPWORDS = frozenset(
     "a an and are as at be but by can did do does for from had has have how i if in into is it its "
@@ -141,8 +143,9 @@ if __name__ == "__main__":
     print(f"Highlighted: {highlighted}")
 
 
-_SENTENCE_END = re.compile(r'(?<=[.!?])\s+')
-_WORD = re.compile(r"[\w'-]+")
+# Sentence ends include the danda; words keep their vowel signs (see textutil).
+_SENTENCE_END = SENTENCE_END
+_WORD = WORD_WITH_JOINERS
 # A full stop after these does not end a sentence ("Dr. Okafor", "Fig. 3").
 _ABBREVIATIONS = {
     "dr", "mr", "mrs", "ms", "prof", "st", "no", "fig", "figs", "eq", "vs", "etc",

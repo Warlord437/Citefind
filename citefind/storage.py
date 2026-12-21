@@ -713,6 +713,9 @@ class Catalog:
             query = sanitize_fts_query(query)
             if not query:
                 return []
+            # SQLite's tokenizer cuts Indic words at their vowel signs, so a
+            # word with non-ASCII letters is searched as a phrase of its pieces.
+            query = " ".join(t if t.isascii() else f'"{t}"' for t in query.split())
             if any_term:
                 query = " OR ".join(query.split())
             k = max(1, min(int(k) if isinstance(k, (int, float)) else 200, 1000))

@@ -435,10 +435,14 @@ def run_browser_index(config: Dict[str, Any] = None) -> IndexStats:
 
         try:
             texts = [c.text for c in chunks]
+            from .config import embedding_prefixes
+
+            prefix = embedding_prefixes(config)[1]
             embeddings = []
             for j in range(0, len(texts), 32):
                 yield_to_queries()  # let a waiting search use the model first
-                embeddings.extend(model.encode(texts[j:j + 32], convert_to_tensor=False).tolist())
+                embeddings.extend(model.encode([prefix + t for t in texts[j:j + 32]],
+                                               convert_to_tensor=False).tolist())
 
             points = []
             for chunk, emb, entry in zip(chunks, embeddings, batch_entries):

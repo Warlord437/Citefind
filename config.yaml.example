@@ -35,6 +35,7 @@ index:
   extraction_workers: 0     # >0 extracts text from files in parallel threads
   ocr_enabled: false        # needs the `ocr` extra (pip install -e ".[ocr]")
   ocr_backend: tesseract    # tesseract | paddleocr | easyocr
+  ocr_languages: eng        # e.g. eng+ben+hin; install each Tesseract language pack
   ocr_paths: []             # only OCR images under these folders (empty = all)
 
 # Keep the index up to date while files change (citefind watch, or
@@ -56,9 +57,13 @@ search:
   cache_size: 128           # cached result pages; 0 disables the cache
 
 embedding:
-  # Changing the model changes the vector size. Run `citefind reset-db`
-  # and re-index after changing it, and set qdrant.dim to match.
+  # all-MiniLM-L6-v2 is English. "multilingual" (intfloat/multilingual-e5-small)
+  # reads about 100 languages, Bengali and Hindi among them, with the same
+  # vector size. After a change, the next index run embeds every file again.
+  # A model with another vector size also needs qdrant.dim and `citefind reset-db`.
   model: sentence-transformers/all-MiniLM-L6-v2
+  # query_prefix: ""        # text put before questions (E5 models: "query: ", set automatically)
+  # passage_prefix: ""      # text put before passages (E5 models: "passage: ")
   max_seq_tokens: 256   # word pieces the model reads; chunks are sized to fit
   device: auto   # auto (Apple GPU, then CUDA, then CPU), mps, cuda or cpu
   # 8-bit model weights on the CPU: faster indexing, slightly less exact

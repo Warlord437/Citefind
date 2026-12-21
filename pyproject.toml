@@ -11,7 +11,7 @@ license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.10"
 authors = [{ name = "Tathagata Saha" }]
-keywords = ["citations", "citation", "research", "academic", "literature-review", "zotero", "pdf", "pdf-search", "document-search", "desktop-search", "semantic-search", "hybrid-search", "vector-search", "full-text-search", "rag", "retrieval-augmented-generation", "llm", "ai-agents", "agent-memory", "fact-checking", "mcp", "model-context-protocol", "claude", "cursor", "embeddings", "qdrant", "sqlite", "fts5", "local-first", "privacy", "offline"]
+keywords = ["citations", "citation", "research", "academic", "literature-review", "zotero", "pdf", "pdf-search", "document-search", "desktop-search", "semantic-search", "hybrid-search", "vector-search", "full-text-search", "rag", "retrieval-augmented-generation", "llm", "ai-agents", "agent-memory", "fact-checking", "mcp", "model-context-protocol", "claude", "cursor", "embeddings", "qdrant", "sqlite", "fts5", "local-first", "privacy", "offline", "multilingual", "bengali", "hindi"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Environment :: Console",
@@ -33,6 +33,9 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Information Analysis",
     "Topic :: Utilities",
     "Framework :: FastAPI",
+    "Natural Language :: English",
+    "Natural Language :: Bengali",
+    "Natural Language :: Hindi",
 ]
 dependencies = [
     "qdrant-client>=1.9",
@@ -87,7 +90,7 @@ Changelog = "https://github.com/Warlord437/citefind/blob/main/CHANGELOG.md"
 [tool.setuptools]
 # "search" is the old package name, kept for one release so old MCP settings
 # (python -m search.cli mcp) keep working.
-packages = ["citefind", "citefind.engine", "search", "citefind.demo_docs", "citefind.demo_papers", "citefind.eval_sets", "citefind.web", "citefind.web.static",
+packages = ["citefind", "citefind.engine", "search", "citefind.demo_docs", "citefind.demo_languages", "citefind.demo_papers", "citefind.eval_sets", "citefind.web", "citefind.web.static",
             "citefind.web.static.css", "citefind.web.static.js"]
 
 [tool.setuptools.package-dir]
@@ -100,6 +103,7 @@ version = { attr = "citefind.__version__" }
 [tool.setuptools.package-data]
 citefind = ["schemas.sql"]
 "citefind.demo_docs" = ["*.md", "*.txt", "*.html"]
+"citefind.demo_languages" = ["*.md"]
 "citefind.demo_papers" = ["*.pdf", "*.yaml"]
 "citefind.eval_sets" = ["*.yaml"]
 "citefind.web.static" = ["*.html"]

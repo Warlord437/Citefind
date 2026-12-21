@@ -176,15 +176,52 @@ The settings people change most:
 | `search.bm25_weight` / `cosine_weight` | `0.55` / `0.45` | Balance between keyword and semantic scores |
 | `search.min_score_threshold` | `0.08` | Hide weak matches |
 | `qdrant.mode` | `auto` | `auto`, `server` or `embedded` |
-| `embedding.model` | `all-MiniLM-L6-v2` | Any sentence-transformers model (re-index after changing) |
+| `embedding.model` | `all-MiniLM-L6-v2` | `multilingual` for Bengali, Hindi and about 100 other languages, or any sentence-transformers model. See [Other languages](#other-languages) |
+| `index.ocr_languages` | `eng` | Languages OCR reads, such as `eng+ben+hin` |
 | `web.host` / `web.port` | `127.0.0.1` / `8000` | Where the web UI listens |
 | `zotero.data_dir` | `~/Zotero` | Zotero library to read paper details from (`zotero.enabled: false` turns it off) |
 
 Environment variables override the file. The most useful ones:
 `CITEFIND_STORE_PATH`, `CITEFIND_QDRANT_MODE`, `CITEFIND_QDRANT_URL`,
-`CITEFIND_EMBEDDING_MODEL`, `CITEFIND_INDEX_OCR_ENABLED`,
+`CITEFIND_EMBEDDING_MODEL`, `CITEFIND_INDEX_OCR_ENABLED`, `CITEFIND_INDEX_OCR_LANGUAGES`,
 `CITEFIND_SEARCH_BM25_WEIGHT`, `CITEFIND_SEARCH_COSINE_WEIGHT`.
 `CITEFIND_HOME` moves the per-user folder away from `~/.citefind`.
+
+## Other languages
+
+Citefind reads files in any language, and keyword search, quotes, citations
+and the fact engine work in any script, including Bengali (বাংলা), Hindi
+(हिंदी) and other Indic languages, where the danda (।) ends a sentence.
+
+Search by meaning uses an English model by default. For files in other
+languages, or English questions about them, switch to the multilingual model:
+
+```yaml
+embedding:
+  model: multilingual   # intfloat/multilingual-e5-small, about 100 languages
+```
+
+or set `CITEFIND_EMBEDDING_MODEL=multilingual`. Its vectors have the same size
+as the default model's, so `qdrant.dim` stays 384. The model is about 470 MB
+(the default is about 90 MB) and indexing takes about twice as long. After
+the change, the next `citefind index` (or `serve --watch`) embeds every file
+again; until a file has been indexed with the new model, the fact engine
+waits for it. `citefind eval --set languages` scores questions in Bengali,
+Hindi and English.
+
+Other models work too: give their sentence-transformers name. E5 models get
+the `query: ` and `passage: ` text they expect; set
+`embedding.query_prefix` and `embedding.passage_prefix` for a model that
+needs something else.
+
+For scanned pages and images, OCR reads English unless you add languages,
+with their Tesseract language packs installed:
+
+```yaml
+index:
+  ocr_enabled: true
+  ocr_languages: eng+ben+hin
+```
 
 ## Optional extras
 
@@ -229,8 +266,10 @@ To run Citefind itself in a container, see the comments at the top of the
   goes through it) or `watch`, not both.
 - Old Word `.doc`, spreadsheets and slides are not parsed yet.
 - Scanned PDFs need OCR, which is slow and off by default.
-- The default embedding model is English-focused. Multilingual models work but
-  need a fresh index and a matching `qdrant.dim`.
+- The default embedding model is English-focused; set `embedding.model:
+  multilingual` for other languages (see [Other languages](#other-languages)).
+  A model with another vector size also needs a matching `qdrant.dim` and
+  `citefind reset-db`.
 
 ## Troubleshooting
 

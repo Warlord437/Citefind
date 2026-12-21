@@ -453,7 +453,8 @@ def _demo_papers() -> List[Dict[str, Any]]:
     return yaml.safe_load(text)["papers"]
 
 
-def _index_samples(args, label: str, quiet: bool = False, papers: bool = False) -> Dict[str, Any]:
+def _index_samples(args, label: str, quiet: bool = False, papers: bool = False,
+                   folder: str = "demo_docs") -> Dict[str, Any]:
     """Index the bundled sample files into their own store and return the config.
 
     The samples keep their own index so they never touch yours. With
@@ -464,7 +465,8 @@ def _index_samples(args, label: str, quiet: bool = False, papers: bool = False) 
     from .indexer import run_complete_index
 
     home = _demo_home()
-    os.environ["CITEFIND_STORE_PATH"] = str(home / ("papers-store" if papers else "store"))
+    store = "papers-store" if papers else ("store" if folder == "demo_docs" else f"{folder}-store")
+    os.environ["CITEFIND_STORE_PATH"] = str(home / store)
     os.environ["CITEFIND_QDRANT_MODE"] = "embedded"
     for var in ("CITEFIND_QDRANT_URL", "LA_QDRANT_URL", "LA_STORE_PATH", "LA_QDRANT_MODE",
                 "CITEFIND_ZOTERO_DIR", "LA_ZOTERO_DIR"):
@@ -484,8 +486,8 @@ def _index_samples(args, label: str, quiet: bool = False, papers: bool = False) 
         count, kind = len(entries), "sample papers (PDF) in a sample Zotero library"
     else:
         config["index"]["allow_exts"] = [".md", ".txt", ".html"]
-        docs = home / "docs"
-        count, kind = len(_copy_demo_docs(docs)), "sample files"
+        docs = home / ("docs" if folder == "demo_docs" else folder)
+        count, kind = len(_copy_demo_docs(docs, folder)), "sample files"
 
     say = (lambda *a, **k: None) if quiet else print
     say(f"citefind {label}: {count} {kind} in {docs}")
@@ -574,7 +576,8 @@ def _cmd_eval(args) -> int:
         # Your own questions run against your own index.
         config = _load_config(args)
     else:
-        config = _index_samples(args, "eval", quiet=args.json, papers=docs == "demo_papers")
+        config = _index_samples(args, "eval", quiet=args.json, papers=docs == "demo_papers",
+                                folder=docs if docs in ("demo_docs", "demo_languages") else "demo_docs")
 
     score = run_eval(SearchAPI(config), questions, name=name, k=args.k)
     if args.json:
@@ -883,8 +886,9 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("eval", help="Score search quality on questions with known answers")
     p.add_argument("--questions", help="Your own question file (YAML) to run against your index. "
                                        "Without it, the bundled questions run on the sample files.")
-    p.add_argument("--set", default="samples", choices=["samples", "papers"],
-                   help="Which bundled questions to run: everyday files (samples) or research papers")
+    p.add_argument("--set", default="samples", choices=["samples", "papers", "languages"],
+                   help="Which bundled questions to run: everyday files (samples), research papers, "
+                        "or files in Bengali, Hindi and English (languages)")
     p.add_argument("-k", type=int, default=5, help="How many results count as found (default 5)")
     p.add_argument("--json", action="store_true", help="Print the full result as JSON")
     p.add_argument("--min-found", type=float, default=None,

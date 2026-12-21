@@ -1,0 +1,57 @@
+# Search quality questions in Bengali, Hindi and English, over sample files in
+# those languages (citefind/demo_languages). English questions about the
+# Bengali and Hindi files need a multilingual embedding model:
+#
+#   CITEFIND_EMBEDDING_MODEL=multilingual citefind eval --set languages
+#
+# Kinds as in samples.yaml, plus:
+#   cross    - asked in one language about a file written in another
+#   mixed    - a question with words from two languages
+name: languages
+docs: demo_languages
+questions:
+  - q: ঘুম কম হলে স্মৃতির কী হয়
+    file: bn-sleep-study.md
+    kind: meaning
+    answer: স্মৃতিশক্তি
+  - q: বৃষ্টি দেরিতে আসায় ধান চাষে কী সমস্যা হয়েছে
+    file: bn-monsoon-farming.md
+    kind: meaning
+    answer: রোপণ
+  - q: নলকূপ
+    file: bn-monsoon-farming.md
+    kind: keyword
+  - q: व्यायाम से पढ़ाई में ध्यान पर क्या असर होता है
+    file: hi-exercise-study.md
+    kind: meaning
+    answer: एकाग्रता
+  - q: फ्लोराइड
+    file: hi-water-report.md
+    kind: keyword
+    answer: फ्लोराइड
+  - q: गाँवों के पानी में क्या समस्या मिली
+    file: hi-water-report.md
+    kind: meaning
+  - q: does losing sleep hurt memory
+    file: bn-sleep-study.md
+    kind: cross
+  - q: late monsoon rain delayed rice planting
+    file: bn-monsoon-farming.md
+    kind: cross
+  - q: does morning exercise help students concentrate
+    file: hi-exercise-study.md
+    kind: cross
+  - q: unsafe fluoride levels in village drinking water
+    file: hi-water-report.md
+    kind: cross
+  - q: ধান planting delay
+    file: bn-monsoon-farming.md
+    kind: mixed
+  - q: when does the train to Howrah leave
+    file: en-train-timetable.md
+    kind: meaning
+    answer: platform 4
+  - q: how long can I keep a borrowed book
+    file: en-library-hours.md
+    kind: meaning
+    answer: three weeks

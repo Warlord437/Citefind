@@ -61,12 +61,13 @@ def _int(value: Any) -> Optional[int]:
 
 def _overlap(claim: str, quote: str) -> Optional[float]:
     """Share of the claim's longer words that also appear in the quote: a hint, never a proof."""
-    import re
 
-    words = {w for w in re.findall(r"\w+", claim.lower()) if len(w) > 3}
+    from ..textutil import word_tokens
+
+    words = {w for w in word_tokens(claim.lower()) if len(w) > 3}
     if not words:
         return None
-    found = set(re.findall(r"\w+", quote.lower()))
+    found = set(word_tokens(quote.lower()))
     return round(len(words & found) / len(words), 2)
 
 

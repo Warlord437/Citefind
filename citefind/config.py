@@ -24,6 +24,7 @@ import copy
 import logging
 import os
 from pathlib import Path
+import re
 from typing import Any, Dict, Optional, Tuple
 
 import yaml
@@ -62,6 +63,9 @@ DEFAULT: Dict[str, Any] = {
         "ocr_enabled": False,
         "ocr_paths": [],
         "ocr_backend": "tesseract",  # tesseract | paddleocr | easyocr
+        # Languages OCR reads, as Tesseract names them joined with "+", for
+        # example "eng+ben+hin". Each needs its language pack installed.
+        "ocr_languages": "eng",
     },
     "daemon": {
         "idle_interval_minutes": 30,
@@ -275,6 +279,7 @@ _ENV_OVERRIDES = [
     ("INDEX_MAX_TOKENS", "index", "max_tokens", int),
     ("INDEX_OCR_ENABLED", "index", "ocr_enabled", _env_bool),
     ("INDEX_OCR_BACKEND", "index", "ocr_backend", lambda v: v.strip().lower()),
+    ("INDEX_OCR_LANGUAGES", "index", "ocr_languages", lambda v: v.strip()),
     ("INDEX_OCR_PATHS", "index", "ocr_paths", lambda v: [p.strip() for p in v.split(",") if p.strip()]),
     ("SEARCH_TIMEOUT", "search", "timeout_sec", float),
     ("SEARCH_BM25_WEIGHT", "search", "bm25_weight", float),
@@ -360,12 +365,55 @@ CHUNK_FORMAT = "chunks-v3"
 
 
 def chunk_salt(config: Dict, path: str) -> str:
-    """The chunking part of a file's ID: format, sizes and PDF page settings."""
+    """The part of a file's ID that says how it was indexed: chunk format,
+    sizes, PDF page settings and, when it isn't the default, the embedding
+    model, so changing the model re-embeds every file on the next index run."""
     idx = config.get("index", {})
     words, overlap = chunk_sizes(config)
     salt = (f"{CHUNK_FORMAT}:{words}:{overlap}:"
             f"{int(bool(idx.get('sentence_chunking', True)))}:{idx.get('max_pdf_pages', 500)}")
+    model = embedding_model_name(config)
+    if model != DEFAULT_EMBEDDING_MODEL:
+        salt += f":model={model}"
     return salt + (":pages1" if str(path).lower().endswith(".pdf") else "")
+
+
+DEFAULT_EMBEDDING_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
+# Short names for embedding.model.
+MODEL_ALIASES = {
+    "english": DEFAULT_EMBEDDING_MODEL,
+    # About 100 languages, Bengali and Hindi among them, and English queries
+    # find passages in other languages. 384 numbers per vector like the
+    # default, so qdrant.dim stays the same; about 5 times larger and about
+    # twice as slow to index (12 layers instead of 6).
+    "multilingual": "intfloat/multilingual-e5-small",
+}
+
+
+def resolve_model_name(name: Optional[str]) -> str:
+    """A model's full name: short names resolved, sentence-transformers/ added."""
+    name = str(name or DEFAULT_EMBEDDING_MODEL).strip()
+    name = MODEL_ALIASES.get(name.lower(), name)
+    return name if "/" in name else f"sentence-transformers/{name}"
+
+
+def embedding_model_name(config: Dict) -> str:
+    """The configured embedding model's full name."""
+    return resolve_model_name((config.get("embedding", {}) or {}).get("model"))
+
+
+def embedding_prefixes(config: Dict) -> Tuple[str, str]:
+    """Text put before a query and before a passage when they are embedded.
+
+    E5 models were trained with "query: " and "passage: " in front and give
+    worse results without them. embedding.query_prefix and
+    embedding.passage_prefix set them for any other model.
+    """
+    emb = config.get("embedding", {}) or {}
+    is_e5 = re.search(r"(^|[-_])e5([-_]|$)", embedding_model_name(config).lower().split("/")[-1])
+    auto = ("query: ", "passage: ") if is_e5 else ("", "")
+    q, p = emb.get("query_prefix"), emb.get("passage_prefix")
+    return (auto[0] if q is None else str(q)), (auto[1] if p is None else str(p))
 
 
 def chunk_sizes(config: Dict) -> Tuple[int, int]:

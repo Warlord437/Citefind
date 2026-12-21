@@ -90,9 +90,11 @@ def _clean_tags(tags: Optional[Iterable[str]]) -> List[str]:
 def fts_query(text: str) -> Optional[str]:
     """Words of a question joined with OR, so a note matches even when it
     doesn't contain every word (small words like "the" are left out)."""
-    words = [w for w in re.findall(r"\w+", text.lower()) if w not in _STOPWORDS]
+    from .textutil import word_tokens
+
+    words = [w for w in word_tokens(text.lower()) if w not in _STOPWORDS]
     if not words:
-        words = re.findall(r"\w+", text.lower())
+        words = word_tokens(text.lower())
     words = list(dict.fromkeys(words))[:32]
     if not words:
         return None
@@ -115,9 +117,9 @@ class MemoryStore:
         make_private_store(config["paths"]["store"])
         make_private_dir(self.path.parent)
         emb = config.get("embedding", {}) or {}
-        model_name = emb.get("model")
-        if model_name and "/" not in model_name:
-            model_name = f"sentence-transformers/{model_name}"
+        from .config import embedding_model_name
+
+        model_name = embedding_model_name(config) if emb.get("model") else None
         self.model_name = model_name
         self.normalize = emb.get("normalize_embeddings", True)
         self._lock = threading.RLock()
@@ -142,7 +144,7 @@ class MemoryStore:
             except Exception:
                 pass
 
-    def _embed(self, texts: Sequence[str]) -> Optional[np.ndarray]:
+    def _embed(self, texts: Sequence[str], query: bool = False) -> Optional[np.ndarray]:
         try:
             model = model_loader.get_embedding_model(model_name=self.model_name)
         except Exception as e:  # the model may be missing offline
@@ -151,7 +153,10 @@ class MemoryStore:
         if model is None:
             return None
         with model_loader.query_priority():
-            vecs = model.encode(list(texts), convert_to_tensor=False, show_progress_bar=False,
+            from .config import embedding_prefixes
+
+            prefix = embedding_prefixes(self.config)[0 if query else 1]
+            vecs = model.encode([prefix + t for t in texts], convert_to_tensor=False, show_progress_bar=False,
                                 normalize_embeddings=self.normalize)
         vecs = np.asarray(vecs, dtype=np.float32)
         if vecs.ndim == 1:
@@ -358,7 +363,7 @@ class MemoryStore:
         cosine: Dict[str, float] = {}
         ids, matrix = self._vectors(ns)
         if matrix is not None:
-            q = self._embed([query])
+            q = self._embed([query], query=True)
             if q is not None and q.shape[1] == matrix.shape[1]:
                 sims = matrix @ q[0]
                 top = np.argsort(-sims)[: max(limit * 5, 50)]

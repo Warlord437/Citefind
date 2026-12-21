@@ -206,7 +206,7 @@ def is_word_char(ch: str) -> bool:
     return bool(ch) and (ch.isalnum() or ch == "_" or unicodedata.category(ch).startswith("M"))
 
 
-_WORD = re.compile(r"\w+", re.UNICODE)
+from ..textutil import WORD as _WORD  # noqa: E402  words with their vowel signs
 
 
 def words(text: str) -> List[str]:

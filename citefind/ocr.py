@@ -8,9 +8,28 @@ from typing import Optional, Callable
 
 logger = logging.getLogger(__name__)
 
-# Lazy-loaded engines (singleton per backend)
+# Lazy-loaded engines (one per backend and language set)
 _paddleocr_engine = None
+_paddleocr_key = None
 _easyocr_reader = None
+_easyocr_key = None
+
+# Tesseract language names (index.ocr_languages) to the codes EasyOCR and
+# PaddleOCR use. Tesseract itself takes the setting as it is.
+_SHORT_CODES = {
+    "eng": "en", "ben": "bn", "hin": "hi", "mar": "mr", "nep": "ne", "tam": "ta", "tel": "te",
+    "urd": "ur", "ara": "ar", "fra": "fr", "deu": "de", "spa": "es", "por": "pt", "ita": "it",
+    "rus": "ru", "jpn": "ja", "kor": "ko", "chi_sim": "ch_sim", "chi_tra": "ch_tra",
+}
+
+
+def ocr_languages(value) -> list:
+    """index.ocr_languages ("eng+ben+hin" or a list) as a list of Tesseract names."""
+    if isinstance(value, (list, tuple)):
+        langs = [str(v).strip() for v in value]
+    else:
+        langs = str(value or "eng").replace(",", "+").split("+")
+    return [lang for lang in (x.strip() for x in langs) if lang] or ["eng"]
 
 
 def _detect_gpu_for_paddle() -> bool:
@@ -31,7 +50,7 @@ def _detect_gpu_for_easyocr() -> bool:
         return False
 
 
-def _tesseract_extract(file_path: str) -> Optional[str]:
+def _tesseract_extract(file_path: str, languages=("eng",)) -> Optional[str]:
     """Extract text using pytesseract (Tesseract OCR)."""
     global _tesseract_fn
     try:
@@ -45,16 +64,25 @@ def _tesseract_extract(file_path: str) -> Optional[str]:
         img = Image.open(file_path)
         if img.mode not in ("RGB", "L"):
             img = img.convert("RGB")
-        text = pytesseract.image_to_string(img)
+        lang = "+".join(languages)
+        try:
+            text = pytesseract.image_to_string(img, lang=lang)
+        except pytesseract.TesseractError as e:
+            if lang == "eng":
+                raise
+            # A missing language pack: say which, and read English instead.
+            logger.warning(f"Tesseract could not use languages {lang!r} ({e}). Install their language "
+                           f"packs (for example tesseract-ocr-ben, tesseract-ocr-hin); reading English only.")
+            text = pytesseract.image_to_string(img, lang="eng")
         return text.strip() if text else None
     except Exception as e:
         logger.debug(f"Tesseract OCR failed for {file_path}: {e}")
         return None
 
 
-def _paddleocr_extract(file_path: str) -> Optional[str]:
+def _paddleocr_extract(file_path: str, languages=("eng",)) -> Optional[str]:
     """Extract text using PaddleOCR (AI-based, faster on GPU)."""
-    global _paddleocr_engine
+    global _paddleocr_engine, _paddleocr_key
     try:
         from paddleocr import PaddleOCR
         import numpy as np
@@ -64,15 +92,19 @@ def _paddleocr_extract(file_path: str) -> Optional[str]:
         return None
 
     try:
-        if _paddleocr_engine is None:
+        # PaddleOCR reads one language at a time: the first one that isn't English.
+        others = [_SHORT_CODES.get(x, x) for x in languages if x != "eng"]
+        lang = others[0] if others else "en"
+        if _paddleocr_engine is None or _paddleocr_key != lang:
             use_gpu = _detect_gpu_for_paddle()
             logger.info(f"Initializing PaddleOCR (use_gpu={use_gpu})")
             _paddleocr_engine = PaddleOCR(
                 use_angle_cls=True,
-                lang="en",
+                lang=lang,
                 use_gpu=use_gpu,
                 show_log=False,
             )
+            _paddleocr_key = lang
 
         img = Image.open(file_path)
         if img.mode != "RGB":
@@ -91,9 +123,9 @@ def _paddleocr_extract(file_path: str) -> Optional[str]:
         return None
 
 
-def _easyocr_extract(file_path: str) -> Optional[str]:
+def _easyocr_extract(file_path: str, languages=("eng",)) -> Optional[str]:
     """Extract text using EasyOCR (AI-based, good accuracy)."""
-    global _easyocr_reader
+    global _easyocr_reader, _easyocr_key
     try:
         import easyocr
         from PIL import Image
@@ -102,10 +134,12 @@ def _easyocr_extract(file_path: str) -> Optional[str]:
         return None
 
     try:
-        if _easyocr_reader is None:
+        langs = list(dict.fromkeys(_SHORT_CODES.get(x, x) for x in languages))
+        if _easyocr_reader is None or _easyocr_key != langs:
             use_gpu = _detect_gpu_for_easyocr()
-            logger.info(f"Initializing EasyOCR (gpu={use_gpu})")
-            _easyocr_reader = easyocr.Reader(["en"], gpu=use_gpu)
+            logger.info(f"Initializing EasyOCR (gpu={use_gpu}, languages={langs})")
+            _easyocr_reader = easyocr.Reader(langs, gpu=use_gpu)
+            _easyocr_key = langs
 
         img = Image.open(file_path)
         if img.mode != "RGB":
@@ -124,9 +158,10 @@ def _easyocr_extract(file_path: str) -> Optional[str]:
         return None
 
 
-def get_ocr_extractor(backend: str) -> Callable[[str], Optional[str]]:
+def get_ocr_extractor(backend: str, languages="eng") -> Callable[[str], Optional[str]]:
     """
-    Return OCR extract function for the given backend.
+    Return OCR extract function for the given backend and languages
+    (index.ocr_languages, such as "eng+ben+hin").
     Falls back to tesseract if the requested backend is unavailable.
     """
     backend = (backend or "tesseract").lower().strip()
@@ -136,4 +171,5 @@ def get_ocr_extractor(backend: str) -> Callable[[str], Optional[str]]:
         "easyocr": _easyocr_extract,
     }
     fn = extractors.get(backend, _tesseract_extract)
-    return fn
+    langs = tuple(ocr_languages(languages))
+    return lambda file_path: fn(file_path, langs)

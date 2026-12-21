@@ -30,6 +30,7 @@ Set `CITEFIND_EXTRAS=ocr,rtf` to install extras with it.
 ```bash
 brew install python@3.12
 brew install tesseract            # only for OCR
+brew install tesseract-lang       # OCR in other languages, such as Bengali and Hindi
 ```
 
 On Apple Silicon, embeddings use the GPU (MPS) automatically when PyTorch
@@ -40,6 +41,7 @@ supports it.
 ```bash
 sudo apt install python3 python3-venv python3-pip
 sudo apt install tesseract-ocr    # only for OCR
+sudo apt install tesseract-ocr-ben tesseract-ocr-hin   # OCR in Bengali and Hindi
 ```
 
 Opening files from the web UI uses `xdg-open`.

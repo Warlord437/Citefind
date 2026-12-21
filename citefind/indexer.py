@@ -813,11 +813,12 @@ class BFSIndexer:
 
     def _extract_image(self, file_path: str) -> Optional[str]:
         """Extract text from image using configured OCR backend (tesseract, paddleocr, easyocr)."""
-        extract = get_ocr_extractor(self.ocr_backend)
+        langs = self.config["index"].get("ocr_languages", "eng")
+        extract = get_ocr_extractor(self.ocr_backend, langs)
         text = extract(file_path)
         # Fallback to tesseract if AI backend failed and we're not already using it
         if text is None and self.ocr_backend != "tesseract":
-            extract = get_ocr_extractor("tesseract")
+            extract = get_ocr_extractor("tesseract", langs)
             text = extract(file_path)
         return text
 
@@ -862,7 +863,8 @@ class BFSIndexer:
         """Chunk text respecting sentence boundaries, never past ``max_words``."""
         import re
         # Split on sentence boundaries: . ! ? followed by whitespace, or a blank line
-        sentence_pattern = re.compile(r'(?<=[.!?])\s+|\n\s*\n')
+        # . ! ? and the danda (Bengali, Hindi) or a CJK full stop, or a blank line
+        sentence_pattern = re.compile(r'(?<=[.!?\u0964\u0965\u3002\uff01\uff1f])\s+|\n\s*\n')
         # Each piece keeps the word offset of its first word in the whole
         # document, so token_start is always a true offset, even where long
         # sentences are cut into overlapping windows. The fact engine lays
@@ -1041,11 +1043,14 @@ class BFSIndexer:
             model = self._get_model()
             batch_size = max(1, int(self.config["index"].get("embed_batch", 32)))
             normalize = self.config.get("embedding", {}).get("normalize_embeddings", True)
+            from .config import embedding_prefixes
+
+            prefix = embedding_prefixes(self.config)[1]  # "passage: " for E5 models
             for i in range(0, len(texts), batch_size):
                 yield_to_queries()  # let a waiting search use the model first
                 self._report_progress(owners[i], count=False, embedding={"done": i, "of": len(texts)})
                 batch = model.encode(
-                    texts[i:i + batch_size],
+                    [prefix + t for t in texts[i:i + batch_size]] if prefix else texts[i:i + batch_size],
                     convert_to_tensor=False,
                     show_progress_bar=False,
                     normalize_embeddings=normalize,

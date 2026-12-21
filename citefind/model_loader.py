@@ -74,12 +74,8 @@ def _serialize_encode(model):
 def _get_model_name_from_config() -> str:
     """Get model name from config, with fallback to default."""
     try:
-        from .config import get_config
-        config = get_config()
-        model = config.get("embedding", {}).get("model", "sentence-transformers/all-MiniLM-L6-v2")
-        if model and "/" not in model:
-            return f"sentence-transformers/{model}"
-        return model or "sentence-transformers/all-MiniLM-L6-v2"
+        from .config import embedding_model_name, get_config
+        return embedding_model_name(get_config())
     except Exception:
         return "sentence-transformers/all-MiniLM-L6-v2"
 
@@ -102,6 +98,10 @@ def get_embedding_model(device: Optional[str] = None, model_name: Optional[str] 
     
     if model_name is None:
         model_name = _get_model_name_from_config()
+    else:
+        from .config import resolve_model_name
+
+        model_name = resolve_model_name(model_name)  # "multilingual" and other short names
     
     try:
         from sentence_transformers import SentenceTransformer

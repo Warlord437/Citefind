@@ -4,7 +4,6 @@ Input validation and sanitization for security and stability.
 Addresses: path traversal, FTS5 query injection, chunk size limits, config validation.
 """
 
-import re
 import logging
 from pathlib import Path
 from typing import Optional, Tuple
@@ -40,9 +39,11 @@ def sanitize_fts_query(query: str) -> str:
     # Truncate to prevent abuse
     query = query[:MAX_QUERY_LENGTH].strip()
 
-    # Extract safe tokens only (letters, numbers, underscore)
-    # This removes: ", -, *, parentheses, etc.
-    tokens = re.findall(r"[a-zA-Z0-9_]+", query)
+    # Extract safe tokens only: words in any script (letters, numbers,
+    # underscore and combining marks). This removes ", -, *, parentheses, etc.
+    from .textutil import word_tokens
+
+    tokens = word_tokens(query)
 
     # Filter out FTS5 operators that could change query meaning
     fts_operators = {"or", "and", "not"}

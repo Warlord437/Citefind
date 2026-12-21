@@ -100,6 +100,9 @@ everything works offline.
   sentence that matched. With Zotero, citations read `Okafor et al. 2021, p. 3`.
 - **Reads your documents**: PDF, Word, HTML, Markdown, text and RTF, plus
   images with optional OCR.
+- **In your languages**: keyword search, quotes and citations in any script,
+  Bengali and Hindi included, and `embedding.model: multilingual` finds
+  meaning across about 100 languages.
 - **Stays in sync**: `serve --watch` follows new, changed, moved and deleted
   files.
 - **Shows your folders**: a folder map and a 3D map of everything indexed.

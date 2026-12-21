@@ -96,7 +96,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ~/.cache/huggingface
-          key: hf-all-MiniLM-L6-v2
+          key: hf-all-MiniLM-L6-v2-and-multilingual-e5-small
       - name: Install
         run: |
           python -m pip install --upgrade pip
@@ -109,6 +109,13 @@ jobs:
           { echo '```'; cat eval.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           citefind eval --min-found 0.75 > /dev/null
           citefind eval --set papers --min-found 0.75 > /dev/null
+      - name: Score Bengali, Hindi and English with the multilingual model
+        env:
+          CITEFIND_EMBEDDING_MODEL: multilingual
+        run: |
+          citefind eval --set languages -k 1 | tee evallang.txt
+          { echo 'Multilingual model, right file first:'; echo '```'; cat evallang.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          citefind eval --set languages -k 1 --min-found 0.75 > /dev/null
       - name: Score with the 8-bit model (embedding.quantize)
         env:
           CITEFIND_EMBEDDING_QUANTIZE: "1"

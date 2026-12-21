@@ -82,7 +82,9 @@ class HybridRetriever:
         self.search_config = self.config["search"]
         
         # Pre-compile patterns for efficiency
-        self._punctuation_pattern = re.compile(r'[^\w\s]')
+        from .textutil import NOT_WORD
+
+        self._punctuation_pattern = NOT_WORD  # keeps the vowel signs of Indic words
         self._whitespace_pattern = re.compile(r'\s+')
         self._closed = False
         # Recent query vectors. The result cache is cleared whenever the index
@@ -118,8 +120,10 @@ class HybridRetriever:
                     self._embed_cache.move_to_end(key)
                     return cached
             with query_priority():
+                from .config import embedding_prefixes
+
                 embedding = model.encode(
-                    [text],
+                    [embedding_prefixes(self.config)[0] + text],
                     convert_to_tensor=False,
                     show_progress_bar=False,
                     normalize_embeddings=normalize,
