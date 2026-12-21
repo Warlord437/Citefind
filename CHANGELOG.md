@@ -23,6 +23,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   engine's rebuilt text equals the document; a rewrite that keeps a file's
   size and modification time is now re-indexed.
 - Starting the same task from two agents at once no longer fails.
+- A small `.docx` that unpacks to a huge document (a zip bomb) is skipped
+  instead of taking minutes and gigabytes to index. `index.extraction_timeout`
+  (now 120 s) limits how long one PDF may take, and a single very long "word"
+  is cut so it can't fill one passage.
+- Files are read only when they are regular files in the index: an indexed
+  file replaced by a symbolic link, FIFO or device is not served and is
+  dropped from the index, a linked folder inside a root is not followed
+  (polling mode included), and `/` and system folders can't be indexed.
+- Requests that change something are refused when a browser says they came
+  from another website, and pages carry a Content-Security-Policy.
+- The store folder is created readable only by you and its database files
+  are set to mode 0600; `citefind connect --write` keeps a private client
+  config private and writes through a temporary file nobody can plant.
+- Search results for AI apps say that their text is file content; control
+  and text-direction characters are removed from citations.
+- Raised minimum versions of pdfminer.six, lxml, mcp, strawberry-graphql,
+  sentence-transformers, starlette and h11 to releases with no known
+  advisories.
+- The MCP server sends the API key on every route to a remote server; the
+  browser-history temp copy is private and removed; search history is capped.
 
 ### Fixed
 

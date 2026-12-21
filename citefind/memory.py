@@ -110,7 +110,9 @@ class MemoryStore:
         self.min_score = float(mem.get("min_score", 0.15))
         self.path = Path(path or config.get("paths", {}).get("memory")
                          or Path(config["paths"]["store"]) / "memory.db")
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+        from .validation import make_private_dir
+
+        make_private_dir(self.path.parent)
         emb = config.get("embedding", {}) or {}
         model_name = emb.get("model")
         if model_name and "/" not in model_name:
@@ -119,6 +121,9 @@ class MemoryStore:
         self.normalize = emb.get("normalize_embeddings", True)
         self._lock = threading.RLock()
         self._conn = sqlite3.connect(str(self.path), check_same_thread=False, timeout=30)
+        from .validation import make_private_files
+
+        make_private_files(self.path)
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.execute("PRAGMA busy_timeout=30000")

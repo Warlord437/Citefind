@@ -74,6 +74,8 @@ def sanitize_file_path(
     """
     if not path or not isinstance(path, str):
         return None, "Path must be a non-empty string"
+    if "\x00" in path:
+        return None, "Path contains a NUL byte"
 
     path = path.strip()
     if len(path) > MAX_PATH_LENGTH:
@@ -149,3 +151,60 @@ def validate_index_path(path: str, must_exist: bool = True) -> Tuple[bool, Optio
     if err:
         return False, err
     return True, None
+
+
+# Folders that are never indexed or watched as a root: the whole disk and the
+# operating system's own folders.
+SYSTEM_ROOTS = frozenset(["/", "/bin", "/boot", "/dev", "/etc", "/lib", "/lib64", "/proc", "/root", "/run",
+                          "/sbin", "/sys", "/usr", "/var", "/private", "/private/etc", "/private/var",
+                          "/System", "/Library", "C:\\", "C:\\Windows"])
+
+
+def is_system_root(path: str) -> bool:
+    """True for ``/`` and the operating system's own folders, which are never a root to index."""
+    import os
+
+    p = os.path.normpath(os.path.abspath(os.path.expanduser(path)))
+    real = os.path.realpath(p)  # on macOS /etc is a link to /private/etc
+    return any(q in SYSTEM_ROOTS or os.path.dirname(q) == q for q in (p, real))
+
+
+def regular_file(path: str) -> bool:
+    """True when ``path`` is a regular file and not a symbolic link (no FIFOs, devices or links)."""
+    import os
+    import stat
+
+    try:
+        st = os.lstat(path)
+    except (OSError, ValueError):
+        return False
+    return stat.S_ISREG(st.st_mode)
+
+
+def make_private_dir(path) -> None:
+    """Create ``path`` readable only by you. A folder that already exists is left as it is."""
+    import os
+    from pathlib import Path
+
+    p = Path(path)
+    if p.exists():
+        return
+    p.mkdir(parents=True, exist_ok=True)
+    if os.name != "nt":
+        try:
+            os.chmod(p, 0o700)
+        except OSError:
+            pass
+
+
+def make_private_files(db_path) -> None:
+    """Make a database file and its -wal and -shm files readable only by you."""
+    import os
+
+    if os.name == "nt" or str(db_path) == ":memory:":
+        return
+    for suffix in ("", "-wal", "-shm"):
+        try:
+            os.chmod(f"{db_path}{suffix}", 0o600)
+        except OSError:
+            pass

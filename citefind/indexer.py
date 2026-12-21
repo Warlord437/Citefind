@@ -48,6 +48,13 @@ IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tiff", ".tif", ".webp"}
 TEXT_EXTS = {".txt", ".md", ".markdown", ".pdf", ".docx", ".html", ".htm", ".rtf"}
 
 
+# A .docx unpacks to XML; real documents stay far below this.
+DOCX_MAX_UNPACKED = 100 * 1024 * 1024
+# A "word" longer than this (a base64 blob, a minified file) is cut into pieces,
+# so one passage never holds megabytes of text.
+MAX_WORD_CHARS = 1000
+
+
 class BFSIndexer:
     """Breadth-first indexer with checkpointing and incremental updates."""
 
@@ -71,7 +78,8 @@ class BFSIndexer:
         else:
             self.allow_exts -= IMAGE_EXTS
         self.max_pdf_pages = idx.get("max_pdf_pages", 500)
-        self.extraction_timeout = idx.get("extraction_timeout", 10)
+        # Seconds a PDF may take to read; pages after that are left out, with a warning.
+        self.extraction_timeout = float(idx.get("extraction_timeout") or 0)
         self.extraction_workers = int(idx.get("extraction_workers", 0) or 0)
         self.max_file_bytes = int(float(idx.get("max_file_size_mb", 50)) * 1024 * 1024)
         self.chunk_words, self.chunk_overlap = chunk_sizes(self.config)
@@ -391,6 +399,10 @@ class BFSIndexer:
             root = os.path.abspath(root)
             if path != root and not path.startswith(root.rstrip(os.sep) + os.sep):
                 continue
+            # A folder inside the root may be a link to somewhere else.
+            real, real_root = os.path.realpath(path), os.path.realpath(root)
+            if real != real_root and not real.startswith(real_root.rstrip(os.sep) + os.sep):
+                return None
             rel_parts = Path(os.path.relpath(path, root)).parts
             if any(part.startswith(".") for part in rel_parts if part != "."):
                 return None
@@ -421,7 +433,10 @@ class BFSIndexer:
                     continue
                 files.extend(self._walk(path, root))
                 self._remove_missing_under(path, root)
-            elif os.path.isfile(path) and not os.path.islink(path):
+            elif os.path.islink(path) or (os.path.exists(path) and not os.path.isdir(path)
+                                          and not os.path.isfile(path)):
+                gone.append(path)  # became a link, FIFO or device: drop what was indexed
+            elif os.path.isfile(path):
                 root = self.root_for(path, roots)
                 if root is None:
                     gone.append(path)  # now hidden or excluded
@@ -506,8 +521,22 @@ class BFSIndexer:
                     return True
         return False
 
+    def _out_of_time(self, started: float, file_path: str, pages_read: int) -> bool:
+        if pages_read and self.extraction_timeout and time.perf_counter() - started > self.extraction_timeout:
+            logger.warning(f"Stopped reading {file_path} after {pages_read} pages: it took longer than "
+                           f"index.extraction_timeout ({self.extraction_timeout:g} s)")
+            return True
+        return False
+
     def _extract_text(self, file_path: str) -> Optional[str]:
         """Extract text from file with robust pipeline."""
+        from .validation import regular_file
+
+        # A symbolic link, FIFO or device is never read: a link can point
+        # outside the indexed folders and a FIFO would block forever.
+        if not regular_file(file_path):
+            logger.debug(f"Not a regular file, skipped: {file_path}")
+            return None
         path = Path(file_path)
         suffix = path.suffix.lower()
         
@@ -620,7 +649,10 @@ class BFSIndexer:
             import fitz  # PyMuPDF
             doc = fitz.open(file_path)
             
+            started = time.perf_counter()
             for page_num in range(min(len(doc), self.max_pdf_pages)):
+                if self._out_of_time(started, file_path, page_num):
+                    break
                 page = doc.load_page(page_num)
                 text_parts.append(page.get_text())
 
@@ -648,7 +680,10 @@ class BFSIndexer:
             
             pdf = pdfium.PdfDocument(file_path)
             
+            started = time.perf_counter()
             for page_num in range(min(len(pdf), self.max_pdf_pages)):
+                if self._out_of_time(started, file_path, page_num):
+                    break
                 page = None
                 textpage = None
                 try:
@@ -734,8 +769,19 @@ class BFSIndexer:
     def _extract_docx(self, file_path: str) -> Optional[str]:
         """Extract text from DOCX file."""
         try:
+            import zipfile
+
             from docx import Document
             from docx.table import Table
+
+            # A small .docx can unpack to gigabytes of XML. Refuse it before parsing.
+            with zipfile.ZipFile(file_path) as z:
+                unpacked = sum(info.file_size for info in z.infolist())
+            packed = max(1, os.path.getsize(file_path))
+            if unpacked > DOCX_MAX_UNPACKED or (unpacked > 10_000_000 and unpacked / packed > 200):
+                logger.warning(f"Skipping {file_path}: it unpacks to {unpacked} bytes from {packed}, "
+                               "which looks like a zip bomb")
+                return None
             from docx.text.paragraph import Paragraph
 
             doc = Document(file_path)
@@ -787,6 +833,10 @@ class BFSIndexer:
         Sentences longer than that are split by words.
         """
         max_words, overlap = self.chunk_words, self.chunk_overlap
+        if re.search(r"\S{%d}" % (MAX_WORD_CHARS + 1), text):
+            text = re.sub(r"\S{%d,}" % (MAX_WORD_CHARS + 1),
+                          lambda m: " ".join(m.group()[i:i + MAX_WORD_CHARS]
+                                             for i in range(0, len(m.group()), MAX_WORD_CHARS)), text)
         if not str(file_path).lower().endswith(".pdf"):
             text = text.replace(PAGE_BREAK, "\n")  # page numbers only mean something in PDFs
         use_sentences = self.config["index"].get("sentence_chunking", True)

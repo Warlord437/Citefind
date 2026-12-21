@@ -7,6 +7,7 @@ import hashlib
 import json
 import logging
 import os
+import atexit
 import shutil
 import sqlite3
 import tempfile
@@ -80,14 +81,23 @@ def _read_sqlite_safe(db_path: Path, max_rows: int = 50000) -> Optional[sqlite3.
         return conn
     except sqlite3.OperationalError as e:
         if "locked" in str(e).lower() or "busy" in str(e).lower():
+            tmp_dir = tempfile.mkdtemp(prefix="citefind-browser-")  # readable only by you
             try:
-                tmp = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
-                tmp.close()
-                shutil.copy2(db_path, tmp.name)
-                conn = sqlite3.connect(tmp.name)
+                copy = os.path.join(tmp_dir, "history.db")
+                shutil.copy2(db_path, copy)
+                os.chmod(copy, 0o600)
+                conn = sqlite3.connect(f"file:{copy}?mode=ro", uri=True)
                 conn.row_factory = sqlite3.Row
+                conn.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchall()
+                # The open connection keeps the copy readable; remove it from disk now
+                # (or when Citefind exits, on Windows, which can't remove open files).
+                if os.name == "nt":
+                    atexit.register(shutil.rmtree, tmp_dir, True)
+                else:
+                    shutil.rmtree(tmp_dir, ignore_errors=True)
                 return conn
             except Exception as copy_err:
+                shutil.rmtree(tmp_dir, ignore_errors=True)
                 logger.warning(f"Could not copy locked DB {db_path}: {copy_err}")
                 return None
         raise

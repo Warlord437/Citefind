@@ -57,7 +57,7 @@ DEFAULT: Dict[str, Any] = {
         "max_items": 1000,
         "max_file_size_mb": 50,
         "max_pdf_pages": 500,
-        "extraction_timeout": 10,
+        "extraction_timeout": 120,  # seconds per PDF; later pages are skipped
         "extraction_workers": 0,
         "ocr_enabled": False,
         "ocr_paths": [],
