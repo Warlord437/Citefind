@@ -156,8 +156,8 @@ def validate_index_path(path: str, must_exist: bool = True) -> Tuple[bool, Optio
 # Folders that are never indexed or watched as a root: the whole disk and the
 # operating system's own folders.
 SYSTEM_ROOTS = frozenset(["/", "/bin", "/boot", "/dev", "/etc", "/lib", "/lib64", "/proc", "/root", "/run",
-                          "/sbin", "/sys", "/usr", "/var", "/private", "/System", "/Library", "C:\\",
-                          "C:\\Windows"])
+                          "/sbin", "/sys", "/usr", "/var", "/private", "/private/etc", "/private/var",
+                          "/System", "/Library", "C:\\", "C:\\Windows"])
 
 
 def is_system_root(path: str) -> bool:
@@ -165,7 +165,8 @@ def is_system_root(path: str) -> bool:
     import os
 
     p = os.path.normpath(os.path.abspath(os.path.expanduser(path)))
-    return p in SYSTEM_ROOTS or os.path.dirname(p) == p
+    real = os.path.realpath(p)  # on macOS /etc is a link to /private/etc
+    return any(q in SYSTEM_ROOTS or os.path.dirname(q) == q for q in (p, real))
 
 
 def regular_file(path: str) -> bool:
