@@ -12,8 +12,7 @@ PyPI password or token is stored in the repo or its settings.
    with these values:
    - PyPI project name: `citefind`
    - Owner: `Warlord437`
-   - Repository name: `Context-Based-File-Search` (use the new name if the
-     repo has been renamed)
+   - Repository name: `citefind`
    - Workflow name: `publish.yml`
    - Environment name: `pypi`
 3. Optional: in the GitHub repo, open **Settings > Environments**, add an
@@ -23,6 +22,22 @@ PyPI password or token is stored in the repo or its settings.
 
 The pending publisher reserves nothing. The `citefind` name is taken on PyPI
 by whoever uploads first, so do the first release soon after the setup.
+
+## Renaming the repository
+
+PyPI trusts uploads from one repository name, so a rename needs a new
+publisher before the next release:
+
+1. On GitHub, open **Settings > General**, change the repository name and
+   save. GitHub redirects the old web and clone addresses to the new one.
+2. On PyPI, open the `citefind` project, then **Manage > Publishing**. Add a
+   GitHub publisher with owner `Warlord437`, the new repository name,
+   workflow `publish.yml` and environment `pypi`, then remove the publisher
+   with the old name.
+3. In your own clone, point it at the new address:
+   `git remote set-url origin https://github.com/Warlord437/citefind.git`.
+4. If GitHub Pages is on, its address changes to
+   `https://warlord437.github.io/citefind/`; the old one is not redirected.
 
 ## Each release
 

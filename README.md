@@ -1,19 +1,19 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/Warlord437/Context-Based-File-Search/main/assets/banner.svg" alt="Citefind: private research memory. Find the exact quote and page in your own files, and give any AI model cited answers from them. Runs on your computer, free and open source." width="100%">
+  <img src="https://raw.githubusercontent.com/Warlord437/citefind/main/assets/banner.svg" alt="Citefind: private research memory. Find the exact quote and page in your own files, and give any AI model cited answers from them. Runs on your computer, free and open source." width="100%">
 </p>
 
 <p align="center">
-  <a href="https://github.com/Warlord437/Context-Based-File-Search/actions/workflows/ci.yml"><img src="https://github.com/Warlord437/Context-Based-File-Search/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/Warlord437/citefind/actions/workflows/ci.yml"><img src="https://github.com/Warlord437/citefind/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <img src="https://img.shields.io/badge/python-3.10%2B-3776ab?logo=python&logoColor=white" alt="Python 3.10+">
   <img src="https://img.shields.io/badge/license-MIT-22c55e" alt="License: MIT">
   <img src="https://img.shields.io/badge/runs-100%25%20local-6d5efc" alt="Runs 100% local">
   <img src="https://img.shields.io/badge/MCP-server-18b8a6" alt="MCP server">
-  <a href="https://github.com/Warlord437/Context-Based-File-Search/stargazers"><img src="https://img.shields.io/github/stars/Warlord437/Context-Based-File-Search?style=flat&color=f5b301" alt="GitHub stars"></a>
+  <a href="https://github.com/Warlord437/citefind/stargazers"><img src="https://img.shields.io/github/stars/Warlord437/citefind?style=flat&color=f5b301" alt="GitHub stars"></a>
 </p>
 
 <p align="center">
-  <b>Private research memory. Find the exact quote and page in your own files.</b><br>
-  Give any AI model cited answers from them. Runs on your computer. No account, no cloud, no telemetry.
+  <b>Private research memory: local semantic search for your PDFs, papers and notes, with the exact quote and page.</b><br>
+  Give Claude, Cursor and other AI agents cited, checked answers through MCP. Runs on your computer. No account, no cloud, no telemetry.
 </p>
 
 <p align="center">
@@ -21,11 +21,11 @@
   <a href="#see-it">Screenshots</a> ·
   <a href="#use-it-with-ai-assistants-and-agents">AI and agents</a> ·
   <a href="#documentation">Docs</a> ·
-  <a href="https://github.com/Warlord437/Context-Based-File-Search/blob/main/CONTRIBUTING.md">Contribute</a>
+  <a href="https://github.com/Warlord437/citefind/blob/main/CONTRIBUTING.md">Contribute</a>
 </p>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/Warlord437/Context-Based-File-Search/main/assets/demo.gif" alt="Searching sample files by meaning, then the folder map and the 3D map of files" width="880">
+  <img src="https://raw.githubusercontent.com/Warlord437/citefind/main/assets/demo.gif" alt="Searching sample files by meaning, then the folder map and the 3D map of files" width="880">
 </p>
 
 <p align="center">
@@ -80,12 +80,12 @@ everything works offline.
 
 <table>
   <tr>
-    <td width="50%"><img src="https://raw.githubusercontent.com/Warlord437/Context-Based-File-Search/main/assets/search.png" alt="Search results with file type, folder and match score"><br><sub><b>Search by meaning.</b> Each result shows the file, its folder, the matching passage and a score.</sub></td>
-    <td width="50%"><img src="https://raw.githubusercontent.com/Warlord437/Context-Based-File-Search/main/assets/folder-map.png" alt="Folder map with a live feed of new and changed files"><br><sub><b>Folder map.</b> See where your files live, zoom into any folder, watch new files arrive.</sub></td>
+    <td width="50%"><img src="https://raw.githubusercontent.com/Warlord437/citefind/main/assets/search.png" alt="Search results with file type, folder and match score"><br><sub><b>Search by meaning.</b> Each result shows the file, its folder, the matching passage and a score.</sub></td>
+    <td width="50%"><img src="https://raw.githubusercontent.com/Warlord437/citefind/main/assets/folder-map.png" alt="Folder map with a live feed of new and changed files"><br><sub><b>Folder map.</b> See where your files live, zoom into any folder, watch new files arrive.</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="https://raw.githubusercontent.com/Warlord437/Context-Based-File-Search/main/assets/graph-3d.png" alt="3D map of indexed files grouped by folder"><br><sub><b>3D map.</b> Every indexed file as a point, grouped by folder and type.</sub></td>
-    <td width="50%"><img src="https://raw.githubusercontent.com/Warlord437/Context-Based-File-Search/main/assets/memory-cli.png" alt="Terminal connecting Claude Desktop and saving and recalling notes"><br><sub><b>Memory for AI.</b> One command connects Claude Desktop; you save notes and agents recall them later.</sub></td>
+    <td width="50%"><img src="https://raw.githubusercontent.com/Warlord437/citefind/main/assets/graph-3d.png" alt="3D map of indexed files grouped by folder"><br><sub><b>3D map.</b> Every indexed file as a point, grouped by folder and type.</sub></td>
+    <td width="50%"><img src="https://raw.githubusercontent.com/Warlord437/citefind/main/assets/memory-cli.png" alt="Terminal connecting Claude Desktop and saving and recalling notes"><br><sub><b>Memory for AI.</b> One command connects Claude Desktop; you save notes and agents recall them later.</sub></td>
   </tr>
 </table>
 
@@ -115,7 +115,7 @@ citefind connect --list                   # Ollama, OpenAI, Groq, Open WebUI and
 
 Agents get tools to search your files and quote sources. They only read unless
 you let them keep their own notes, with one memory space per agent. They work through MCP, an OpenAPI tool server
-or a small Python client. See [docs/AI.md](https://github.com/Warlord437/Context-Based-File-Search/blob/main/docs/AI.md).
+or a small Python client. See [docs/AI.md](https://github.com/Warlord437/citefind/blob/main/docs/AI.md).
 
 ### Let agents check and keep facts (fact engine)
 
@@ -164,7 +164,7 @@ Or add it to `~/.cursor/mcp.json` by hand:
 
 Then restart Cursor. In every app, use the full path to `citefind` (from
 `which citefind`) if the app doesn't see your shell's `PATH`. See
-[docs/ENGINE.md](https://github.com/Warlord437/Context-Based-File-Search/blob/main/docs/ENGINE.md) for how facts are checked.
+[docs/ENGINE.md](https://github.com/Warlord437/citefind/blob/main/docs/ENGINE.md) for how facts are checked.
 
 ## Why Citefind
 
@@ -191,27 +191,27 @@ cite, and you would rather not upload them anywhere.
   its fonts and the 3D graph library (pinned with an integrity hash) from
   public CDNs; the command line does not.
 - The web UI listens on `127.0.0.1` only, has no login, and refuses requests
-  for other host names. See [SECURITY.md](https://github.com/Warlord437/Context-Based-File-Search/blob/main/SECURITY.md).
+  for other host names. See [SECURITY.md](https://github.com/Warlord437/citefind/blob/main/SECURITY.md).
 
 ## Documentation
 
-- [Install](https://github.com/Warlord437/Context-Based-File-Search/blob/main/docs/INSTALL.md): platforms, extras, Docker, moving from `local-agent`
-- [Usage](https://github.com/Warlord437/Context-Based-File-Search/blob/main/docs/USAGE.md): commands, live updates, web UI, configuration, troubleshooting
-- [AI assistants and agents](https://github.com/Warlord437/Context-Based-File-Search/blob/main/docs/AI.md): MCP tools, memory API, connecting apps
-- [Research and Zotero](https://github.com/Warlord437/Context-Based-File-Search/blob/main/docs/RESEARCH.md): paper details, the research demo, search quality score
-- [Architecture](https://github.com/Warlord437/Context-Based-File-Search/blob/main/docs/ARCHITECTURE.md): how indexing and ranking work
-- [Fact engine](https://github.com/Warlord437/Context-Based-File-Search/blob/main/docs/ENGINE.md): Certified facts that stay tied to the words of their sources
+- [Install](https://github.com/Warlord437/citefind/blob/main/docs/INSTALL.md): platforms, extras, Docker, moving from `local-agent`
+- [Usage](https://github.com/Warlord437/citefind/blob/main/docs/USAGE.md): commands, live updates, web UI, configuration, troubleshooting
+- [AI assistants and agents](https://github.com/Warlord437/citefind/blob/main/docs/AI.md): MCP tools, memory API, connecting apps
+- [Research and Zotero](https://github.com/Warlord437/citefind/blob/main/docs/RESEARCH.md): paper details, the research demo, search quality score
+- [Architecture](https://github.com/Warlord437/citefind/blob/main/docs/ARCHITECTURE.md): how indexing and ranking work
+- [Fact engine](https://github.com/Warlord437/citefind/blob/main/docs/ENGINE.md): Certified facts that stay tied to the words of their sources
 
 > **Renamed from Local-Agent.** The `local-agent` command, `LA_*` variables,
 > the `~/.local-agent` folder and existing AI app connections keep working for
-> one release. See [moving from local-agent](https://github.com/Warlord437/Context-Based-File-Search/blob/main/docs/INSTALL.md#moving-from-local-agent).
+> one release. See [moving from local-agent](https://github.com/Warlord437/citefind/blob/main/docs/INSTALL.md#moving-from-local-agent).
 
 ## Contributing
 
-Issues and pull requests are welcome. See [CONTRIBUTING.md](https://github.com/Warlord437/Context-Based-File-Search/blob/main/CONTRIBUTING.md)
+Issues and pull requests are welcome. See [CONTRIBUTING.md](https://github.com/Warlord437/citefind/blob/main/CONTRIBUTING.md)
 for setup, tests and the roadmap. Release notes are in
-[CHANGELOG.md](https://github.com/Warlord437/Context-Based-File-Search/blob/main/CHANGELOG.md).
+[CHANGELOG.md](https://github.com/Warlord437/citefind/blob/main/CHANGELOG.md).
 
 ## License
 
-[MIT](https://github.com/Warlord437/Context-Based-File-Search/blob/main/LICENSE)
+[MIT](https://github.com/Warlord437/citefind/blob/main/LICENSE)

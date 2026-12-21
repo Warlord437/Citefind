@@ -17,8 +17,8 @@ are all welcome.
 You need Python 3.10 or newer and git.
 
 ```bash
-git clone https://github.com/<your-username>/Context-Based-File-Search.git
-cd Context-Based-File-Search
+git clone https://github.com/<your-username>/citefind.git
+cd citefind
 python3 -m venv .venv
 source .venv/bin/activate            # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
@@ -98,7 +98,7 @@ optional extra, like PyMuPDF.
 ## Roadmap and help wanted
 
 These are the next things that would make Citefind better. Pull requests
-are welcome, and the [issue tracker](https://github.com/Warlord437/Context-Based-File-Search/issues)
+are welcome, and the [issue tracker](https://github.com/Warlord437/citefind/issues)
 is the place to suggest more.
 
 - MCP tools that write, such as tagging or moving files, behind a confirmation.
