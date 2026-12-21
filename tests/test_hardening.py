@@ -132,6 +132,17 @@ def test_pages_carry_a_content_security_policy(client):
     assert "script-src 'self'" in csp and "frame-ancestors 'none'" in csp
 
 
+def test_api_reference_pages_can_run_their_scripts(client):
+    # FastAPI's /docs and /redoc, the memory API's and GraphiQL load scripts from
+    # CDNs and start them inline; the main policy would leave them blank.
+    for path in ("/docs", "/redoc", "/memory/docs", "/graphql"):
+        r = client.get(path, headers={"Accept": "text/html"})
+        assert r.status_code == 200, path
+        csp = r.headers.get("content-security-policy", "")
+        assert "script-src" not in csp and "frame-ancestors 'none'" in csp, path
+    assert "script-src 'self'" in client.get("/static/js/app.js").headers.get("content-security-policy", "")
+
+
 # M16: file modes -----------------------------------------------------------------------------
 @posix
 def test_index_and_memory_files_are_private(config, docs):
@@ -144,6 +155,22 @@ def test_index_and_memory_files_are_private(config, docs):
     memory_db = os.path.join(config["paths"]["store"], "memory.db")
     if os.path.exists(memory_db):
         assert stat.S_IMODE(os.stat(memory_db).st_mode) == 0o600
+
+
+@posix
+def test_store_folder_is_private(config, docs):
+    run_complete_index([str(docs)], config=config)
+    store = config["paths"]["store"]
+    assert stat.S_IMODE(os.stat(store).st_mode) == 0o700
+
+
+@posix
+def test_store_folder_left_open_by_an_older_release_is_closed(config, docs):
+    store = config["paths"]["store"]
+    os.makedirs(store, exist_ok=True)
+    os.chmod(store, 0o755)
+    run_complete_index([str(docs)], config=config)
+    assert stat.S_IMODE(os.stat(store).st_mode) == 0o700
 
 
 @posix

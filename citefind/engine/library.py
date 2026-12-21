@@ -37,6 +37,9 @@ def engine_from_config(config: Optional[Dict[str, Any]] = None) -> Engine:
     eng = config.get("engine") or {}
     paths = config["paths"]
     facts_path = paths.get("facts") or str(Path(paths["store"]) / "facts.db")
+    from ..validation import make_private_store
+
+    make_private_store(paths["store"])
     document = DocumentSource(paths["catalog"], trusted_roots=eng.get("trusted_roots") or [],
                               chunk_salt=lambda path: chunk_salt(config, path))
     code = CodeSource(eng.get("code_roots") or [])
