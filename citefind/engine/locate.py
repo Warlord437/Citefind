@@ -32,8 +32,41 @@ def clean_quote(kind: Optional[str], quote: str) -> Normalized:
             lo += 1
         while hi > lo and text[hi - 1] == " ":
             hi -= 1
+    if kind != CODE:
+        # An ellipsis at either end says the sentence goes on, as in the quotes
+        # cite_sources cuts from long passages; it is not part of the text.
+        lo, hi = _strip_ellipsis(text, lo, hi)
     ends = q.ends or q.origin
     return Normalized(text[lo:hi], q.origin[lo:hi], ends[lo:hi])
+
+
+def _strip_ellipsis(text: str, lo: int, hi: int) -> Tuple[int, int]:
+    def dots(i: int, step: int, limit: int) -> int:
+        n = 0
+        while i != limit and text[i] in ".\u2026":
+            n += 3 if text[i] == "\u2026" else 1
+            i += step
+        return n
+
+    while lo < hi:
+        n, i = dots(lo, 1, hi), lo
+        if n < 3:
+            break
+        while i < hi and text[i] in ".\u2026":
+            i += 1
+        lo = i
+        while lo < hi and text[lo] == " ":
+            lo += 1
+    while hi > lo:
+        n, i = dots(hi - 1, -1, lo - 1), hi
+        if n < 3:
+            break
+        while i > lo and text[i - 1] in ".\u2026":
+            i -= 1
+        hi = i
+        while hi > lo and text[hi - 1] == " ":
+            hi -= 1
+    return lo, hi
 
 
 def _matches(h: str, q: str) -> List[Tuple[int, int]]:
