@@ -103,6 +103,13 @@ memory:
   #                         # for /memory, and for every route from other machines.
   #                         # Other machines are refused when no key is set.
 
+# Certified facts (docs/ENGINE.md): a fact is Certified only when its quote is
+# found in an indexed document or in a file under code_roots.
+engine:
+  code_roots: []          # e.g. ["~/code/my-repo"]
+  trusted_roots: []       # if set, only indexed documents under these folders count
+  min_quote_words: 4
+
 llm:
   # Optional: name clusters in the visualization with a local Ollama model.
   use_ollama: false

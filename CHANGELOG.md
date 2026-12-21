@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Fact engine (`citefind.engine`, docs/ENGINE.md): facts are Certified only
+  when Citefind finds their quote in an indexed document or in a file under
+  `engine.code_roots`. Each keeps a fingerprint of its source, is checked
+  against it on every read, and turns stale when the words are gone. Facts
+  built from other facts need a quote of their own, a file changed during a
+  task can't certify that task's facts, and every change is kept in a history.
+  Python API with Django-style queries
+  (`Library().certified.filter(source__kind="code")`) and task whiteboards.
+  New settings `engine.code_roots`, `engine.trusted_roots`,
+  `engine.min_quote_words` and `paths.facts`. Not yet connected to the
+  watcher, MCP tools or the CLI.
+
 ## [2.1.0] - 2026-12-19
 
 Watch mode starts empty, and re-indexing reuses the search vectors it already

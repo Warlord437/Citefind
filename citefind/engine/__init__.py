@@ -1,0 +1,18 @@
+"""Citefind's fact engine: Certified facts that stay tied to their sources.
+
+One engine for people and agents, for documents and code. See
+``docs/ENGINE.md`` for the design.
+"""
+
+from .core import ARCHIVED, CERTIFIED, DRAFT, STALE, Engine, EngineError, Fact
+from .library import Library, Whiteboard, engine_from_config
+from .query import QueryError, QuerySet
+from .sources import CODE, DOCUMENT, CodeSource, DocumentSource, SourceRegistry, SourceText, SourceUnavailable
+from .store import FactStore
+
+__all__ = [
+    "ARCHIVED", "CERTIFIED", "DRAFT", "STALE", "CODE", "DOCUMENT",
+    "Engine", "EngineError", "Fact", "Library", "Whiteboard", "engine_from_config",
+    "QueryError", "QuerySet", "CodeSource", "DocumentSource", "SourceRegistry", "SourceText",
+    "SourceUnavailable", "FactStore",
+]

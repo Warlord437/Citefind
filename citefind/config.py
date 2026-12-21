@@ -134,6 +134,7 @@ DEFAULT: Dict[str, Any] = {
         "benchmarks": None,  # default: <store>/runs
         "cache": None,  # default: <store>/cache
         "memory": None,  # default: <store>/memory.db
+        "facts": None,  # default: <store>/facts.db (Certified facts, see docs/ENGINE.md)
     },
     "web": {
         "host": "127.0.0.1",
@@ -156,6 +157,13 @@ DEFAULT: Dict[str, Any] = {
         # When set, HTTP requests to /memory must send "Authorization: Bearer <key>".
         # Also read from the CITEFIND_API_KEY environment variable.
         "api_key": None,
+    },
+    "engine": {
+        # Certified facts (docs/ENGINE.md). A fact is Certified only when its
+        # quote is found in an indexed document or in a file under code_roots.
+        "code_roots": [],  # repositories whose files can back facts, read from disk
+        "trusted_roots": [],  # if set, only indexed documents under these folders count
+        "min_quote_words": 4,
     },
     "llm": {
         "use_ollama": False,
@@ -293,7 +301,7 @@ def _apply_env_overrides(config: Dict) -> Dict:
             logger.warning("Ignoring invalid value for CITEFIND_%s: %r", name, raw)
     if env("STORE_PATH"):
         # An explicit store path moves every derived path with it.
-        for key in ("catalog", "frontier", "benchmarks", "cache", "memory"):
+        for key in ("catalog", "frontier", "benchmarks", "cache", "memory", "facts"):
             config["paths"][key] = None
         config["qdrant"]["path"] = None
     return config
@@ -322,6 +330,7 @@ def _resolve_paths(config: Dict, base_dir: Optional[Path]) -> Dict:
         "benchmarks": store / "runs",
         "cache": store / "cache",
         "memory": store / "memory.db",
+        "facts": store / "facts.db",
     }
     for key, default in defaults.items():
         value = paths.get(key)

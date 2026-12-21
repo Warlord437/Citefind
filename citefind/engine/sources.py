@@ -1,0 +1,218 @@
+"""Sources: where a fact's quote must be found.
+
+A *source* is anything Citefind can read the current text of and fingerprint:
+a page of an indexed document, or lines of a code file. Each kind is an
+adapter with the same small interface, so the engine never needs to know
+whether a quote lives in a PDF or in ``client.py``. New kinds (a web page
+snapshot, a Zotero note, a database row) are new adapters, not new engines.
+
+Every adapter returns a :class:`SourceText`: the text as Citefind sees it now,
+a ``version`` that changes whenever that text changes, and a way to turn a
+character span into a human location (page, or line range).
+"""
+
+from __future__ import annotations
+
+import bisect
+import hashlib
+import json
+import os
+import sqlite3
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable, Dict, Iterable, List, Optional
+
+DOCUMENT = "document"
+CODE = "code"
+
+# Files that are code for the code adapter. Anything else under a code root is
+# still readable as plain text, located by line.
+CODE_EXTENSIONS = frozenset(
+    ".py .pyi .js .jsx .ts .tsx .mjs .cjs .java .kt .kts .scala .go .rs .rb .php .c .h .cc .cpp .hpp .cs "
+    ".swift .m .mm .sh .bash .zsh .sql .r .jl .lua .dart .ex .exs .erl .hs .ml .clj .vue .svelte "
+    ".toml .yaml .yml .json .ini .cfg .md .rst .txt .html .css .scss Dockerfile Makefile".split()
+)
+MAX_CODE_BYTES = 2_000_000
+
+
+class SourceUnavailable(LookupError):
+    """The source can't be read now: deleted, not indexed, or outside every trusted root."""
+
+
+@dataclass
+class SourceText:
+    """The current text of one source and how to locate a span in it."""
+
+    kind: str
+    path: str
+    version: str
+    text: str
+    mtime: Optional[float] = None
+    # Character offsets where each page (documents) or line (code) starts.
+    _unit_starts: List[int] = field(default_factory=list, repr=False)
+    _first_unit: int = 1
+
+    def locate(self, start: int, end: int) -> Dict[str, Any]:
+        """Page or line range for the original-text span ``[start, end)``."""
+        if not self._unit_starts:
+            return {}
+        a = self._first_unit + max(0, bisect.bisect_right(self._unit_starts, start) - 1)
+        b = self._first_unit + max(0, bisect.bisect_right(self._unit_starts, max(start, end - 1)) - 1)
+        if self.kind == CODE:
+            return {"line_start": a, "line_end": b}
+        return {"page": a, "page_end": b} if b != a else {"page": a}
+
+
+def _under(path: str, roots: Iterable[str]) -> bool:
+    p = os.path.realpath(path)
+    for root in roots:
+        r = os.path.realpath(root)
+        if p == r or p.startswith(r.rstrip(os.sep) + os.sep):
+            return True
+    return False
+
+
+class DocumentSource:
+    """Indexed documents (PDF, Word, Markdown...), read back from Citefind's own index.
+
+    The index stores each passage's words, their word offset in the whole
+    document and the page breaks inside the passage. Laying the passages back
+    on their offsets rebuilds the document's extracted text, which is exactly
+    the text search and citations already use, without parsing the PDF again.
+    ``version`` is the hash of that extracted text, which the indexer updates
+    whenever the file is re-indexed.
+    """
+
+    kind = DOCUMENT
+
+    def __init__(self, catalog_path: str, trusted_roots: Optional[Iterable[str]] = None):
+        self.catalog_path = catalog_path
+        self.trusted_roots = [str(r) for r in (trusted_roots or [])]
+
+    def _conn(self) -> sqlite3.Connection:
+        if not Path(self.catalog_path).exists():
+            raise SourceUnavailable("No index yet: run `citefind index <folder>` first.")
+        conn = sqlite3.connect(f"file:{self.catalog_path}?mode=ro", uri=True, timeout=10)
+        conn.row_factory = sqlite3.Row
+        return conn
+
+    def trusted(self, path: str) -> bool:
+        return not self.trusted_roots or _under(path, self.trusted_roots)
+
+    def version(self, path: str) -> Optional[str]:
+        """The indexed text hash for ``path``, or None when it isn't indexed. Cheap: one row."""
+        with self._conn() as conn:
+            row = conn.execute("SELECT sha256 FROM files WHERE path = ?", (path,)).fetchone()
+        return row["sha256"] if row else None
+
+    def read(self, path: str) -> SourceText:
+        with self._conn() as conn:
+            frow = conn.execute("SELECT file_id, sha256, mtime FROM files WHERE path = ?", (path,)).fetchone()
+            if frow is None:
+                raise SourceUnavailable(f"Not indexed: {path}")
+            rows = conn.execute(
+                """SELECT c.idx, c.token_start, c.page_start, c.page_breaks, t.text
+                   FROM chunks c JOIN chunks_fts t ON t.rowid = c.rowid
+                   WHERE c.file_id = ? ORDER BY c.idx""",
+                (frow["file_id"],),
+            ).fetchall()
+        placed: Dict[int, tuple] = {}
+        for r in rows:
+            breaks = json.loads(r["page_breaks"]) if r["page_breaks"] else []
+            for i, w in enumerate((r["text"] or "").split()):
+                page = None
+                if r["page_start"]:
+                    page = r["page_start"] + sum(1 for b in breaks if b <= i)
+                placed.setdefault(r["token_start"] + i, (w, page))
+        parts: List[str] = []
+        unit_starts: List[int] = []
+        first_page = None
+        last_page = None
+        pos = 0
+        for offset in sorted(placed):
+            w, page = placed[offset]
+            if page is not None:
+                if first_page is None:
+                    first_page = last_page = page
+                    unit_starts.append(pos)
+                while last_page is not None and page > last_page:
+                    last_page += 1
+                    unit_starts.append(pos)
+            parts.append(w)
+            pos += len(w) + 1
+        return SourceText(DOCUMENT, path, frow["sha256"], " ".join(parts), mtime=frow["mtime"],
+                          _unit_starts=unit_starts, _first_unit=first_page or 1)
+
+
+class CodeSource:
+    """Code and other text files under the repositories you choose, read from disk.
+
+    Only files under ``roots`` count, and ``version`` is the SHA-256 of the
+    file's bytes, so any edit to the file is seen on the next read.
+    """
+
+    kind = CODE
+
+    def __init__(self, roots: Optional[Iterable[str]] = None):
+        self.roots = [str(Path(r).expanduser()) for r in (roots or [])]
+
+    def trusted(self, path: str) -> bool:
+        return bool(self.roots) and _under(path, self.roots)
+
+    def handles(self, path: str) -> bool:
+        return self.trusted(path)
+
+    def _bytes(self, path: str) -> bytes:
+        if not self.trusted(path):
+            raise SourceUnavailable(f"Not under a code folder you chose: {path}")
+        p = Path(path)
+        if not p.is_file():
+            raise SourceUnavailable(f"File not found: {path}")
+        if p.stat().st_size > MAX_CODE_BYTES:
+            raise SourceUnavailable(f"File is larger than {MAX_CODE_BYTES} bytes: {path}")
+        return p.read_bytes()
+
+    def version(self, path: str) -> Optional[str]:
+        try:
+            return hashlib.sha256(self._bytes(path)).hexdigest()
+        except SourceUnavailable:
+            return None
+
+    def read(self, path: str) -> SourceText:
+        data = self._bytes(path)
+        text = data.decode("utf-8", errors="replace")
+        starts = [0]
+        for i, ch in enumerate(text):
+            if ch == "\n" and i + 1 < len(text):
+                starts.append(i + 1)
+        return SourceText(CODE, path, hashlib.sha256(data).hexdigest(), text,
+                          mtime=os.path.getmtime(path), _unit_starts=starts, _first_unit=1)
+
+
+class SourceRegistry:
+    """Picks the adapter for a path: code roots first, then the document index."""
+
+    def __init__(self, document: Optional[DocumentSource] = None, code: Optional[CodeSource] = None,
+                 extra: Optional[Dict[str, Any]] = None):
+        self.adapters: Dict[str, Any] = {}
+        if code is not None:
+            self.adapters[CODE] = code
+        if document is not None:
+            self.adapters[DOCUMENT] = document
+        self.adapters.update(extra or {})
+        self._pickers: List[Callable[[str], Optional[str]]] = []
+
+    def kind_for(self, path: str, kind: Optional[str] = None) -> str:
+        if kind:
+            if kind not in self.adapters:
+                raise SourceUnavailable(f"No source of kind {kind!r} is set up.")
+            return kind
+        code = self.adapters.get(CODE)
+        if code is not None and code.handles(path):
+            return CODE
+        if DOCUMENT in self.adapters:
+            return DOCUMENT
+        raise SourceUnavailable(f"No source can read {path}")
+
+    def get(self, kind: str):
+        return self.adapters[kind]

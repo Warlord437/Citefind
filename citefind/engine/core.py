@@ -1,0 +1,298 @@
+"""The engine: the only way a fact becomes Certified, and what keeps it honest.
+
+The promise, which ``tests/test_engine.py`` checks: every fact served as
+``certified`` has a quote that is present, right now, in a source you trust.
+
+How the promise is kept:
+
+* **Gate.** A fact is Certified only when Citefind itself finds its quote in a
+  trusted source (an indexed document or a file under a code folder you chose)
+  and stores the source's version. Callers can't set the state.
+* **Own quote only.** A fact built from other facts is never Certified through
+  them. It stays a draft unless it brings a quote of its own, so two real
+  parents can't lend their standing to a claim they don't support.
+* **Same-task sources don't count.** A file that changed after a task started
+  can't certify a fact from that task, so an agent can't write a file and then
+  quote it.
+* **Check on read.** Before a Certified fact is returned, its source's version
+  is compared with the stored one (one row or one hash). If it changed, the
+  quote is searched for again.
+* **Stale on change.** When a source changes, every fact quoting it is checked
+  again. A fact whose quote is gone turns ``stale``, and facts built on it are
+  marked ``needs_review``.
+"""
+
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass
+from typing import Any, Dict, Iterable, List, Optional, Sequence
+
+from .locate import find_quote
+from .normalize import words
+from .sources import SourceRegistry, SourceUnavailable
+from .store import FactStore
+
+DRAFT = "draft"
+CERTIFIED = "certified"
+STALE = "stale"
+ARCHIVED = "archived"
+STATES = (DRAFT, CERTIFIED, STALE, ARCHIVED)
+
+SHARED = "shared"  # Certified facts: every agent and person can read them
+TASK = "task"      # Drafts on one task's whiteboard
+AGENT = "agent"    # Drafts saved outside a task, kept with the agent that wrote them
+
+MAX_FACT_CHARS = 8000
+
+
+class EngineError(ValueError):
+    """A request the engine can't carry out (empty text, unknown parent...)."""
+
+
+@dataclass
+class Grounding:
+    ok: bool
+    reason: Optional[str]
+    fields: Dict[str, Any]
+
+
+class Fact:
+    """A read-only view of one stored fact."""
+
+    __slots__ = ("_row",)
+
+    def __init__(self, row: Dict[str, Any]):
+        self._row = row
+
+    def __getattr__(self, name: str) -> Any:
+        try:
+            return self._row[name]
+        except KeyError:
+            raise AttributeError(name) from None
+
+    @property
+    def certified(self) -> bool:
+        return self._row["state"] == CERTIFIED
+
+    @property
+    def location(self) -> str:
+        r = self._row
+        if not r.get("source_path"):
+            return ""
+        if r.get("line_start"):
+            lines = f"{r['line_start']}" if r["line_start"] == r.get("line_end") else \
+                f"{r['line_start']}-{r['line_end']}"
+            return f"{r['source_path']}:{lines}"
+        if r.get("page"):
+            pages = f"p. {r['page']}" if not r.get("page_end") else f"pp. {r['page']}-{r['page_end']}"
+            return f"{r['source_path']}, {pages}"
+        return r["source_path"]
+
+    def to_dict(self) -> Dict[str, Any]:
+        d = dict(self._row)
+        d["location"] = self.location
+        return d
+
+    def __repr__(self) -> str:
+        return f"<Fact {self._row['id']} {self._row['state']}: {self._row['text'][:60]!r}>"
+
+    def __eq__(self, other) -> bool:
+        return isinstance(other, Fact) and other._row["id"] == self._row["id"]
+
+    def __hash__(self) -> int:
+        return hash(self._row["id"])
+
+
+class Engine:
+    def __init__(self, store: FactStore, sources: SourceRegistry, min_quote_words: int = 4):
+        self.store = store
+        self.sources = sources
+        self.min_quote_words = max(1, int(min_quote_words))
+
+    # writing -------------------------------------------------------------
+    def propose(self, text: str, *, quote: Optional[str] = None, source: Optional[str] = None,
+                kind: Optional[str] = None, page: Optional[int] = None, line: Optional[int] = None,
+                agent: str = "default", task: Optional[str] = None, parents: Sequence[str] = (),
+                tags: Iterable[str] = ()) -> Fact:
+        """Save a fact. It is Certified if its quote is found in a trusted source, else a draft."""
+        text = (text or "").strip()
+        if not text:
+            raise EngineError("A fact needs some text.")
+        if len(text) > MAX_FACT_CHARS:
+            raise EngineError(f"A fact may be at most {MAX_FACT_CHARS} characters.")
+        parents = list(dict.fromkeys(parents or ()))
+        for p in parents:
+            if self.store.get(p) is None:
+                raise EngineError(f"Unknown parent fact: {p}")
+        if task:
+            self.store.start_task(task, agent)
+        now = time.time()
+        row: Dict[str, Any] = {
+            "id": self.store.new_id(), "text": text, "agent": agent or "default", "task": task,
+            "tags": sorted({str(t).strip() for t in tags if str(t).strip()}),
+            "created_at": now, "updated_at": now,
+        }
+        if quote and source:
+            g = self._ground(quote, source, kind, page=page, line=line, task=task)
+            row.update(g.fields)
+            row["state"] = CERTIFIED if g.ok else DRAFT
+            row["reason"] = g.reason
+            if g.ok:
+                row["checked_at"] = now
+        else:
+            row["state"] = DRAFT
+            row["reason"] = ("built on other facts; needs a quote of its own to be certified" if parents
+                             else "no quote and source given")
+            if quote or source:
+                row["reason"] = "needs both a quote and a source"
+        row["scope"] = SHARED if row["state"] == CERTIFIED else (TASK if task else AGENT)
+        self.store.insert(row, parents=parents, event="certified" if row["state"] == CERTIFIED else "drafted",
+                          detail={"reason": row.get("reason")} if row.get("reason") else None)
+        return Fact(self.store.get(row["id"]))
+
+    def _ground(self, quote: str, path: str, kind: Optional[str], page: Optional[int] = None,
+                line: Optional[int] = None, task: Optional[str] = None) -> Grounding:
+        fields: Dict[str, Any] = {"quote": quote, "source_path": path}
+        n = len(words(quote))
+        if n < self.min_quote_words:
+            return Grounding(False, f"quote too short: {n} words, at least {self.min_quote_words} needed", fields)
+        try:
+            k = self.sources.kind_for(path, kind)
+            adapter = self.sources.get(k)
+            fields["source_kind"] = k
+            if not adapter.trusted(path):
+                return Grounding(False, "source is not in a folder you trust", fields)
+            text = adapter.read(path)
+        except SourceUnavailable as e:
+            return Grounding(False, f"source unavailable: {e}", fields)
+        near = {"page": page} if page else ({"line_start": line} if line else None)
+        spans = find_quote(text, quote, near=near)
+        if not spans:
+            return Grounding(False, "quote not found in the source", fields)
+        if task:
+            started = self.store.task_started(task)
+            # Indexed documents keep whole-second times, so the same second counts as during the task.
+            changed = float(text.mtime or 0)
+            fresh = changed > started if isinstance(text.mtime, float) else int(changed) >= int(started)
+            if started and text.mtime and fresh:
+                return Grounding(False, "source changed during this task, so it can't certify the task's own facts",
+                                 fields)
+        start, end = spans[0]
+        loc = text.locate(start, end)
+        fields.update({
+            "source_version": text.version, "span_start": start, "span_end": end,
+            "page": loc.get("page"), "page_end": loc.get("page_end"),
+            "line_start": loc.get("line_start"), "line_end": loc.get("line_end"),
+        })
+        reason = None
+        if page and loc.get("page") and loc["page"] != page:
+            reason = f"quote is on page {loc['page']}, not page {page}"
+        if line and loc.get("line_start") and loc["line_start"] != line:
+            reason = f"quote starts on line {loc['line_start']}, not line {line}"
+        return Grounding(True, reason, fields)
+
+    # reading -------------------------------------------------------------
+    def check_row(self, row: Dict[str, Any]) -> Dict[str, Any]:
+        """Check on read: a Certified fact's source version must still match."""
+        if row["state"] != CERTIFIED:
+            return row
+        try:
+            adapter = self.sources.get(row["source_kind"])
+            version = adapter.version(row["source_path"])
+        except (KeyError, SourceUnavailable):
+            version = None
+        if version is not None and version == row["source_version"]:
+            self.store.touch(row["id"])
+            return row
+        self._recheck(row)
+        return self.store.get(row["id"]) or row
+
+    def get(self, fact_id: str, check: bool = True) -> Optional[Fact]:
+        row = self.store.get(fact_id)
+        if row is None:
+            return None
+        return Fact(self.check_row(row) if check else row)
+
+    # keeping facts honest --------------------------------------------------
+    def _recheck(self, row: Dict[str, Any]) -> str:
+        """Search for the quote again. Returns ``kept``, ``moved``, ``restored`` or ``stale``."""
+        g = self._ground(row["quote"] or "", row["source_path"], row["source_kind"],
+                         page=row.get("page"), line=row.get("line_start"))
+        was = row["state"]
+        now = time.time()
+        if g.ok:
+            changes = {k: g.fields.get(k) for k in ("source_version", "span_start", "span_end", "page",
+                                                     "page_end", "line_start", "line_end")}
+            changes.update({"state": CERTIFIED, "scope": SHARED, "reason": None, "checked_at": now})
+            if was == CERTIFIED and changes["source_version"] == row["source_version"] and \
+                    changes["span_start"] == row["span_start"]:
+                self.store.touch(row["id"], now)
+                return "kept"
+            outcome = "restored" if was == STALE else "moved"
+            self.store.update(row["id"], changes, event=outcome,
+                              detail={"location": Fact({**row, **changes}).location})
+            return outcome
+        if was == CERTIFIED:
+            self.store.update(row["id"], {"state": STALE, "reason": g.reason, "checked_at": now}, event="stale",
+                              detail={"reason": g.reason})
+            self._flag_children([row["id"]])
+            return "stale"
+        return "stale"
+
+    def _flag_children(self, ids: List[str]) -> None:
+        seen = set(ids)
+        frontier = list(ids)
+        while frontier:
+            kids = [k for k in self.store.children(frontier) if k not in seen]
+            for k in kids:
+                self.store.update(k, {"needs_review": 1}, event="parent_changed")
+            seen.update(kids)
+            frontier = kids
+
+    def recheck(self, fact_id: str) -> Optional[str]:
+        row = self.store.get(fact_id)
+        if row is None or row["state"] not in (CERTIFIED, STALE):
+            return None
+        return self._recheck(row)
+
+    def source_changed(self, path: str) -> Dict[str, List[str]]:
+        """Re-check every Certified or stale fact that quotes ``path`` (or any file under it)."""
+        ids = self.store.ids_for_source(path) or self.store.ids_under(path)
+        result: Dict[str, List[str]] = {"kept": [], "moved": [], "restored": [], "stale": []}
+        for fid in ids:
+            outcome = self.recheck(fid)
+            if outcome:
+                result[outcome].append(fid)
+        return result
+
+    # tasks and housekeeping ----------------------------------------------
+    def start_task(self, task: str, agent: Optional[str] = None) -> float:
+        return self.store.start_task(task, agent)
+
+    def end_task(self, task: str) -> Dict[str, List[str]]:
+        """Move the task's drafts that now have a found quote to shared memory; archive the rest."""
+        result: Dict[str, List[str]] = {"certified": [], "archived": []}
+        for row in self.store.select("task = ? AND state = ?", (task, DRAFT)):
+            g = None
+            if row.get("quote") and row.get("source_path"):
+                g = self._ground(row["quote"], row["source_path"], row.get("source_kind"),
+                                 page=row.get("page"), line=row.get("line_start"), task=task)
+            if g is not None and g.ok:
+                changes = dict(g.fields)
+                changes.update({"state": CERTIFIED, "scope": SHARED, "reason": g.reason, "checked_at": time.time()})
+                self.store.update(row["id"], changes, event="certified", detail={"at": "end of task"})
+                result["certified"].append(row["id"])
+            else:
+                reason = g.reason if g is not None else row.get("reason")
+                self.store.update(row["id"], {"state": ARCHIVED, "reason": f"task ended: {reason}"},
+                                  event="archived", detail={"at": "end of task"})
+                result["archived"].append(row["id"])
+        self.store.end_task_row(task)
+        return result
+
+    def archive(self, fact_id: str, reason: str = "archived by request") -> Optional[Fact]:
+        if self.store.get(fact_id) is None:
+            return None
+        self.store.update(fact_id, {"state": ARCHIVED, "reason": reason}, event="archived")
+        return self.get(fact_id, check=False)
