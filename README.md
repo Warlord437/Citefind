@@ -117,6 +117,55 @@ Agents get tools to search your files and quote sources. They only read unless
 you let them keep their own notes, with one memory space per agent. They work through MCP, an OpenAPI tool server
 or a small Python client. See [docs/AI.md](https://github.com/Warlord437/Context-Based-File-Search/blob/main/docs/AI.md).
 
+### Let agents check and keep facts (fact engine)
+
+Every MCP connection also gets `check_claims`: an agent sends the claims it
+wants to make, each with the exact quote and the file, and hears back which
+quotes are in your files right now, with the page or line. Use it for a
+draft's citations or for what a pull request says about your code. It saves
+nothing. `search_facts` and `get_fact` read facts that are Certified against
+their sources.
+
+To let an agent save facts too, add `--allow-facts`. A fact is Certified only
+when Citefind finds its quote in a trusted source, and a file that changes
+while the agent's session is open can't certify anything, so an agent can't
+vouch for a file it wrote. To check code, add your repository to
+`engine.code_roots` in `config.yaml`.
+
+**Claude Desktop**
+
+```bash
+citefind connect claude-desktop --write                  # read and check
+citefind connect claude-desktop --write --allow-facts    # also save facts
+```
+
+Then quit and reopen Claude Desktop.
+
+**Claude Code**
+
+```bash
+claude mcp add citefind -- citefind mcp                  # read and check
+claude mcp add citefind -- citefind mcp --allow-facts    # also save facts
+```
+
+Add `--scope user` after `add` to use it in every project.
+
+**Cursor**
+
+```bash
+citefind connect cursor --write --allow-facts
+```
+
+Or add it to `~/.cursor/mcp.json` by hand:
+
+```json
+{ "mcpServers": { "citefind": { "command": "citefind", "args": ["mcp", "--allow-facts"] } } }
+```
+
+Then restart Cursor. In every app, use the full path to `citefind` (from
+`which citefind`) if the app doesn't see your shell's `PATH`. See
+[docs/ENGINE.md](https://github.com/Warlord437/Context-Based-File-Search/blob/main/docs/ENGINE.md) for how facts are checked.
+
 ## Why Citefind
 
 | | Finds passages by meaning | Exact words and names | Your files stay on your computer | Works offline | Free and open source |

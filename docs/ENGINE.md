@@ -265,7 +265,7 @@ flowchart TD
     A["A file changes on disk"] --> B{"Kind of source"}
     B -- "document" --> C["Watcher re-indexes it:<br/>new passages, new text hash<br/>in catalog.db"]
     B -- "code" --> D["Nothing to re-index:<br/>the file itself is the source"]
-    C --> E["source_changed(path)<br/>(called by the watcher from the next PR)"]
+    C --> E["source_changed(path)<br/>(called by the watcher)"]
     D --> E
     E --> F["Look up facts quoting this path,<br/>or any file under this folder<br/>(index on source_path)"]
     F --> G["Recheck each certified or stale fact:<br/>read the source, find the quote"]
@@ -290,7 +290,7 @@ flowchart TD
 4. For every fact that turned stale, the engine walks the `fact_parents` links breadth first and marks every descendant `needs_review`. It does not turn them stale, because each descendant that is Certified rests on its own quote, which may still be true; it only warns that what it was built on changed.
 5. The call returns the four lists, so a caller (the watcher, a CLI command, an agent) can report what changed.
 
-Today this call is made by the caller. The next pull request makes the watcher call it after each batch of re-indexed files.
+The folder watcher calls it for every file it re-indexes, so facts turn stale when their words go and come back when they return (through rule 4). Code files are checked on every read, and the MCP tool `recheck_source` checks a file or folder on request.
 
 ## 6. The states a fact moves through
 
@@ -506,7 +506,7 @@ paths:
 
 - **A true quote can back a wrong claim.** Matching proves the words exist, not that they support the claim. The checkers will say "partly backed" where the quote and the claim share little, and a support score from a small entailment model is planned for 2.4 as a label, never as a gate.
 - **Poison inside a trusted folder passes.** If false text sits in a file you trust, quoting it certifies it. `trusted_roots` and `code_roots` decide what counts.
-- **Agents that can write to a trusted folder before any task opens can still plant text.** Rule 4 only knows about agent work that happens inside a task. Keep trusted folders to ones agents can't write to. The engine's MCP tools, which come next, open a task for each agent session so that agents can't work outside one.
+- **Agents that can write to a trusted folder before any task opens can still plant text.** Rule 4 only knows about agent work that happens inside a task. Keep trusted folders to ones agents can't write to. The engine's MCP tools open a task for each agent session that may save facts, so those agents can't work outside one.
 - **Windows has no inode change time**, so rule 4 there falls back to the file's modification time, which a program can set. Filesystems with coarse timestamps (FAT, some network shares) also blur the edges of a task.
 - **The seal key sits next to `facts.db`** (`facts.db.key`, readable only by you). Anyone who can read it and write `facts.db` can forge a sealed row; the seal stops edits made without it.
 - **Documents are checked against the index.** An edit to a PDF is seen once the file is re-indexed. Code is read from disk on every check.
@@ -519,5 +519,6 @@ paths:
 | Sources for documents and code, normalisation, quote finder | This pull request |
 | Gate, rules 1 to 5, check on read, re-check on change, lineage, end of task | This pull request |
 | Fact store with history, Django-style queries, `Library` and `Whiteboard` | This pull request |
-| Watcher hook, MCP tools, CLI commands for facts | Next pull request |
+| Watcher hook and MCP tools (`check_claims`, `search_facts`, `get_fact`; with `--allow-facts` also `save_fact`, `note`, `read_whiteboard`, `end_task`, `recheck_source`) | Done |
+| CLI commands for facts | Next |
 | Draft check and PR claim check | 2.3 |

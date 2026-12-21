@@ -16,6 +16,29 @@ file tools, plus the memory tools described in
 | `read_file` | Text of a file that is in the index |
 | `list_folders` | The folder tree with counts, sizes and file types |
 | `index_status` | How much is indexed and whether live updates are on |
+| `check_claims` | For each claim with a quote and a file, whether the quote is in that file right now, with its page or line. The draft check and the PR claim check. Saves nothing |
+| `search_facts`, `get_fact` | Facts saved by people and agents, Certified ones checked against their source on every read |
+
+With `citefind mcp --allow-facts` (or `engine.mcp_writes: true`) the app also
+gets the fact engine's write tools:
+
+| Tool | What it does |
+| --- | --- |
+| `save_fact` | Saves a fact. It is Certified only when its quote is found word for word in a trusted source; otherwise it is a draft with the reason |
+| `note` | A rough note on the session's whiteboard, which other agents don't see |
+| `read_whiteboard` | The session's drafts |
+| `end_task` | Certifies the drafts whose quote is now found, archives the rest, and starts a new task |
+| `recheck_source` | Checks every fact that quotes a file again, after it changed |
+
+Who the agent is comes from `--agent` on the command line, never from a tool
+argument. While writes are on, the server keeps a session task open (with a
+heartbeat, so a crashed server stops counting after five minutes), and a file
+that changes during it can't certify facts: an agent can't write a file and
+then quote it. Files you edit while such a session is open are held back the
+same way, because Citefind can't tell who wrote them; they count again once you
+edit them after the session ends. Keep `engine.trusted_roots` and
+`engine.code_roots` to folders agents can't write to. See
+[ENGINE.md](ENGINE.md).
 
 `citefind connect claude-desktop --write` sets it up for you. To do it by
 hand, add it to your client. For Claude Desktop, put this in

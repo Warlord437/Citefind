@@ -164,6 +164,7 @@ DEFAULT: Dict[str, Any] = {
         "code_roots": [],  # repositories whose files can back facts, read from disk
         "trusted_roots": [],  # if set, only indexed documents under these folders count
         "min_quote_words": 4,
+        "mcp_writes": False,  # let MCP apps save facts (same as citefind mcp --allow-facts)
     },
     "llm": {
         "use_ollama": False,

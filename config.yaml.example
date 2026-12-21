@@ -109,6 +109,7 @@ engine:
   code_roots: []          # e.g. ["~/code/my-repo"]
   trusted_roots: []       # if set, only indexed documents under these folders count
   min_quote_words: 4
+  mcp_writes: false       # let MCP apps save facts and keep a whiteboard (or: citefind mcp --allow-facts)
 
 llm:
   # Optional: name clusters in the visualization with a local Ollama model.

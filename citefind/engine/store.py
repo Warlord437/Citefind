@@ -76,7 +76,8 @@ CREATE TABLE IF NOT EXISTS tasks (
     id TEXT PRIMARY KEY,
     agent TEXT,
     started_at REAL NOT NULL,
-    ended_at REAL
+    ended_at REAL,
+    seen_at REAL
 );
 CREATE TABLE IF NOT EXISTS engine_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
@@ -110,6 +111,8 @@ class FactStore:
         cols = {r["name"] for r in self._conn.execute("PRAGMA table_info(facts)")}
         if "seal" not in cols:  # facts.db made before seals existed
             self._conn.execute("ALTER TABLE facts ADD COLUMN seal TEXT")
+        if "seen_at" not in {r["name"] for r in self._conn.execute("PRAGMA table_info(tasks)")}:
+            self._conn.execute("ALTER TABLE tasks ADD COLUMN seen_at REAL")
         self._key = self._load_key()
         self._conn.execute(
             "INSERT OR IGNORE INTO engine_meta(key, value) VALUES ('schema_version', ?)", (str(SCHEMA_VERSION),)
@@ -302,14 +305,26 @@ class FactStore:
         """
         with self._lock:
             row = self._conn.execute(
-                "SELECT id FROM tasks WHERE started_at <= ? AND (ended_at IS NULL OR ended_at >= ?) LIMIT 1",
-                (when + margin, when),
+                "SELECT id FROM tasks WHERE started_at <= ? AND "
+                "COALESCE(ended_at, seen_at + ?, ?) >= ? LIMIT 1",
+                (when + margin, self.HEARTBEAT_GRACE, float("inf"), when),
             ).fetchone()
         return row["id"] if row else None
 
+    # A session task (an MCP server's) sends a heartbeat. If its process dies
+    # without ending it, its window closes this many seconds after the last one,
+    # so a crash doesn't hold every later edit back for ever.
+    HEARTBEAT_GRACE = 300.0
+
+    def heartbeat(self, task: str) -> None:
+        with self._lock:
+            self._conn.execute("UPDATE tasks SET seen_at = ? WHERE id = ? AND ended_at IS NULL", (time.time(), task))
+
     def any_open_task(self) -> Optional[str]:
         with self._lock:
-            row = self._conn.execute("SELECT id FROM tasks WHERE ended_at IS NULL LIMIT 1").fetchone()
+            row = self._conn.execute(
+                "SELECT id FROM tasks WHERE ended_at IS NULL AND (seen_at IS NULL OR seen_at + ? >= ?) LIMIT 1",
+                (self.HEARTBEAT_GRACE, time.time())).fetchone()
         return row["id"] if row else None
 
     def task_started(self, task: str) -> Optional[float]:
