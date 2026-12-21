@@ -23,6 +23,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional
 
+from ..ids import file_id as _file_id
+
 DOCUMENT = "document"
 CODE = "code"
 
@@ -114,9 +116,14 @@ class DocumentSource:
 
     kind = DOCUMENT
 
-    def __init__(self, catalog_path: str, trusted_roots: Optional[Iterable[str]] = None):
+    def __init__(self, catalog_path: str, trusted_roots: Optional[Iterable[str]] = None,
+                 chunk_salt: Optional[Callable[[str], str]] = None):
         self.catalog_path = catalog_path
         self.trusted_roots = [str(r) for r in (trusted_roots or [])]
+        # How the indexer splits files now (see citefind.config.chunk_salt). A
+        # file indexed another way, such as by a release whose word offsets were
+        # wrong for long passages, is refused until it is indexed again.
+        self.chunk_salt = chunk_salt
         # One read-only connection per thread, reused, instead of one per call.
         self._local = threading.local()
         self._all: List[sqlite3.Connection] = []
@@ -158,12 +165,17 @@ class DocumentSource:
         conn = self._conn()
         conn.execute("BEGIN")  # both reads see the same version of the index
         try:
-            frow = conn.execute("SELECT file_id, sha256, mtime FROM files WHERE path = ?", (path,)).fetchone()
+            frow = conn.execute("SELECT file_id, sha256, mtime, size FROM files WHERE path = ?", (path,)).fetchone()
             if frow is None:
                 if os.path.isfile(path):
                     raise SourceUnavailable(
                         f"Not indexed, or no text could be read from it (a scanned PDF needs OCR): {path}")
                 raise SourceUnavailable(f"Not indexed: {path}")
+            if self.chunk_salt is not None and frow["file_id"] != _file_id(
+                    path, frow["mtime"], frow["size"], self.chunk_salt(path)):
+                raise SourceUnavailable(
+                    "Indexed by an older version of Citefind or with other chunk settings, so its text "
+                    f"can't be checked yet. Run `citefind index` on its folder once to refresh it: {path}")
             rows = conn.execute(
                 """SELECT c.idx, c.token_start, c.page_start, c.page_breaks, t.text
                    FROM chunks c JOIN chunks_fts t ON t.rowid = c.rowid

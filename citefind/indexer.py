@@ -22,7 +22,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from .config import chunk_sizes, get_config
+from .config import chunk_salt, chunk_sizes, get_config
 from .ids import chunk_id, file_id
 from .model_loader import get_embedding_model, yield_to_queries
 from .ocr import get_ocr_extractor
@@ -83,9 +83,6 @@ class BFSIndexer:
         self.extraction_workers = int(idx.get("extraction_workers", 0) or 0)
         self.max_file_bytes = int(float(idx.get("max_file_size_mb", 50)) * 1024 * 1024)
         self.chunk_words, self.chunk_overlap = chunk_sizes(self.config)
-        # Part of every file ID: changing how files are chunked re-indexes them.
-        self.chunk_salt = (f"chunks-v2:{self.chunk_words}:{self.chunk_overlap}:"
-                           f"{int(bool(idx.get('sentence_chunking', True)))}:{self.max_pdf_pages}")
 
         self.stats = IndexStats()
         self._embed_buffer: List[Chunk] = []
@@ -270,8 +267,8 @@ class BFSIndexer:
                 self.stats.files_skipped += 1
                 continue
             mtime, size = int(st.st_mtime), st.st_size
-            salt = self.chunk_salt + (":pages1" if path.lower().endswith(".pdf") else "")
-            fid = file_id(path, mtime, size, salt)
+            # Part of every file ID: changing how files are chunked re-indexes them.
+            fid = file_id(path, mtime, size, chunk_salt(self.config, path))
             existing = self.catalog.get_file_row(path)
             # Size and mtime can be kept the same by a rewrite that resets mtime;
             # the inode change time can't be set back, so a change after the

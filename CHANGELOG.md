@@ -22,6 +22,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Indexer: long unpunctuated passages now keep true word offsets, so the
   engine's rebuilt text equals the document; a rewrite that keeps a file's
   size and modification time is now re-indexed.
+- Upgrading: an index made by 2.1.0 or earlier can hold the old, wrong
+  offsets. The chunk format is now part of every file's ID, so the first
+  `citefind index` (or `serve --watch`) after upgrading reads each file once
+  more, reusing the stored vectors of passages whose text is unchanged. Until
+  a file has been read again, the fact engine refuses to check quotes against
+  it and says to run `citefind index`.
 - Starting the same task from two agents at once no longer fails.
 - A small `.docx` that unpacks to a huge document (a zip bomb) is skipped
   instead of taking minutes and gigabytes to index. `index.extraction_timeout`

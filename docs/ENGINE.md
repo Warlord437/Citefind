@@ -511,7 +511,7 @@ paths:
 - **Agents that can write to a trusted folder before any task opens can still plant text.** Rule 4 only knows about agent work that happens inside a task. Keep trusted folders to ones agents can't write to. The engine's MCP tools open a task for each agent session that may save facts, so those agents can't work outside one.
 - **Windows has no inode change time**, so rule 4 there falls back to the file's modification time, which a program can set. Filesystems with coarse timestamps (FAT, some network shares) also blur the edges of a task.
 - **The seal key sits next to `facts.db`** (`facts.db.key`, readable only by you). Anyone who can read it and write `facts.db` can forge a sealed row; the seal stops edits made without it.
-- **Documents are checked against the index.** An edit to a PDF is seen once the file is re-indexed. Code is read from disk on every check.
+- **Documents are checked against the index.** An edit to a PDF is seen once the file is re-indexed. Code is read from disk on every check. A file indexed by an older release, or with other chunk settings, is refused until it is indexed again, because its stored offsets may not match its words.
 - **Scanned PDFs and odd layouts** can extract text that no quote matches. That shows as a draft with "quote not found", never as a wrong Certified fact.
 
 ## Built so far, and next
