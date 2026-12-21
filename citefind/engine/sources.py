@@ -18,6 +18,7 @@ import hashlib
 import json
 import os
 import sqlite3
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional
@@ -34,6 +35,19 @@ CODE_EXTENSIONS = frozenset(
 )
 MAX_CODE_BYTES = 2_000_000
 
+# Folders under a code root that never back a fact: version-control data,
+# installed packages, caches and build output. Anything a root's .gitignore
+# names is skipped too.
+IGNORED_DIRS = frozenset(
+    ".git .hg .svn node_modules .venv venv env __pycache__ .mypy_cache .pytest_cache .ruff_cache .tox "
+    "dist build .eggs site-packages .idea .vscode".split()
+)
+
+
+def canonical(path: str) -> str:
+    """The absolute, normalised form of ``path`` (``~`` expanded, ``..`` and ``//`` removed)."""
+    return os.path.normpath(os.path.abspath(os.path.expanduser(str(path))))
+
 
 class SourceUnavailable(LookupError):
     """The source can't be read now: deleted, not indexed, or outside every trusted root."""
@@ -48,6 +62,10 @@ class SourceText:
     version: str
     text: str
     mtime: Optional[float] = None
+    # When the file last changed in a way no program can fake: the inode change
+    # time (ctime) on Linux and macOS, which os.utime can't set back. None when
+    # Citefind can't tell (a document whose file is gone from disk).
+    changed_at: Optional[float] = None
     # Character offsets where each page (documents) or line (code) starts.
     _unit_starts: List[int] = field(default_factory=list, repr=False)
     _first_unit: int = 1
@@ -61,6 +79,17 @@ class SourceText:
         if self.kind == CODE:
             return {"line_start": a, "line_end": b}
         return {"page": a, "page_end": b} if b != a else {"page": a}
+
+
+def changed_at(path: str) -> Optional[float]:
+    """The time ``path`` last changed, from a clock programs can't set back, or None."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    if os.name == "nt":  # Windows has no inode change time; st_mtime is the best there is
+        return max(st.st_mtime, getattr(st, "st_birthtime", st.st_ctime))
+    return max(st.st_ctime, st.st_mtime)
 
 
 def _under(path: str, roots: Iterable[str]) -> bool:
@@ -88,27 +117,52 @@ class DocumentSource:
     def __init__(self, catalog_path: str, trusted_roots: Optional[Iterable[str]] = None):
         self.catalog_path = catalog_path
         self.trusted_roots = [str(r) for r in (trusted_roots or [])]
+        # One read-only connection per thread, reused, instead of one per call.
+        self._local = threading.local()
+        self._all: List[sqlite3.Connection] = []
+        self._all_lock = threading.Lock()
 
     def _conn(self) -> sqlite3.Connection:
+        conn = getattr(self._local, "conn", None)
+        if conn is not None:
+            return conn
         if not Path(self.catalog_path).exists():
             raise SourceUnavailable("No index yet: run `citefind index <folder>` first.")
-        conn = sqlite3.connect(f"file:{self.catalog_path}?mode=ro", uri=True, timeout=10)
+        conn = sqlite3.connect(f"file:{self.catalog_path}?mode=ro", uri=True, timeout=10,
+                               check_same_thread=False, isolation_level=None)
         conn.row_factory = sqlite3.Row
+        self._local.conn = conn
+        with self._all_lock:
+            self._all.append(conn)
         return conn
+
+    def close(self) -> None:
+        with self._all_lock:
+            conns, self._all = self._all, []
+        for conn in conns:
+            try:
+                conn.close()
+            except sqlite3.Error:
+                pass
+        self._local = threading.local()
 
     def trusted(self, path: str) -> bool:
         return not self.trusted_roots or _under(path, self.trusted_roots)
 
     def version(self, path: str) -> Optional[str]:
         """The indexed text hash for ``path``, or None when it isn't indexed. Cheap: one row."""
-        with self._conn() as conn:
-            row = conn.execute("SELECT sha256 FROM files WHERE path = ?", (path,)).fetchone()
+        row = self._conn().execute("SELECT sha256 FROM files WHERE path = ?", (path,)).fetchone()
         return row["sha256"] if row else None
 
     def read(self, path: str) -> SourceText:
-        with self._conn() as conn:
+        conn = self._conn()
+        conn.execute("BEGIN")  # both reads see the same version of the index
+        try:
             frow = conn.execute("SELECT file_id, sha256, mtime FROM files WHERE path = ?", (path,)).fetchone()
             if frow is None:
+                if os.path.isfile(path):
+                    raise SourceUnavailable(
+                        f"Not indexed, or no text could be read from it (a scanned PDF needs OCR): {path}")
                 raise SourceUnavailable(f"Not indexed: {path}")
             rows = conn.execute(
                 """SELECT c.idx, c.token_start, c.page_start, c.page_breaks, t.text
@@ -116,6 +170,8 @@ class DocumentSource:
                    WHERE c.file_id = ? ORDER BY c.idx""",
                 (frow["file_id"],),
             ).fetchall()
+        finally:
+            conn.execute("COMMIT")
         placed: Dict[int, tuple] = {}
         for r in rows:
             breaks = json.loads(r["page_breaks"]) if r["page_breaks"] else []
@@ -141,7 +197,7 @@ class DocumentSource:
             parts.append(w)
             pos += len(w) + 1
         return SourceText(DOCUMENT, path, frow["sha256"], " ".join(parts), mtime=frow["mtime"],
-                          _unit_starts=unit_starts, _first_unit=first_page or 1)
+                          changed_at=changed_at(path), _unit_starts=unit_starts, _first_unit=first_page or 1)
 
 
 class CodeSource:
@@ -155,9 +211,56 @@ class CodeSource:
 
     def __init__(self, roots: Optional[Iterable[str]] = None):
         self.roots = [str(Path(r).expanduser()) for r in (roots or [])]
+        self._ignores: Dict[str, List[str]] = {}
+        self._versions: Dict[str, tuple] = {}
+
+    def _root_of(self, path: str) -> Optional[str]:
+        p = os.path.realpath(path)
+        for root in self.roots:
+            r = os.path.realpath(root)
+            if p == r or p.startswith(r.rstrip(os.sep) + os.sep):
+                return r
+        return None
+
+    def _gitignore(self, root: str) -> List[str]:
+        if root not in self._ignores:
+            patterns: List[str] = []
+            try:
+                with open(os.path.join(root, ".gitignore"), encoding="utf-8", errors="replace") as f:
+                    for line in f:
+                        line = line.strip()
+                        if line and not line.startswith(("#", "!")):
+                            patterns.append(line)
+            except OSError:
+                pass
+            self._ignores[root] = patterns
+        return self._ignores[root]
+
+    def ignored(self, path: str) -> bool:
+        """True for files in version-control, package, cache or build folders, or named by .gitignore."""
+        import fnmatch
+
+        root = self._root_of(path)
+        if root is None:
+            return True
+        rel = os.path.relpath(os.path.realpath(path), root).replace(os.sep, "/")
+        parts = rel.split("/")
+        if any(part in IGNORED_DIRS for part in parts[:-1]):
+            return True
+        for pat in self._gitignore(root):
+            anchored = pat.startswith("/")
+            pat = pat.strip("/")
+            if not pat:
+                continue
+            if anchored or "/" in pat:
+                if fnmatch.fnmatch(rel, pat) or fnmatch.fnmatch(rel, pat + "/*") or rel.startswith(pat + "/"):
+                    return True
+            elif any(fnmatch.fnmatch(part, pat) for part in parts):
+                return True
+        return False
 
     def trusted(self, path: str) -> bool:
-        return bool(self.roots) and _under(path, self.roots)
+        return bool(self.roots) and _under(path, self.roots) and not self.ignored(path)
 
     def handles(self, path: str) -> bool:
         return self.trusted(path)
@@ -170,23 +273,44 @@ class CodeSource:
             raise SourceUnavailable(f"File not found: {path}")
         if p.stat().st_size > MAX_CODE_BYTES:
             raise SourceUnavailable(f"File is larger than {MAX_CODE_BYTES} bytes: {path}")
-        return p.read_bytes()
+        data = p.read_bytes()
+        if b"\x00" in data[:8192]:
+            raise SourceUnavailable(f"Binary file, not text: {path}")
+        return data
 
     def version(self, path: str) -> Optional[str]:
+        """SHA-256 of the file's bytes, hashed again only when the file's stat changes."""
         try:
-            return hashlib.sha256(self._bytes(path)).hexdigest()
+            st = os.stat(path)
+        except OSError:
+            return None
+        key = (st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+        hit = self._versions.get(path)
+        if hit and hit[0] == key:
+            return hit[1]
+        try:
+            digest = hashlib.sha256(self._bytes(path)).hexdigest()
         except SourceUnavailable:
             return None
+        if len(self._versions) > 10_000:
+            self._versions.clear()
+        self._versions[path] = (key, digest)
+        return digest
 
     def read(self, path: str) -> SourceText:
         data = self._bytes(path)
-        text = data.decode("utf-8", errors="replace")
+        try:
+            text = data.decode("utf-8")
+        except UnicodeDecodeError:
+            text = data.decode("cp1252", errors="replace")  # older Windows and Latin-1 files
         starts = [0]
         for i, ch in enumerate(text):
-            if ch == "\n" and i + 1 < len(text):
+            # A line ends at \n, at \r\n, or at a lone \r (old Mac files).
+            if (ch == "\n" or (ch == "\r" and text[i + 1:i + 2] != "\n")) and i + 1 < len(text):
                 starts.append(i + 1)
         return SourceText(CODE, path, hashlib.sha256(data).hexdigest(), text,
-                          mtime=os.path.getmtime(path), _unit_starts=starts, _first_unit=1)
+                          mtime=os.path.getmtime(path), changed_at=changed_at(path),
+                          _unit_starts=starts, _first_unit=1)
 
 
 class SourceRegistry:
@@ -203,13 +327,18 @@ class SourceRegistry:
         self._pickers: List[Callable[[str], Optional[str]]] = []
 
     def kind_for(self, path: str, kind: Optional[str] = None) -> str:
+        """The adapter for ``path``. A file under a code folder is always checked on disk.
+
+        Asking for ``kind="document"`` can't make Citefind check a code file
+        against an older copy in the index.
+        """
+        code = self.adapters.get(CODE)
+        if code is not None and code.handles(path):
+            return CODE
         if kind:
             if kind not in self.adapters:
                 raise SourceUnavailable(f"No source of kind {kind!r} is set up.")
             return kind
-        code = self.adapters.get(CODE)
-        if code is not None and code.handles(path):
-            return CODE
         if DOCUMENT in self.adapters:
             return DOCUMENT
         raise SourceUnavailable(f"No source can read {path}")

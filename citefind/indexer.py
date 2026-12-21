@@ -252,6 +252,7 @@ class BFSIndexer:
             if not self._wants(path, root):
                 self.stats.files_skipped += 1
                 continue
+            scanned = time.time()
             try:
                 st = os.stat(path)
             except OSError:
@@ -264,12 +265,17 @@ class BFSIndexer:
             salt = self.chunk_salt + (":pages1" if path.lower().endswith(".pdf") else "")
             fid = file_id(path, mtime, size, salt)
             existing = self.catalog.get_file_row(path)
-            if existing and existing["file_id"] == fid:
+            # Size and mtime can be kept the same by a rewrite that resets mtime;
+            # the inode change time can't be set back, so a change after the
+            # last index means the file is read again.
+            rewritten = bool(existing) and os.name != "nt" and \
+                st.st_ctime > float(existing.get("indexed_at") or 0)
+            if existing and existing["file_id"] == fid and not rewritten:
                 self.stats.files_skipped += 1  # unchanged
                 if path.lower().endswith(".pdf") and not self.catalog.has_doc_meta(path):
                     details_missing.append(path)  # indexed before PDF details were read
                 continue
-            todo.append((path, mtime, size, fid, existing))
+            todo.append((path, mtime, size, fid, existing, scanned))
 
         # Unchanged PDFs indexed by an older version: read only their details,
         # once, instead of indexing them again.
@@ -292,9 +298,10 @@ class BFSIndexer:
             return item, text, meta, time.perf_counter() - started
 
         def store(results):
-            for (path, mtime, size, fid, existing), text, meta, seconds in results:
+            for (path, mtime, size, fid, existing, scanned), text, meta, seconds in results:
                 try:
-                    self._store_file(path, mtime, size, fid, existing, text, meta, read_seconds=seconds)
+                    self._store_file(path, mtime, size, fid, existing, text, meta, read_seconds=seconds,
+                                     scanned=scanned)
                 except Exception as e:
                     logger.error(f"Failed to index {path}: {e}")
                     frontier["errors"] = (frontier.get("errors") or [])[-99:] + [f"{path}: {e}"]
@@ -318,7 +325,8 @@ class BFSIndexer:
         except Exception:
             pass
 
-    def _store_file(self, path, mtime, size, fid, existing, text, meta=None, read_seconds: float = 0.0):
+    def _store_file(self, path, mtime, size, fid, existing, text, meta=None, read_seconds: float = 0.0,
+                    scanned: Optional[float] = None):
         old_fid = existing["file_id"] if existing else None
         if not text or not text.strip():
             if old_fid:
@@ -335,7 +343,7 @@ class BFSIndexer:
         with self.catalog.transaction():
             if old_fid:
                 self.catalog.delete_file_in_transaction(old_fid)
-            self.catalog.upsert_file(path, size, mtime, sha, in_transaction=True, file_id=fid)
+            self.catalog.upsert_file(path, size, mtime, sha, in_transaction=True, file_id=fid, indexed_at=scanned)
             if path.lower().endswith(".pdf"):
                 self.catalog.set_doc_meta(path, meta, in_transaction=True)
             self.catalog.insert_chunks(fid, chunks, in_transaction=True)
@@ -727,11 +735,31 @@ class BFSIndexer:
         """Extract text from DOCX file."""
         try:
             from docx import Document
-            
+            from docx.table import Table
+            from docx.text.paragraph import Paragraph
+
             doc = Document(file_path)
-            paragraphs = [p.text for p in doc.paragraphs if p.text.strip()]
-            
-            return '\n'.join(paragraphs)
+            # Paragraphs and tables in document order; each table row is one
+            # line with its cells separated by tabs (merged cells once).
+            lines = []
+            for child in doc.element.body.iterchildren():
+                tag = child.tag.rsplit('}', 1)[-1]
+                if tag == 'p':
+                    text = Paragraph(child, doc).text
+                    if text.strip():
+                        lines.append(text)
+                elif tag == 'tbl':
+                    for row in Table(child, doc).rows:
+                        cells, seen = [], []
+                        for cell in row.cells:
+                            if any(cell._tc is tc for tc in seen):
+                                continue
+                            seen.append(cell._tc)
+                            if cell.text.strip():
+                                cells.append(cell.text.strip())
+                        if cells:
+                            lines.append('\t'.join(cells))
+            return '\n'.join(lines)
             
         except ImportError:
             logger.debug("python-docx not available")
@@ -788,60 +816,69 @@ class BFSIndexer:
         import re
         # Split on sentence boundaries: . ! ? followed by whitespace, or a blank line
         sentence_pattern = re.compile(r'(?<=[.!?])\s+|\n\s*\n')
-        pieces: List[Tuple[Optional[int], List[str]]] = []
+        # Each piece keeps the word offset of its first word in the whole
+        # document, so token_start is always a true offset, even where long
+        # sentences are cut into overlapping windows. The fact engine lays
+        # passages back on these offsets to rebuild the document's text.
+        pieces: List[Tuple[Optional[int], int, List[str]]] = []
         step = max(1, max_words - overlap)
+        offset = 0
         for page, page_text in self._pages(text):
             for s in sentence_pattern.split(page_text):
                 words = s.split()
                 if not words:
                     continue
                 if len(words) <= max_words:
-                    pieces.append((page, words))
+                    pieces.append((page, offset, words))
+                    offset += len(words)
                     continue
                 # A "sentence" longer than a chunk (tables, PDFs without
                 # punctuation): cut it into overlapping word windows.
                 for i in range(0, len(words), step):
-                    pieces.append((page, words[i:i + max_words]))
+                    pieces.append((page, offset + i, words[i:i + max_words]))
                     if i + max_words >= len(words):
                         break
+                offset += len(words)
 
         if not pieces:
             return []
 
         chunks: List[Chunk] = []
-        current: List[Tuple[Optional[int], List[str]]] = []
+        current: List[Tuple[Optional[int], int, List[str]]] = []
         length = 0
-        word_pos = 0  # word offset of the first word in `current`
 
         def emit():
-            breaks, offset, prev = [], 0, None
-            for page, ws in current:
+            breaks, rel, prev = [], 0, None
+            for page, _, ws in current:
                 if prev is not None and page is not None and page != prev:
-                    breaks.extend([offset] * (page - prev))  # skipped blank pages count too
+                    breaks.extend([rel] * (page - prev))  # skipped blank pages count too
                 prev = page if page is not None else prev
-                offset += len(ws)
-            pages = [p for p, _ in current if p is not None]
+                rel += len(ws)
+            pages = [p for p, _, _ in current if p is not None]
+            first = current[0][1]
             chunk = self._create_chunk(
-                ' '.join(w for _, ws in current for w in ws), file_path, file_id, len(chunks),
-                token_start=word_pos, token_end=word_pos + length,
+                ' '.join(w for _, _, ws in current for w in ws), file_path, file_id, len(chunks),
+                token_start=first, token_end=first + length,
                 page_start=min(pages) if pages else None, page_end=max(pages) if pages else None)
             chunk.page_breaks = breaks or None
             chunks.append(chunk)
 
         for piece in pieces:
-            words = piece[1]
-            if current and length + len(words) > max_words:
+            words = piece[2]
+            # Pieces in one passage must follow each other with no gap or overlap.
+            joins = current and current[-1][1] + len(current[-1][2]) == piece[1]
+            if current and (length + len(words) > max_words or not joins):
                 emit()
                 # Carry trailing sentences into the next chunk, up to `overlap` words.
-                keep: List[Tuple[Optional[int], List[str]]] = []
+                keep: List[Tuple[Optional[int], int, List[str]]] = []
                 kept = 0
-                for p in reversed(current):
-                    n = len(p[1])
-                    if kept + n > overlap or kept + n + len(words) > max_words:
-                        break
-                    keep.insert(0, p)
-                    kept += n
-                word_pos += length - kept
+                if joins:
+                    for p in reversed(current):
+                        n = len(p[2])
+                        if kept + n > overlap or kept + n + len(words) > max_words:
+                            break
+                        keep.insert(0, p)
+                        kept += n
                 current, length = keep, kept
             current.append(piece)
             length += len(words)

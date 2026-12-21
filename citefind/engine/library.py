@@ -60,7 +60,7 @@ class Whiteboard:
 
     @property
     def facts(self) -> QuerySet:
-        return self.library.facts.filter(task=self.task)
+        return self.library.all.filter(task=self.task)
 
     @property
     def drafts(self) -> QuerySet:
@@ -76,9 +76,18 @@ class Library:
 
     # queries ---------------------------------------------------------------
     @property
-    def facts(self) -> QuerySet:
-        """Every fact, newest first. Certified ones are checked against their source on read."""
+    def all(self) -> QuerySet:
+        """Every fact, including the drafts on every task's whiteboard. Newest first."""
         return QuerySet(self.engine.store, wrap=Fact, check=self.engine.check_row)
+
+    @property
+    def facts(self) -> QuerySet:
+        """Every fact except other tasks' whiteboard drafts, newest first.
+
+        Certified ones are checked against their source on read. A task's
+        drafts are seen through its whiteboard, or through ``lib.all``.
+        """
+        return self.all.exclude(scope="task")
 
     @property
     def certified(self) -> QuerySet:
@@ -116,7 +125,7 @@ class Library:
         return self.engine.archive(fact_id, reason)
 
     def close(self) -> None:
-        self.engine.store.close()
+        self.engine.close()
 
     def __enter__(self) -> "Library":
         return self

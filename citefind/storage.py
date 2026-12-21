@@ -523,7 +523,8 @@ class Catalog:
             raise
     
     def upsert_file(self, path: str, size: int, mtime: int, sha256: str, 
-                    in_transaction: bool = False, file_id: str = None) -> str:
+                    in_transaction: bool = False, file_id: str = None,
+                    indexed_at: Optional[float] = None) -> str:
         """
         Upsert file metadata and return file_id.
         
@@ -534,26 +535,30 @@ class Catalog:
             sha256: File hash
             in_transaction: If True, don't commit (caller handles transaction)
             file_id: Optional explicit file_id (e.g. for browser entries)
+            indexed_at: When the file was looked at (defaults to now). The
+                indexer passes the time just before it read the file, so a
+                change after that is seen on the next run.
         
         Returns:
             file_id string
         """
         file_id = file_id or self._generate_file_id(path, mtime, size)
-        
+        indexed_at = time.time() if indexed_at is None else float(indexed_at)
+
         try:
             if in_transaction:
                 # Part of larger transaction, don't commit here
                 self.conn.execute("""
                     INSERT OR REPLACE INTO files (file_id, path, size, mtime, sha256, indexed_at)
-                    VALUES (?, ?, ?, ?, ?, strftime('%s', 'now'))
-                """, (file_id, path, size, mtime, sha256))
+                    VALUES (?, ?, ?, ?, ?, ?)
+                """, (file_id, path, size, mtime, sha256, indexed_at))
             else:
                 # Standalone operation, use transaction
                 with self.transaction():
                     self.conn.execute("""
                         INSERT OR REPLACE INTO files (file_id, path, size, mtime, sha256, indexed_at)
-                        VALUES (?, ?, ?, ?, ?, strftime('%s', 'now'))
-                    """, (file_id, path, size, mtime, sha256))
+                        VALUES (?, ?, ?, ?, ?, ?)
+                    """, (file_id, path, size, mtime, sha256, indexed_at))
             
             return file_id
             

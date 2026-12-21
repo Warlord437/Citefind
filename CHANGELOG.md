@@ -7,6 +7,53 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- Fact engine: closed every way the QA (docs/QA-REPORT.md) found to get an
+  unsupported claim Certified. Quotes now match on word boundaries ("safe" is
+  no longer found in "unsafe", "10" not in "100" or "10,000"); superscripts
+  and fractions are no longer folded into plain digits; a file that changed
+  while any agent task was open can't certify facts, under any task or none,
+  and the change time comes from the inode change time, which `os.utime`
+  can't set back; a stale fact can't be restored by writing its words back
+  during agent work; a file under a code root is always checked on disk; and
+  every Certified row is sealed with a keyed hash, so a row edited outside the
+  engine is served as a draft.
+- Indexer: long unpunctuated passages now keep true word offsets, so the
+  engine's rebuilt text equals the document; a rewrite that keeps a file's
+  size and modification time is now re-indexed.
+- Starting the same task from two agents at once no longer fails.
+
+### Fixed
+
+- Fact engine: true quotes a person would copy are accepted. A code line such
+  as `MAX_RETRIES = 3` is enough; Chinese, Japanese and Korean quotes count
+  characters; a hyphen at a line break (and the PDF soft-hyphen mark) matches
+  both "example" and "state-of-the-art"; quotes wrapped in quotation marks and
+  Markdown emphasis match; files in older Windows encodings and with old Mac
+  line endings are read. Quotes made only of common words, or of one dotted
+  token like "1.2.3.4", are refused.
+- Code is matched with its case, and files in `.git`, `node_modules`, virtual
+  environments, caches, build output, `.gitignore` and binary files never
+  back a fact. Source paths are stored absolute.
+- Queries: `count()` checks on read like iterating does; `.checked(False)`
+  rows are not reported as Certified; negative indexes raise; slices of
+  slices stay inside; unknown states and wrongly typed values raise; `__in`
+  takes any number of values; new `source__path__under` lookup.
+- Whiteboards: other tasks' drafts are left out of `lib.facts` (use
+  `lib.all`), and notes for an ended task are refused.
+- Word tables in `.docx` files are indexed; a file with no text says so.
+
+### Performance
+
+- Fact engine: each source is read and normalised once per version. Saving a
+  fact against a 500-page document went from about 0.4 s to under 10 ms after
+  the first save, re-checking 1,000 facts on a changed file from minutes to
+  about a second, and ending a task with 5,000 drafts from 15 s to under
+  0.5 s (one transaction). Checking on read reuses one connection, hashes a
+  code file again only when it changes, and no longer writes a row per fact.
+  Normalising is about 2.5 times faster and uses about a third of the memory.
+
 ### Added
 
 - Fact engine (`citefind.engine`, docs/ENGINE.md): facts are Certified only

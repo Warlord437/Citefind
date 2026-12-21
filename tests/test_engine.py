@@ -9,7 +9,7 @@ import pytest
 from citefind.engine import (CERTIFIED, DRAFT, STALE, ARCHIVED, CodeSource, DocumentSource, Engine, FactStore,
                              Library, QueryError, SourceRegistry)
 from citefind.engine.locate import find_quote
-from citefind.engine.normalize import normalize
+from citefind.engine.normalize import normalize, readings
 from citefind.indexer import run_complete_index
 
 from .test_citations import _filler, pdf_with_pages
@@ -45,15 +45,17 @@ PASTA = "recipes/pasta.txt"
 
 # normalisation -------------------------------------------------------------
 def test_normalize_unifies_what_extractors_change():
-    n = normalize("The \ufb01rst exam- ple of \u201cquotes\u201d \u2014 done")
+    n = readings(normalize("The \ufb01rst exam- ple of \u201cquotes\u201d \u2014 done"))[0]
     assert n.text == 'the first example of "quotes" - done'
     start = n.text.find("example")
     assert n.span_in_original(start, start + 7) == (9, 18)
 
 
-def test_line_break_hyphen_joins_only_lowercase_words():
-    assert normalize("state- of the art").text == "stateof the art"
-    assert normalize("pre- Covid").text == "pre- covid"
+def test_line_break_hyphen_reads_both_ways():
+    assert [r.text for r in readings(normalize("state-of-the- art"))] == ["state-of-theart", "state-of-the-art"]
+    assert [r.text for r in readings(normalize("Covid-\n19"))] == ["covid19", "covid-19"]
+    assert [r.text for r in readings(normalize("exam\x02\nple"))] == ["example", "exam-ple"]
+    assert normalize("pre - Covid").text == "pre - covid"  # a spaced dash is not a line break
 
 
 # documents -----------------------------------------------------------------
@@ -140,8 +142,9 @@ def test_code_fact_has_line_numbers_and_follows_edits(lib, repo):
     path = str(repo / "pkg" / "client.py")
     fact = lib.save("Retries stop after 3 attempts", quote="MAX_RETRIES = 3", source=path, kind="code",
                     agent="reviewer")
-    # "MAX_RETRIES = 3" is three words: below the default four, so it needs more context.
-    assert fact.state == DRAFT
+    # A code line of 12 characters or more is enough, though it is three words.
+    assert fact.certified and (fact.line_start, fact.line_end) == (3, 3)
+    assert lib.save("x", quote="x = 3", source=path).state == DRAFT
     fact = lib.save("Retries stop after 3 attempts", quote="for attempt in range(MAX_RETRIES):", source=path)
     assert fact.certified and fact.source_kind == "code"
     assert (fact.line_start, fact.line_end) == (7, 7)
@@ -199,15 +202,26 @@ def test_a_file_written_during_a_task_cannot_certify_that_tasks_facts(lib, repo)
     os.utime(planted, None)
     fact = board.note("Friday deploys are safe", quote="The service is safe to deploy on Fridays",
                       source=str(planted))
-    assert fact.state == DRAFT and "during this task" in fact.reason
-    # Outside the task, the same file is a fine source.
+    assert fact.state == DRAFT and "agent task" in fact.reason
+    # Not under another task, and not with no task at all.
+    other = lib.whiteboard("task-1b", agent="writer").note(
+        "Friday deploys are safe", quote="The service is safe to deploy on Fridays", source=str(planted))
+    assert other.state == DRAFT
+    assert lib.save("x", quote="The service is safe to deploy on Fridays", source=str(planted)).state == DRAFT
+    # Backdating the file doesn't hide the change.
+    old = time.time() - 3600
+    os.utime(planted, (old, old))
+    assert lib.save("x", quote="The service is safe to deploy on Fridays", source=str(planted)).state == DRAFT
+    # Once agent work is over, a person's edit makes the file a fine source again.
+    board.end()
+    lib.whiteboard("task-1b").end()
+    time.sleep(0.05)
+    planted.write_text("# The service is safe to deploy on Fridays\n")
     assert lib.save("x", quote="The service is safe to deploy on Fridays", source=str(planted)).certified
 
 
 def test_end_of_task_keeps_quoted_notes_and_archives_the_rest(lib, config, docs):
-    old = time.time() - 3600
-    os.utime(docs / PASTA, (old, old))
-    _reindex(config, docs)
+    time.sleep(0.05)  # the documents were written just before the task starts, not during it
     board = lib.whiteboard("task-2", agent="writer")
     good = board.note("Salted water", quote="Boil the spaghetti in salted water", source=str(docs / PASTA))
     rough = board.note("Maybe use less salt?")
