@@ -199,15 +199,26 @@ def test_a_file_written_during_a_task_cannot_certify_that_tasks_facts(lib, repo)
     os.utime(planted, None)
     fact = board.note("Friday deploys are safe", quote="The service is safe to deploy on Fridays",
                       source=str(planted))
-    assert fact.state == DRAFT and "during this task" in fact.reason
-    # Outside the task, the same file is a fine source.
+    assert fact.state == DRAFT and "agent task" in fact.reason
+    # Not under another task, and not with no task at all.
+    other = lib.whiteboard("task-1b", agent="writer").note(
+        "Friday deploys are safe", quote="The service is safe to deploy on Fridays", source=str(planted))
+    assert other.state == DRAFT
+    assert lib.save("x", quote="The service is safe to deploy on Fridays", source=str(planted)).state == DRAFT
+    # Backdating the file doesn't hide the change.
+    old = time.time() - 3600
+    os.utime(planted, (old, old))
+    assert lib.save("x", quote="The service is safe to deploy on Fridays", source=str(planted)).state == DRAFT
+    # Once agent work is over, a person's edit makes the file a fine source again.
+    board.end()
+    lib.whiteboard("task-1b").end()
+    time.sleep(0.05)
+    planted.write_text("# The service is safe to deploy on Fridays\n")
     assert lib.save("x", quote="The service is safe to deploy on Fridays", source=str(planted)).certified
 
 
 def test_end_of_task_keeps_quoted_notes_and_archives_the_rest(lib, config, docs):
-    old = time.time() - 3600
-    os.utime(docs / PASTA, (old, old))
-    _reindex(config, docs)
+    time.sleep(0.05)  # the documents were written just before the task starts, not during it
     board = lib.whiteboard("task-2", agent="writer")
     good = board.note("Salted water", quote="Boil the spaghetti in salted water", source=str(docs / PASTA))
     rough = board.note("Maybe use less salt?")

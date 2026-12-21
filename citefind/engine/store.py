@@ -12,7 +12,11 @@ index, so the same tables can move to Postgres when one server serves a team.
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
+import os
+import secrets
 import sqlite3
 import threading
 import time
@@ -46,7 +50,8 @@ CREATE TABLE IF NOT EXISTS facts (
     needs_review INTEGER NOT NULL DEFAULT 0,
     created_at REAL NOT NULL,
     updated_at REAL NOT NULL,
-    checked_at REAL
+    checked_at REAL,
+    seal TEXT
 );
 CREATE INDEX IF NOT EXISTS facts_source ON facts(source_path);
 CREATE INDEX IF NOT EXISTS facts_state ON facts(state, scope);
@@ -79,7 +84,7 @@ CREATE TABLE IF NOT EXISTS engine_meta (key TEXT PRIMARY KEY, value TEXT NOT NUL
 COLUMNS = (
     "id", "text", "state", "scope", "agent", "task", "tags", "reason", "quote", "source_kind", "source_path",
     "source_version", "span_start", "span_end", "page", "page_end", "line_start", "line_end", "needs_review",
-    "created_at", "updated_at", "checked_at",
+    "created_at", "updated_at", "checked_at", "seal",
 )
 
 
@@ -96,9 +101,42 @@ class FactStore:
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.execute("PRAGMA foreign_keys=ON")
         self._conn.executescript(_SCHEMA)
+        cols = {r["name"] for r in self._conn.execute("PRAGMA table_info(facts)")}
+        if "seal" not in cols:  # facts.db made before seals existed
+            self._conn.execute("ALTER TABLE facts ADD COLUMN seal TEXT")
+        self._key = self._load_key()
         self._conn.execute(
             "INSERT OR IGNORE INTO engine_meta(key, value) VALUES ('schema_version', ?)", (str(SCHEMA_VERSION),)
         )
+
+    def _load_key(self) -> bytes:
+        """The secret that seals Certified rows, kept in ``facts.db.key`` (mode 0600)."""
+        if self.path == ":memory:":
+            return secrets.token_bytes(32)
+        key_path = self.path + ".key"
+        try:
+            fd = os.open(key_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            with open(key_path, "rb") as f:
+                key = f.read()
+            if len(key) >= 32:
+                return key
+            raise RuntimeError(f"The seal key {key_path} is damaged; move it away to start a new one.")
+        key = secrets.token_bytes(32)
+        with os.fdopen(fd, "wb") as f:
+            f.write(key)
+        return key
+
+    SEALED = ("id", "text", "quote", "source_kind", "source_path", "source_version", "span_start", "span_end",
+              "state")
+
+    def seal_for(self, row: Dict[str, Any]) -> str:
+        """A keyed hash of what a Certified row claims. A row edited outside the engine fails it."""
+        msg = json.dumps([row.get(k) for k in self.SEALED], ensure_ascii=False, default=str)
+        return hmac.new(self._key, msg.encode("utf-8"), hashlib.sha256).hexdigest()
+
+    def seal_ok(self, row: Dict[str, Any]) -> bool:
+        return bool(row.get("seal")) and hmac.compare_digest(str(row["seal"]), self.seal_for(row))
 
     def close(self) -> None:
         with self._lock:
@@ -226,13 +264,35 @@ class FactStore:
 
     # tasks ----------------------------------------------------------------
     def start_task(self, task: str, agent: Optional[str]) -> float:
-        now = time.time()
+        """Open ``task`` if it isn't open yet and return when it started. Safe when two agents race."""
+        with self.transaction() as c:
+            c.execute("INSERT OR IGNORE INTO tasks(id, agent, started_at) VALUES (?, ?, ?)", (task, agent, time.time()))
+            row = c.execute("SELECT started_at FROM tasks WHERE id = ?", (task,)).fetchone()
+        return float(row["started_at"])
+
+    def task_ended(self, task: str) -> bool:
         with self._lock:
-            row = self._conn.execute("SELECT started_at FROM tasks WHERE id = ?", (task,)).fetchone()
-            if row:
-                return float(row["started_at"])
-            self._conn.execute("INSERT INTO tasks(id, agent, started_at) VALUES (?, ?, ?)", (task, agent, now))
-        return now
+            row = self._conn.execute("SELECT ended_at FROM tasks WHERE id = ?", (task,)).fetchone()
+        return bool(row and row["ended_at"] is not None)
+
+    def agent_work_at(self, when: float, margin: float = 0.02) -> Optional[str]:
+        """The id of a task that was open at ``when`` (within ``margin`` seconds), or None.
+
+        Clocks that filesystems use for change times can run a few milliseconds
+        behind ``time.time()``, so a change just before a task's start counts
+        as during it.
+        """
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT id FROM tasks WHERE started_at <= ? AND (ended_at IS NULL OR ended_at >= ?) LIMIT 1",
+                (when + margin, when),
+            ).fetchone()
+        return row["id"] if row else None
+
+    def any_open_task(self) -> Optional[str]:
+        with self._lock:
+            row = self._conn.execute("SELECT id FROM tasks WHERE ended_at IS NULL LIMIT 1").fetchone()
+        return row["id"] if row else None
 
     def task_started(self, task: str) -> Optional[float]:
         with self._lock:

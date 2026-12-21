@@ -148,7 +148,7 @@ Three small tables sit beside it:
 
 - **`fact_parents`** links a fact to the facts it was built from. A fact can have many parents and many children. The engine uses these links only to pass a warning down (`needs_review`), never to pass trust down.
 - **`fact_events`** records every change of every fact, in order: created as certified or drafted, moved, stale, restored, archived, parent changed. Each row keeps the state before and after and a small JSON detail, such as the reason or the new location. This is the audit trail: you can always ask why a fact is in the state it is.
-- **`tasks`** records when each task started and ended. The start time is what rule 4 below checks against.
+- **`tasks`** records when each task started and ended. These windows are what rule 4 below checks against: a file that changed while any task was open can't certify facts.
 
 The schema is plain SQL apart from SQLite's JSON functions for tags, so the same tables can move to Postgres for a team server later.
 
@@ -173,14 +173,14 @@ flowchart TD
     H -- yes --> I["Read the current text<br/>and its version"]
     I -- "missing, not indexed,<br/>too large" --> DR4["Draft<br/>reason: source unavailable"]
     I --> J["Normalise source and quote:<br/>case, ligatures, quote marks,<br/>dashes, spaces, line-break hyphens"]
-    J --> K{"Exact match found?<br/>page or line hint<br/>only orders matches"}
+    J --> K{"Exact match on word<br/>boundaries? page or line<br/>hint only orders matches"}
     K -- no --> DR5["Draft<br/>reason: quote not found"]
-    K -- yes --> L{"In a task, and the file<br/>changed after the task began?"}
-    L -- yes --> DR6["Draft<br/>reason: source changed<br/>during this task"]
+    K -- yes --> L{"File changed while any<br/>agent task was open?"}
+    L -- yes --> DR6["Draft<br/>reason: source changed while<br/>an agent task was open"]
     L -- no --> M["Locate: page or line range<br/>Fingerprint: version, span start, span end"]
     M --> N{"Hint points elsewhere?"}
     N -- yes --> O["Keep the real page or line,<br/>note it in reason"]
-    N -- no --> P["Certified, scope shared"]
+    N -- no --> P["Certified, scope shared,<br/>sealed"]
     O --> P
     P --> Q[("Write fact row, parent links<br/>and a 'certified' event")]
     DR1 & DR2 & DR3 & DR4 & DR5 & DR6 --> R[("Write draft row: scope task if in a task,<br/>else agent; event 'drafted'")]
@@ -191,12 +191,12 @@ This is the write path, `Library.save(...)`, step by step.
 1. **Basic checks.** Empty text, text over 8,000 characters, or a parent id that does not exist is refused with an error, and nothing is saved.
 2. **No quote, no certificate.** If either the quote or the source is missing, the fact is saved as a draft. If it has parents, the reason says it was built on other facts and needs a quote of its own. This is rule 2: parents never lend their standing to a child.
 3. **Quote length.** A quote shorter than `engine.min_quote_words` words (default 4) makes a draft. Two or three common words can be found almost anywhere, so they prove nothing.
-4. **Pick the adapter.** If the path is under one of your code roots, the code adapter reads it; otherwise the document adapter does. A caller can also name the kind.
+4. **Pick the adapter.** If the path is under one of your code roots, the code adapter reads it from disk, whatever kind the caller names, so a code file can't be checked against an older copy in the index. Otherwise the document adapter does.
 5. **Trust.** The document adapter trusts only files that are in the index, and, if you set `engine.trusted_roots`, only those under them. The code adapter trusts only files under `engine.code_roots`. Anything else makes a draft.
 6. **Read the source as it is now.** The adapter returns the current text and its version. A file that is missing, not indexed, or over 2 MB of code makes a draft with the reason "source unavailable".
-7. **Normalise both sides.** The source text and the quote both go through the same normalisation: lower case, Unicode NFKC (which turns the ligature "ﬁ" into "fi"), curly quotes to straight quotes, every kind of dash to "-", runs of spaces and line breaks to one space, soft hyphens and zero-width characters removed, and a hyphen at a line break followed by a lower-case letter joined ("exam- ple" becomes "example"). The normaliser keeps a map from every character it outputs back to the original text, so a match can be reported at its real place.
-8. **Exact match.** The normalised quote must appear in the normalised source, character for character. There is no fuzzy matching (rule 5): a near miss is reported as a miss. If you gave a page or line hint, matches there are tried first, but a hint never makes a match.
-9. **Same-task rule.** If the fact is saved inside a task and the source file changed after the task began, the fact stays a draft (rule 4). This stops an agent from writing a file and then quoting it to make its own claim look sourced. Indexed documents keep whole-second modification times, so a change in the same second as the task start counts as during the task.
+7. **Normalise both sides.** The source text and the quote both go through the same normalisation: lower case, accents composed (so "e" plus a combining accent matches "é"), compatibility forms folded only where that keeps the meaning (the ligature "ﬁ" becomes "fi" and fullwidth "Ａ" becomes "a", but "10²" stays "10²" and "½" stays "½"), curly quotes to straight quotes, every kind of dash to "-", runs of spaces and line breaks to one space, soft hyphens and zero-width characters removed, and a hyphen at a line break followed by a lower-case letter joined ("exam- ple" becomes "example"). The normaliser keeps a map from every character it outputs back to the original text, so a match can be reported at its real place.
+8. **Exact match on word boundaries.** The normalised quote must appear in the normalised source, character for character, and must start and end on a word boundary. So "safe to deploy" is not found in "unsafe to deploy", "dose was 10" is not found in "dose was 100", and "10" is not found in "10,000". There is no fuzzy matching (rule 5): a near miss is reported as a miss. If you gave a page or line hint, matches there are tried first, but a hint never makes a match.
+9. **Agent-work rule.** If the source file changed while any task was open, the fact stays a draft (rule 4), whichever task it is saved under, or none. This stops an agent from writing a file and then quoting it to make its own claim look sourced, including by switching to a new task id or leaving the task out. The change time is the file's inode change time (ctime), which `os.utime` can't set back, so backdating a file doesn't hide the change. When the engine can't tell when a source changed (a document whose file is gone from disk) and a task is open, it refuses rather than guesses. A person editing files while no task is open is not affected; once agent work is over, any later edit by a person makes the file a usable source again.
 10. **Locate and fingerprint.** The match's original span becomes a page range or a line range. The version, span start and span end are stored.
 11. **Correct a wrong hint.** If you said page 2 and the quote is on page 5, the fact is still Certified, the real page is stored, and `reason` says so.
 12. **Write.** A Certified fact gets scope `shared` and a "certified" event; a draft gets scope `task` or `agent` and a "drafted" event with its reason. Parent links are written in the same transaction.
@@ -218,18 +218,23 @@ sequenceDiagram
     S-->>L: rows
     loop each row that is certified
         L->>E: check_row(row)
-        E->>A: version(source_path)
-        Note over A: Document: one row from catalog.db<br/>Code: SHA-256 of the file
-        alt version unchanged
-            A-->>E: same version
-            E->>S: set checked_at
-        else version changed or file gone
-            E->>A: read(path) and find the quote again
-            alt quote still there
-                E->>S: new version, span, page or line, event 'moved'
-            else quote gone
-                E->>S: state stale, reason, event 'stale'
-                E->>S: mark children needs_review, event 'parent_changed'
+        E->>E: check the row's seal
+        alt seal broken
+            E->>S: state draft, reason 'changed outside the engine', event 'seal_broken'
+        else seal holds
+            E->>A: version(source_path)
+            Note over A: Document: one row from catalog.db<br/>Code: SHA-256 of the file
+            alt version unchanged
+                A-->>E: same version
+                E->>S: set checked_at
+            else version changed or file gone
+                E->>A: read(path) and find the quote again
+                alt quote still there
+                    E->>S: new version, span, page or line, event 'moved'
+                else quote gone
+                    E->>S: state stale, reason, event 'stale'
+                    E->>S: mark children needs_review, event 'parent_changed'
+                end
             end
         end
         E-->>L: row as it stands now
@@ -241,12 +246,13 @@ sequenceDiagram
 Every Certified fact is checked before anyone sees it, whether it is fetched by id or comes back from a query.
 
 1. The library reads the matching rows from `facts.db`.
-2. For each Certified row it asks the row's adapter for the source's current version. This is cheap: for a document it is one row from `catalog.db`, for code it is one hash of one file.
-3. **Same version:** nothing could have changed, so `checked_at` is updated and the fact is returned as it is.
-4. **Different version, or the file is gone:** the adapter reads the source again and the locator looks for the quote again.
+2. **Seal.** Each Certified row carries a seal: a keyed hash (HMAC-SHA-256) of its id, claim, quote, source, version, span and state, made by the engine when it certified the row. The key is in `facts.db.key`, readable only by you. A row whose seal doesn't match was changed outside the engine, for example by editing `facts.db` directly, so it is turned into a draft with the reason "record was changed outside the engine" and is not served as Certified.
+3. For each Certified row it asks the row's adapter for the source's current version. This is cheap: for a document it is one row from `catalog.db`, for code it is one hash of one file.
+4. **Same version:** nothing could have changed, so `checked_at` is updated and the fact is returned as it is.
+5. **Different version, or the file is gone:** the adapter reads the source again and the locator looks for the quote again.
    - **Found:** the fact stays Certified. Its version, span and page or line are updated, and a "moved" event records the new location. This is what happens when someone adds a paragraph above the quoted sentence, or a line above the quoted code.
    - **Not found:** the fact turns stale, with the reason, and a "stale" event. Every fact built on it, and every fact built on those, is marked `needs_review` with a "parent_changed" event.
-5. **The query keeps its word.** A query for Certified facts remembers that it asked for Certified facts, so a row that turned stale while being checked is dropped from the result instead of being returned under the wrong label.
+6. **The query keeps its word.** A query for Certified facts remembers that it asked for Certified facts, so a row that turned stale while being checked is dropped from the result instead of being returned under the wrong label.
 
 Stale facts are not re-read on every get. They come back only through a change check (next section).
 
@@ -279,7 +285,7 @@ flowchart TD
 3. Each Certified or stale fact is checked the same way as on read, and gets one of four outcomes:
    - **kept:** same version, quote in the same place.
    - **moved:** the quote is still there, at a new place.
-   - **restored:** the fact was stale and its words are back, so it is Certified again.
+   - **restored:** the fact was stale and its words are back, so it is Certified again. A restore goes through rule 4: if the file changed while a task was open, the fact stays stale, so an agent can't bring a fact back by writing its words into the file.
    - **stale:** the quote is gone.
 4. For every fact that turned stale, the engine walks the `fact_parents` links breadth first and marks every descendant `needs_review`. It does not turn them stale, because each descendant that is Certified rests on its own quote, which may still be true; it only warns that what it was built on changed.
 5. The call returns the four lists, so a caller (the watcher, a CLI command, an agent) can report what changed.
@@ -328,7 +334,7 @@ sequenceDiagram
     R->>S: lib.certified.filter(...)
     S-->>R: sees the certified fact only, never the task's drafts
     W->>B: note("Deploys are safe", quote from a file written after started_at)
-    E->>S: draft, reason: source changed during this task
+    E->>S: draft, reason: source changed while an agent task was open
     W->>B: end()
     B->>E: end_task("task-7")
     loop each draft of the task
@@ -347,7 +353,7 @@ A whiteboard is scratch space for one task: an agent's or a person's rough notes
 1. `lib.whiteboard("task-7", agent="writer")` records the task and its start time.
 2. A note without a quote ("Maybe the cache is the cause") is saved as a draft with scope `task`. Other agents querying Certified facts never see it.
 3. A note with a quote that the gate finds is Certified straight away and becomes shared. Notes don't have to wait for the end of the task to become useful to others.
-4. A note that quotes a file written after the task started stays a draft, with the reason "source changed during this task". This is rule 4 at work.
+4. A note that quotes a file written while any task was open stays a draft, with the reason "source changed while an agent task was open". This is rule 4 at work, and it holds for other tasks and for saves with no task too.
 5. `end()` goes through every draft of the task. A draft that carries a quote is tried once more, under the same rules, because the source may now be indexed or the quote may now be present. If it passes, it is Certified and shared. Every other draft is archived with the reason "task ended: ..." and stays in the history.
 6. The task's end time is recorded and the lists of certified and archived ids are returned.
 
@@ -481,8 +487,9 @@ A new kind of source is one new adapter with four methods (`trusted`, `version`,
 1. **Only the gate certifies.** Callers pass a quote and a source, never a state.
 2. **Own quote only.** A fact built from other facts stays a draft unless it brings its own quote.
 3. **Quotes need substance.** At least `engine.min_quote_words` words, default 4.
-4. **A file changed during a task can't certify that task's facts.**
-5. **Exact matching only.** Normalisation covers what extractors change; anything else is a miss.
+4. **A file changed while any task was open can't certify facts,** under that task, another task or none. The change time comes from a clock programs can't set back.
+5. **Exact matching only.** Normalisation covers what extractors change; anything else is a miss, and a match must start and end on a word boundary.
+6. **Sealed records.** Every Certified row carries a keyed hash of its claim, quote, source and version. A row edited outside the engine fails the check on read and is served as a draft.
 
 ## Settings
 
@@ -499,6 +506,9 @@ paths:
 
 - **A true quote can back a wrong claim.** Matching proves the words exist, not that they support the claim. The checkers will say "partly backed" where the quote and the claim share little, and a support score from a small entailment model is planned for 2.4 as a label, never as a gate.
 - **Poison inside a trusted folder passes.** If false text sits in a file you trust, quoting it certifies it. `trusted_roots` and `code_roots` decide what counts.
+- **Agents that can write to a trusted folder before any task opens can still plant text.** Rule 4 only knows about agent work that happens inside a task. Keep trusted folders to ones agents can't write to. The engine's MCP tools, which come next, open a task for each agent session so that agents can't work outside one.
+- **Windows has no inode change time**, so rule 4 there falls back to the file's modification time, which a program can set. Filesystems with coarse timestamps (FAT, some network shares) also blur the edges of a task.
+- **The seal key sits next to `facts.db`** (`facts.db.key`, readable only by you). Anyone who can read it and write `facts.db` can forge a sealed row; the seal stops edits made without it.
 - **Documents are checked against the index.** An edit to a PDF is seen once the file is re-indexed. Code is read from disk on every check.
 - **Scanned PDFs and odd layouts** can extract text that no quote matches. That shows as a draft with "quote not found", never as a wrong Certified fact.
 

@@ -48,6 +48,10 @@ class SourceText:
     version: str
     text: str
     mtime: Optional[float] = None
+    # When the file last changed in a way no program can fake: the inode change
+    # time (ctime) on Linux and macOS, which os.utime can't set back. None when
+    # Citefind can't tell (a document whose file is gone from disk).
+    changed_at: Optional[float] = None
     # Character offsets where each page (documents) or line (code) starts.
     _unit_starts: List[int] = field(default_factory=list, repr=False)
     _first_unit: int = 1
@@ -61,6 +65,17 @@ class SourceText:
         if self.kind == CODE:
             return {"line_start": a, "line_end": b}
         return {"page": a, "page_end": b} if b != a else {"page": a}
+
+
+def changed_at(path: str) -> Optional[float]:
+    """The time ``path`` last changed, from a clock programs can't set back, or None."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    if os.name == "nt":  # Windows has no inode change time; st_mtime is the best there is
+        return max(st.st_mtime, getattr(st, "st_birthtime", st.st_ctime))
+    return max(st.st_ctime, st.st_mtime)
 
 
 def _under(path: str, roots: Iterable[str]) -> bool:
@@ -141,7 +156,7 @@ class DocumentSource:
             parts.append(w)
             pos += len(w) + 1
         return SourceText(DOCUMENT, path, frow["sha256"], " ".join(parts), mtime=frow["mtime"],
-                          _unit_starts=unit_starts, _first_unit=first_page or 1)
+                          changed_at=changed_at(path), _unit_starts=unit_starts, _first_unit=first_page or 1)
 
 
 class CodeSource:
@@ -186,7 +201,8 @@ class CodeSource:
             if ch == "\n" and i + 1 < len(text):
                 starts.append(i + 1)
         return SourceText(CODE, path, hashlib.sha256(data).hexdigest(), text,
-                          mtime=os.path.getmtime(path), _unit_starts=starts, _first_unit=1)
+                          mtime=os.path.getmtime(path), changed_at=changed_at(path),
+                          _unit_starts=starts, _first_unit=1)
 
 
 class SourceRegistry:
@@ -203,13 +219,18 @@ class SourceRegistry:
         self._pickers: List[Callable[[str], Optional[str]]] = []
 
     def kind_for(self, path: str, kind: Optional[str] = None) -> str:
+        """The adapter for ``path``. A file under a code folder is always checked on disk.
+
+        Asking for ``kind="document"`` can't make Citefind check a code file
+        against an older copy in the index.
+        """
+        code = self.adapters.get(CODE)
+        if code is not None and code.handles(path):
+            return CODE
         if kind:
             if kind not in self.adapters:
                 raise SourceUnavailable(f"No source of kind {kind!r} is set up.")
             return kind
-        code = self.adapters.get(CODE)
-        if code is not None and code.handles(path):
-            return CODE
         if DOCUMENT in self.adapters:
             return DOCUMENT
         raise SourceUnavailable(f"No source can read {path}")

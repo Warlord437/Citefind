@@ -13,7 +13,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from dataclasses import dataclass
-from typing import List
+from typing import List, Optional
 
 _TRANSLATE = {
     "\u2018": "'", "\u2019": "'", "\u201a": "'", "\u201b": "'", "\u2032": "'",
@@ -30,27 +30,71 @@ class Normalized:
 
     text: str
     origin: List[int]
+    ends: Optional[List[int]] = None  # where each character's source ends (after combining marks)
 
     def span_in_original(self, start: int, end: int) -> tuple:
         """Original ``[start, end)`` covering normalised ``[start, end)``."""
         if start >= end or not self.origin:
             return (0, 0)
-        return (self.origin[start], self.origin[end - 1] + 1)
+        last = self.ends[end - 1] if self.ends else self.origin[end - 1] + 1
+        return (self.origin[start], last)
+
+
+# Compatibility forms that NFKC may fold without changing what the text says:
+# ligatures (U+FB01), fullwidth and halfwidth forms, no-break spaces, Arabic
+# presentation forms, and styled letters. Superscripts, subscripts, fractions,
+# circled and squared forms are left alone, because folding them changes the
+# meaning: "10\u00b2" is 100, not 102.
+_FOLDABLE_TAGS = ("<compat>", "<wide>", "<narrow>", "<noBreak>", "<font>", "<initial>", "<medial>",
+                  "<final>", "<isolated>", "<small>", "<vertical>")
+_KEEP_TAGS = ("<super>", "<sub>", "<fraction>", "<circle>", "<square>")
+
+
+def _fold(cluster: str) -> str:
+    """One character with its combining marks, composed (NFC), with safe compatibility folding."""
+    cluster = unicodedata.normalize("NFC", cluster)
+    out = []
+    for ch in cluster:
+        tag = unicodedata.decomposition(ch)
+        if tag.startswith(_KEEP_TAGS):
+            out.append(ch)
+        elif tag.startswith("<"):
+            out.append(unicodedata.normalize("NFKC", ch) if tag.startswith(_FOLDABLE_TAGS) else ch)
+        else:
+            out.append(ch)
+    return unicodedata.normalize("NFC", "".join(out))
+
+
+def _clusters(text: str):
+    """(index of the first character, base character plus the combining marks after it)."""
+    i, n = 0, len(text)
+    while i < n:
+        j = i + 1
+        while j < n and unicodedata.combining(text[j]):
+            j += 1
+        yield i, text[i:j]
+        i = j
 
 
 def normalize(text: str) -> Normalized:
-    """Case-folded, NFKC text with quotes, dashes, spaces and hyphen breaks unified."""
+    """Case-folded text with ligatures, quotes, dashes, spaces and hyphen breaks unified.
+
+    Every character keeps a pointer to where it came from in ``text``, so a
+    match can be reported at its real position.
+    """
     out: List[str] = []
     origin: List[int] = []
+    ends: List[int] = []
     pending_space = False
-    for i, ch in enumerate(text or ""):
+    for i, cluster in _clusters(text or ""):
+        ch = cluster[0]
         if ch in _DROP:
             continue
         ch = _TRANSLATE.get(ch, ch)
         if ch.isspace():
             pending_space = bool(out)
             continue
-        for piece in unicodedata.normalize("NFKC", ch).casefold():
+        for piece in _fold(ch + cluster[1:]).casefold():
             if piece.isspace():
                 pending_space = bool(out)
                 continue
@@ -60,13 +104,21 @@ def normalize(text: str) -> Normalized:
                         and out[-2].isalpha():
                     out.pop()
                     origin.pop()
+                    ends.pop()
                 else:
                     out.append(" ")
                     origin.append(i)
+                    ends.append(i)
                 pending_space = False
             out.append(piece)
             origin.append(i)
-    return Normalized("".join(out), origin)
+            ends.append(i + len(cluster))
+    return Normalized("".join(out), origin, ends)
+
+
+def is_word_char(ch: str) -> bool:
+    """Letters, digits and marks: the characters a quote must not start or end inside of."""
+    return bool(ch) and (ch.isalnum() or ch == "_" or unicodedata.category(ch).startswith("M"))
 
 
 _WORD = re.compile(r"\w+", re.UNICODE)
