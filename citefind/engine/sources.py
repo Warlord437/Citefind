@@ -18,6 +18,7 @@ import hashlib
 import json
 import os
 import sqlite3
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional
@@ -116,25 +117,47 @@ class DocumentSource:
     def __init__(self, catalog_path: str, trusted_roots: Optional[Iterable[str]] = None):
         self.catalog_path = catalog_path
         self.trusted_roots = [str(r) for r in (trusted_roots or [])]
+        # One read-only connection per thread, reused, instead of one per call.
+        self._local = threading.local()
+        self._all: List[sqlite3.Connection] = []
+        self._all_lock = threading.Lock()
 
     def _conn(self) -> sqlite3.Connection:
+        conn = getattr(self._local, "conn", None)
+        if conn is not None:
+            return conn
         if not Path(self.catalog_path).exists():
             raise SourceUnavailable("No index yet: run `citefind index <folder>` first.")
-        conn = sqlite3.connect(f"file:{self.catalog_path}?mode=ro", uri=True, timeout=10)
+        conn = sqlite3.connect(f"file:{self.catalog_path}?mode=ro", uri=True, timeout=10,
+                               check_same_thread=False, isolation_level=None)
         conn.row_factory = sqlite3.Row
+        self._local.conn = conn
+        with self._all_lock:
+            self._all.append(conn)
         return conn
+
+    def close(self) -> None:
+        with self._all_lock:
+            conns, self._all = self._all, []
+        for conn in conns:
+            try:
+                conn.close()
+            except sqlite3.Error:
+                pass
+        self._local = threading.local()
 
     def trusted(self, path: str) -> bool:
         return not self.trusted_roots or _under(path, self.trusted_roots)
 
     def version(self, path: str) -> Optional[str]:
         """The indexed text hash for ``path``, or None when it isn't indexed. Cheap: one row."""
-        with self._conn() as conn:
-            row = conn.execute("SELECT sha256 FROM files WHERE path = ?", (path,)).fetchone()
+        row = self._conn().execute("SELECT sha256 FROM files WHERE path = ?", (path,)).fetchone()
         return row["sha256"] if row else None
 
     def read(self, path: str) -> SourceText:
-        with self._conn() as conn:
+        conn = self._conn()
+        conn.execute("BEGIN")  # both reads see the same version of the index
+        try:
             frow = conn.execute("SELECT file_id, sha256, mtime FROM files WHERE path = ?", (path,)).fetchone()
             if frow is None:
                 if os.path.isfile(path):
@@ -147,6 +170,8 @@ class DocumentSource:
                    WHERE c.file_id = ? ORDER BY c.idx""",
                 (frow["file_id"],),
             ).fetchall()
+        finally:
+            conn.execute("COMMIT")
         placed: Dict[int, tuple] = {}
         for r in rows:
             breaks = json.loads(r["page_breaks"]) if r["page_breaks"] else []
@@ -187,6 +212,7 @@ class CodeSource:
     def __init__(self, roots: Optional[Iterable[str]] = None):
         self.roots = [str(Path(r).expanduser()) for r in (roots or [])]
         self._ignores: Dict[str, List[str]] = {}
+        self._versions: Dict[str, tuple] = {}
 
     def _root_of(self, path: str) -> Optional[str]:
         p = os.path.realpath(path)
@@ -253,10 +279,23 @@ class CodeSource:
         return data
 
     def version(self, path: str) -> Optional[str]:
+        """SHA-256 of the file's bytes, hashed again only when the file's stat changes."""
         try:
-            return hashlib.sha256(self._bytes(path)).hexdigest()
+            st = os.stat(path)
+        except OSError:
+            return None
+        key = (st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+        hit = self._versions.get(path)
+        if hit and hit[0] == key:
+            return hit[1]
+        try:
+            digest = hashlib.sha256(self._bytes(path)).hexdigest()
         except SourceUnavailable:
             return None
+        if len(self._versions) > 10_000:
+            self._versions.clear()
+        self._versions[path] = (key, digest)
+        return digest
 
     def read(self, path: str) -> SourceText:
         data = self._bytes(path)

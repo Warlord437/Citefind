@@ -125,7 +125,7 @@ class Library:
         return self.engine.archive(fact_id, reason)
 
     def close(self) -> None:
-        self.engine.store.close()
+        self.engine.close()
 
     def __enter__(self) -> "Library":
         return self

@@ -44,6 +44,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `lib.all`), and notes for an ended task are refused.
 - Word tables in `.docx` files are indexed; a file with no text says so.
 
+### Performance
+
+- Fact engine: each source is read and normalised once per version. Saving a
+  fact against a 500-page document went from about 0.4 s to under 10 ms after
+  the first save, re-checking 1,000 facts on a changed file from minutes to
+  about a second, and ending a task with 5,000 drafts from 15 s to under
+  0.5 s (one transaction). Checking on read reuses one connection, hashes a
+  code file again only when it changes, and no longer writes a row per fact.
+  Normalising is about 2.5 times faster and uses about a third of the memory.
+
 ### Added
 
 - Fact engine (`citefind.engine`, docs/ENGINE.md): facts are Certified only
