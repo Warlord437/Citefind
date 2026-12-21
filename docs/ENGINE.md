@@ -4,8 +4,8 @@ Citefind's fact engine keeps one promise: **every fact served as Certified has a
 
 One engine serves every use of Citefind that needs claims to stay tied to evidence:
 
-- **Draft check (planned for 2.3):** mark which sentences of a draft your own papers back, with page and words.
-- **PR claim check (planned for 2.3):** mark which claims in a pull request description the changed code backs.
+- **Claim checks today:** an agent sends claims with their quotes and sources to the `check_claims` MCP tool, and each one comes back backed or not backed, with page or lines. That is how an agent checks a draft or a pull request description now.
+- **Draft check and PR claim check commands (planned):** `citefind check draft.md` finds the quotes for you in your own papers, and `citefind check-pr` matches claims to the changed code.
 - **Shared memory for agents:** facts several agents can read and build on, where one agent's guess can't pass as a sourced fact.
 - **The January benchmark:** error spread between agents with plain shared memory versus Certified facts.
 
@@ -41,8 +41,8 @@ flowchart TB
         HTTP["HTTP API<br/>(planned)"]
     end
     subgraph APPS["What uses it"]
-        DRAFT["Draft check<br/>(2.3)"]
-        PRC["PR claim check<br/>(2.3)"]
+        DRAFT["Draft and PR checks today<br/>through check_claims"]
+        PRC["citefind check and<br/>check-pr commands (planned)"]
         AG["Agents sharing memory"]
         BENCH["January benchmark"]
     end
@@ -72,7 +72,7 @@ flowchart TB
     CLI --> PRC
     LIB --> BENCH
     classDef planned stroke-dasharray: 5 5
-    class CLI,HTTP,DRAFT,PRC planned
+    class CLI,HTTP,PRC planned
 ```
 
 Read it top to bottom.
@@ -81,7 +81,7 @@ Read it top to bottom.
 - **Citefind today.** The indexer, the catalog and the vector store already exist and are unchanged by the engine. The indexer extracts each document's text, splits it into passages of about 180 words, and stores for each passage its words, the word offset where it starts in the whole document, its first page and the word offsets where page breaks fall inside it. It also stores a hash of the document's whole extracted text. These stored offsets are what let the engine rebuild a document's text later without opening the PDF. The watcher re-indexes a file when it changes.
 - **The engine.** Two source adapters turn a path into "the text as Citefind sees it now, plus a version". The locator finds a quote in that text. The gate decides whether a fact is Certified, and is the only code that can make it so. Coherence keeps stored facts honest after they are saved: on every read, and whenever a source changes. The store keeps facts in their own database, `facts.db`, apart from the search index. The query layer answers Django-style filters.
 - **Ways in.** The engine is a Python library (`Library` and `Whiteboard`) with MCP tools on top of it (`check_claims`, `search_facts`, `get_fact`, and with `--allow-facts` the write tools). CLI commands and HTTP routes are planned on the same library, so people and agents use one code path.
-- **What uses it.** The two checkers planned for 2.3, agents sharing memory, and the January benchmark all go through the library.
+- **What uses it.** Agents check drafts and PR descriptions today with `check_claims`. The `citefind check` and `citefind check-pr` commands, agents sharing memory and the January benchmark all go through the same library.
 
 The one new line from the existing system into the engine is the arrow from the watcher to coherence: after each batch of re-indexed files, the watcher calls `source_changed` for each one. Check on read also catches any change the watcher missed.
 
@@ -197,7 +197,7 @@ This is the write path, `Library.save(...)`, step by step.
 5. **Trust.** The document adapter trusts only files that are in the index, and, if you set `engine.trusted_roots`, only those under them. The code adapter trusts only text files under `engine.code_roots`, and never files in `.git`, `node_modules`, virtual environments, caches, `build` or `dist`, files the root's `.gitignore` names, or binary files. Anything else makes a draft.
 6. **Read the source as it is now.** The adapter returns the current text and its version. A file that is missing, not indexed, or over 2 MB of code makes a draft with the reason "source unavailable".
 7. **Normalise both sides.** The source text and the quote both go through the same normalisation: lower case, accents composed (so "e" plus a combining accent matches "é"), compatibility forms folded only where that keeps the meaning (the ligature "ﬁ" becomes "fi" and fullwidth "Ａ" becomes "a", but "10²" stays "10²" and "½" stays "½"), curly quotes to straight quotes, every kind of dash to "-", runs of spaces and line breaks to one space, soft hyphens and zero-width characters removed, quotation marks wrapped around the whole quote dropped, and Markdown's `*` and backtick marks dropped in documents. A hyphen at a line break (or the mark some PDF extractors put there) is read both ways, so "exam-" then "ple" on the next line matches "example", and "state-of-the-" then "art" matches "state-of-the-art". Code keeps its case: "return TRUE" doesn't match "return True". The normaliser keeps a map from every character it outputs back to the original text, so a match can be reported at its real place.
-8. **Exact match on word boundaries.** The normalised quote must appear in the normalised source, character for character, and must start and end on a word boundary. So "safe to deploy" is not found in "unsafe to deploy", "dose was 10" is not found in "dose was 100", and "10" is not found in "10,000". There is no fuzzy matching (rule 5): a near miss is reported as a miss. If you gave a page or line hint, matches there are tried first, but a hint never makes a match.
+8. **Exact match on word boundaries.** The normalised quote must appear in the normalised source, character for character, and must start and end on a word boundary. So "safe to deploy" is not found in "unsafe to deploy", "dose was 10" is not found in "dose was 100", and "10" is not found in "10,000". There is no fuzzy matching (rule 5): a near miss is reported as a miss. If you gave a page or line hint, matches there are tried first, but a hint never makes a match. Word boundaries work in every script: vowel signs and other combining marks count as part of a word, so in Bengali or Hindi a quote can't stop partway through a word or drop a vowel sign and still match.
 9. **Agent-work rule.** If the source file changed while any task was open, the fact stays a draft (rule 4), whichever task it is saved under, or none. This stops an agent from writing a file and then quoting it to make its own claim look sourced, including by switching to a new task id or leaving the task out. The change time is the file's inode change time (ctime), which `os.utime` can't set back, so backdating a file doesn't hide the change. When the engine can't tell when a source changed (a document whose file is gone from disk) and a task is open, it refuses rather than guesses. A person editing files while no task is open is not affected; once agent work is over, any later edit by a person makes the file a usable source again.
 10. **Locate and fingerprint.** The match's original span becomes a page range or a line range. The version, span start and span end are stored.
 11. **Correct a wrong hint.** If you said page 2 and the quote is on page 5, the fact is still Certified, the real page is stored, and `reason` says so.
@@ -390,16 +390,16 @@ Queries use Django's style: `field__lookup=value`.
 
 Fields you can filter on: `id, text, state, scope, agent, task, quote, reason, source__kind, source__path, source__version, page, line, line_start, line_end, needs_review, created, updated, checked, tags`.
 
-## 9. The two checkers on the shared engine (2.3)
+## 9. The two checkers on the shared engine
 
 ```mermaid
 flowchart TB
-    subgraph DRAFTC["Draft check: citefind check draft.md (2.3)"]
+    subgraph DRAFTC["Draft check: citefind check draft.md (planned)"]
         D1["Draft text"] --> D2["Split into sentences;<br/>keep citations like (Author, 2024)"]
         D2 --> D3["Hybrid search over your library<br/>finds candidate passages per sentence"]
         D3 --> D4["Pick the best quote<br/>in each candidate"]
     end
-    subgraph PRC["PR claim check: citefind check-pr (2.3)"]
+    subgraph PRC["PR claim check: citefind check-pr (planned)"]
         P1["PR description<br/>and commit messages"] --> P2["Split into claims:<br/>'adds a test for the empty case'"]
         P3["git diff of the branch"] --> P4["Changed files and line ranges,<br/>including tests"]
         P2 --> P5["Match each claim to changed<br/>hunks by names and words"]
@@ -418,7 +418,7 @@ flowchart TB
     G -. "optional: save backed claims<br/>as certified facts" .-> S
 ```
 
-Both checkers are planned for 2.3 and are not built yet. They share the gate, so "backed" means the same thing in both.
+The gate step of both checkers runs today: an agent that has written the quotes itself sends them to `check_claims`, which answers backed or not backed for each claim, with page or lines and a word-overlap hint. The commands that find the quotes for you, drawn above, are planned and not built yet. They share the gate, so "backed" means the same thing in both.
 
 **Draft check, for researchers.**
 
@@ -502,7 +502,13 @@ engine:
   min_quote_words: 4
 paths:
   facts: null                       # default: <store>/facts.db
+embedding:
+  model: english                    # or multilingual; changing it re-embeds every file
+index:
+  ocr_languages: eng                # e.g. eng+ben+hin for scanned pages
 ```
+
+The embedding model only changes which passages search finds. The gate never uses it: a quote is Certified by exact match, whatever the model.
 
 ## Limits
 
@@ -511,16 +517,19 @@ paths:
 - **Agents that can write to a trusted folder before any task opens can still plant text.** Rule 4 only knows about agent work that happens inside a task. Keep trusted folders to ones agents can't write to. The engine's MCP tools open a task for each agent session that may save facts, so those agents can't work outside one.
 - **Windows has no inode change time**, so rule 4 there falls back to the file's modification time, which a program can set. Filesystems with coarse timestamps (FAT, some network shares) also blur the edges of a task.
 - **The seal key sits next to `facts.db`** (`facts.db.key`, readable only by you). Anyone who can read it and write `facts.db` can forge a sealed row; the seal stops edits made without it.
-- **Documents are checked against the index.** An edit to a PDF is seen once the file is re-indexed. Code is read from disk on every check. A file indexed by an older release, or with other chunk settings, is refused until it is indexed again, because its stored offsets may not match its words.
+- **Documents are checked against the index.** An edit to a PDF is seen once the file is re-indexed. Code is read from disk on every check. A file indexed by an older release, with other chunk settings or with another embedding model, is refused until it is indexed again, because its stored offsets may not match its words.
+- **Any script, but test your own.** Search and the quote rule were tested on English, Bengali, Hindi and mixed text. Scripts written without spaces between words, such as Chinese, Japanese or Thai, aren't split into words, so a quote there has to start and end at a space or punctuation mark.
 - **Scanned PDFs and odd layouts** can extract text that no quote matches. That shows as a draft with "quote not found", never as a wrong Certified fact.
 
 ## Built so far, and next
 
 | Piece | Status |
 | --- | --- |
-| Sources for documents and code, normalisation, quote finder | This pull request |
-| Gate, rules 1 to 5, check on read, re-check on change, lineage, end of task | This pull request |
-| Fact store with history, Django-style queries, `Library` and `Whiteboard` | This pull request |
-| Watcher hook and MCP tools (`check_claims`, `search_facts`, `get_fact`; with `--allow-facts` also `save_fact`, `note`, `read_whiteboard`, `end_task`, `recheck_source`) | Done |
+| Sources for documents and code, normalisation, quote finder | 2.2.0 |
+| Gate, rules 1 to 5, check on read, re-check on change, lineage, end of task | 2.2.0 |
+| Fact store with history, Django-style queries, `Library` and `Whiteboard` | 2.2.0 |
+| Watcher hook and MCP tools (`check_claims`, `search_facts`, `get_fact`; with `--allow-facts` also `save_fact`, `note`, `read_whiteboard`, `end_task`, `recheck_source`) | 2.2.0 |
+| Refusing files indexed by an older release | 2.2.0 |
+| Word boundaries in every script, multilingual search model, refusing files indexed with another model, OCR languages | 2.3.0 |
 | CLI commands for facts | Next |
-| Draft check and PR claim check | 2.3 |
+| `citefind check` and `citefind check-pr` commands | Planned |

@@ -208,6 +208,19 @@ Query: "machine learning algorithms"
          └───────────────────────┘
 ```
 
+**Other languages.** The default model, all-MiniLM-L6-v2, only understands
+English. With `embedding.model: multilingual` (intfloat/multilingual-e5-small,
+also 384 dimensions) the vector side matches meaning across languages, so an
+English question can find a Bengali or Hindi passage. E5 models expect
+"query: " and "passage: " in front of the text, and Citefind adds them on its
+own. Changing the model changes every file's ID, so the next index run embeds
+everything again with the new model. On the keyword side, SQLite splits Indic
+words at their vowel signs, so every word that isn't plain ASCII is searched as
+a quoted phrase, which keeps its letters together and in order. Words are cut
+with a pattern that counts vowel signs and other combining marks as part of the
+word (`citefind/textutil.py`), and a danda (।) or a CJK full stop ends a
+sentence for snippets and quotes.
+
 ### Scoring Algorithm
 ```python
 def calculate_final_score(cosine_score, bm25_score, exact_match, position_bonus):
@@ -295,11 +308,12 @@ CITEFIND_STORE_PATH=~/.citefind/store
 CITEFIND_QDRANT_MODE=auto                    # auto | server | embedded
 CITEFIND_QDRANT_URL=http://localhost:6333
 CITEFIND_QDRANT_COLLECTION=local_agent_vectors
-CITEFIND_EMBEDDING_MODEL=sentence-transformers/all-MiniLM-L6-v2
+CITEFIND_EMBEDDING_MODEL=english            # english | multilingual | any model name
 CITEFIND_EMBEDDING_DEVICE=auto               # auto | mps | cuda | cpu
 CITEFIND_INDEX_MAX_TOKENS=180                # words per chunk
 CITEFIND_INDEX_OCR_ENABLED=false
 CITEFIND_INDEX_OCR_BACKEND=tesseract
+CITEFIND_INDEX_OCR_LANGUAGES=eng            # e.g. eng+ben+hin
 CITEFIND_INDEX_OCR_PATHS=
 CITEFIND_SEARCH_TIMEOUT=2.5
 CITEFIND_SEARCH_BM25_WEIGHT=0.55
@@ -326,7 +340,7 @@ search:
   cosine_weight: 0.45
 
 embedding:
-  model: sentence-transformers/all-MiniLM-L6-v2
+  model: english       # or multilingual (intfloat/multilingual-e5-small)
   max_seq_tokens: 256  # word pieces the model reads
 
 qdrant:
