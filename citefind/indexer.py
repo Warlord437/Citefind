@@ -99,9 +99,9 @@ class BFSIndexer:
 
     def _get_model(self):
         if self._model is None:
-            model_name = self.config.get("embedding", {}).get("model")
-            if model_name and "/" not in model_name:
-                model_name = f"sentence-transformers/{model_name}"
+            from .config import embedding_model_name
+
+            model_name = embedding_model_name(self.config)  # short names like "multilingual"
             model = get_embedding_model(model_name=model_name)
             if model is None:
                 raise RuntimeError(

@@ -115,6 +115,26 @@ def test_e5_models_get_their_prefixes(config, docs, fake_model, monkeypatch):
     assert any(t == "query: spaghetti" for t in seen)
 
 
+def test_short_model_names_reach_the_loader_resolved(config, docs, fake_model, monkeypatch):
+    # "multilingual" must load intfloat/multilingual-e5-small, never
+    # sentence-transformers/multilingual, when indexing and when searching.
+    import citefind.indexer
+    import citefind.retriever
+
+    names = []
+
+    def loader(*args, **kwargs):
+        names.append(kwargs.get("model_name"))
+        return fake_model
+
+    monkeypatch.setattr(citefind.indexer, "get_embedding_model", loader)
+    monkeypatch.setattr(citefind.retriever, "get_embedding_model", loader)
+    config["embedding"]["model"] = "multilingual"
+    run_complete_index([str(docs)], config=config)
+    SearchAPI(config).run("spaghetti")
+    assert names and set(names) == {"intfloat/multilingual-e5-small"}
+
+
 def test_changing_the_model_reembeds_files_and_the_engine_waits(config, docs):
     run_complete_index([str(docs)], config=config)
     config["embedding"]["model"] = "multilingual"
