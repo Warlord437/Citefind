@@ -434,6 +434,7 @@ class LiveIndexer:
                             "detail": f"{extra} file{'s' if extra != 1 else ''} in {os.path.basename(where) or where}"})
         if changed:
             self._record(changed)
+            self._recheck_facts([c["path"] for c in changed if c["action"] != "indexed"])
         if task != "update":
             self.last_scan = {"task": task, "finished": time.time(),
                               "seconds": round(time.time() - self.progress["started"], 1),
@@ -442,6 +443,28 @@ class LiveIndexer:
         logger.info("Live update: %d indexed, %d removed, %d unchanged or skipped",
                     stats.files_processed, stats.files_removed, stats.files_skipped)
         self._finish()
+
+    def _recheck_facts(self, paths: List[str]) -> None:
+        """Re-check the facts that quote files the index just changed, so they turn stale or come back."""
+        from pathlib import Path
+
+        facts_path = self.config["paths"].get("facts") or str(Path(self.config["paths"]["store"]) / "facts.db")
+        if not paths or not os.path.exists(facts_path):
+            return
+        try:
+            if getattr(self, "_engine", None) is None:
+                from .engine.library import engine_from_config
+
+                self._engine = engine_from_config(self.config)
+            totals = {"kept": 0, "moved": 0, "restored": 0, "stale": 0}
+            for path in paths:
+                for outcome, ids in self._engine.source_changed(path).items():
+                    totals[outcome] += len(ids)
+            if totals["moved"] or totals["restored"] or totals["stale"]:
+                logger.info("Facts re-checked: %d moved, %d restored, %d stale",
+                            totals["moved"], totals["restored"], totals["stale"])
+        except Exception as e:
+            logger.warning("Could not re-check facts for %d changed files: %s", len(paths), e)
 
     def _rescan(self, run_complete_index, roots: Optional[List[str]] = None, first: bool = False) -> None:
         self.state = "indexing a new folder" if roots else ("indexing" if first else "rescanning")

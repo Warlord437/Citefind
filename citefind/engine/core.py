@@ -260,6 +260,22 @@ class Engine:
             reason = f"quote starts on line {loc['line_start']}, not line {line}"
         return Grounding(True, reason, fields)
 
+    def check(self, quote: str, source: str, *, kind: Optional[str] = None, page: Optional[int] = None,
+              line: Optional[int] = None) -> Dict[str, Any]:
+        """Would this quote certify a fact right now? Runs every rule of the gate and saves nothing.
+
+        This is what the draft check and the PR claim check call for each claim.
+        """
+        g = self._ground(quote, source, kind, page=page, line=line)
+        out: Dict[str, Any] = {"found": g.ok, "reason": g.reason, "source_kind": g.fields.get("source_kind"),
+                               "source_path": g.fields.get("source_path")}
+        if g.ok:
+            out["location"] = Fact({**g.fields, "id": "", "state": CERTIFIED, "text": ""}).location
+            for key in ("page", "page_end", "line_start", "line_end"):
+                if g.fields.get(key):
+                    out[key] = g.fields[key]
+        return out
+
     # reading -------------------------------------------------------------
     def check_row(self, row: Dict[str, Any]) -> Dict[str, Any]:
         """Check on read: a Certified fact's source version must still match."""

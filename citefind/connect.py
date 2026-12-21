@@ -39,7 +39,7 @@ _OPENAI_COMPATIBLE = {
 
 
 def mcp_command(agent: Optional[str], allow_notes: bool = False,
-                config_path: Optional[str] = None) -> Dict[str, Any]:
+                config_path: Optional[str] = None, allow_facts: bool = False) -> Dict[str, Any]:
     """The command an MCP client should start. Uses this Python's full path,
     because desktop apps don't see the virtual environment's PATH."""
     args: List[str] = ["-m", "citefind.cli"]
@@ -50,6 +50,8 @@ def mcp_command(agent: Optional[str], allow_notes: bool = False,
         args += ["--agent", agent]
     if allow_notes:
         args.append("--allow-notes")
+    if allow_facts:
+        args.append("--allow-facts")
     return {"command": sys.executable, "args": args}
 
 
@@ -171,12 +173,15 @@ NOTES_HINT = ("Saving notes is off, so the model can search and read but not sav
 
 
 def describe(target: str, config: Dict[str, Any], agent: Optional[str], allow_notes: bool = False,
-             config_path: Optional[str] = None) -> str:
+             config_path: Optional[str] = None, allow_facts: bool = False) -> str:
     """What to do to connect `target`, as text for the terminal."""
-    entry = mcp_command(agent, allow_notes, config_path)
-    can = ("search your files, quote them with page numbers and keep notes" if allow_notes else
-           "search your files and quote them with page numbers. It can't save notes; add --allow-notes to "
-           "let it")
+    entry = mcp_command(agent, allow_notes, config_path, allow_facts)
+    can = ("search your files, quote them with page numbers, check claims against them and keep notes"
+           if allow_notes else
+           "search your files, quote them with page numbers and check claims against them. It can't save "
+           "notes; add --allow-notes to let it")
+    if allow_facts:
+        can += ", and save Certified facts"
     who = f' for the agent "{agent}"' if agent else ""
     if target in ("claude-desktop", "cursor"):
         path = config_file_for(target)

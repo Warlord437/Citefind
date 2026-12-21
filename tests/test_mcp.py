@@ -22,7 +22,8 @@ def _call(server, name, args):
 
 
 def test_tools_are_listed(config):
-    reading = {"search_files", "cite_sources", "read_file", "list_folders", "index_status", "search_memory"}
+    reading = {"search_files", "cite_sources", "read_file", "list_folders", "index_status", "search_memory",
+               "check_claims", "search_facts", "get_fact"}
     server = build_server(config, backend=LocalBackend(config))
     assert {t.name for t in asyncio.run(server.list_tools())} == reading  # read-only by default
     allowed = build_server(config, backend=LocalBackend(config), allow_notes=True)

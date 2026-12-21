@@ -12,6 +12,11 @@ new folders, change files or open anything outside the index. With
 save and delete notes in the agent's own memory (<store>/memory.db), never in
 your files.
 
+The fact engine's tools come too: check_claims (is each quote in its source
+right now?), search_facts and get_fact read facts and save nothing. With
+--allow-facts (or engine.mcp_writes: true) the app can also save facts and
+keep a whiteboard; see citefind/engine/mcp_tools.py.
+
 When ``citefind serve`` is already running, the tools go through its HTTP
 API, because embedded vector storage can only be opened by one process.
 Otherwise the index is opened directly.
@@ -42,6 +47,18 @@ READ_ONLY_INSTRUCTIONS = (
     "cite_sources to find passages with their page and exact quote, read_file to read a result, and "
     "list_folders to see how the indexed files are organised. search_memory also returns notes the user "
     "keeps. This connection can only search and read. "
+)
+
+
+FACTS_INSTRUCTIONS = (
+    "Before stating something from the user's files, put it through check_claims with the exact quote "
+    "and the file's path; say a claim is backed only when check_claims says so. search_facts returns "
+    "facts already Certified against their sources. "
+)
+
+FACTS_WRITE_INSTRUCTIONS = FACTS_INSTRUCTIONS + (
+    "Save what you establish with save_fact (quote and source included) so people and other agents can "
+    "rely on it; keep hunches on the whiteboard with note, and call end_task when a task is done. "
 )
 
 
@@ -222,10 +239,12 @@ def _server_class():
 
 
 def build_server(config: Dict[str, Any], backend=None, agent: Optional[str] = None, read_only: bool = False,
-                 allow_notes: Optional[bool] = None):
+                 allow_notes: Optional[bool] = None, allow_facts: Optional[bool] = None, facts_library=None):
     """``allow_notes`` adds save_memory and forget_memory; None follows
-    memory.allow_notes in the config (off by default). ``read_only`` always
-    leaves them out."""
+    memory.allow_notes in the config (off by default). ``allow_facts`` adds the
+    fact engine's write tools (save_fact, note, end_task...); None follows
+    engine.mcp_writes (off by default). ``read_only`` always leaves both out.
+    The engine's read tools (check_claims, search_facts, get_fact) are always on."""
     from . import __version__
     from .memory import check_namespace
     from .memory_tools import notes_allowed
@@ -235,8 +254,12 @@ def build_server(config: Dict[str, Any], backend=None, agent: Optional[str] = No
     memory_on = mem_cfg.get("enabled", True)
     if allow_notes is None:
         allow_notes = notes_allowed(config)
+    from .engine.mcp_tools import facts_allowed
+
+    facts_writes = bool(facts_allowed(config) if allow_facts is None else allow_facts) and not read_only
     read_only = read_only or not allow_notes
-    instructions = _with_file_rule(READ_ONLY_INSTRUCTIONS if read_only else INSTRUCTIONS)
+    instructions = _with_file_rule((READ_ONLY_INSTRUCTIONS if read_only else INSTRUCTIONS)
+                                   + (FACTS_WRITE_INSTRUCTIONS if facts_writes else FACTS_INSTRUCTIONS))
 
     Server = _server_class()
     for kwargs in ({"instructions": instructions, "version": __version__}, {"instructions": instructions}, {}):
@@ -365,4 +388,7 @@ def build_server(config: Dict[str, Any], backend=None, agent: Optional[str] = No
         """How many files are indexed, and whether the index is kept up to date live."""
         return get_backend().status()
 
+    from .engine import mcp_tools
+
+    server.facts_session = mcp_tools.register(server, config, agent, facts_writes, library=facts_library)
     return server

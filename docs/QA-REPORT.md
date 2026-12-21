@@ -142,3 +142,28 @@ Fixes go in new PRs with a regression test for every case above. PR 27 is not me
 
 - Not tested: real publisher PDFs (only generated ones), PyMuPDF and OCR, the real embedding model, macOS and Windows, network filesystems and filesystems with one-second timestamps, a real browser for the CSRF and DNS-rebinding cases, and Zotero.
 - Two limits stay after every fix. A true quote can still back a wrong claim: the engine proves the quote is in the source, not that the claim follows from it, and the stopword flag in fix 8 only narrows this. And an agent that can write into a trusted folder before its task starts can still plant text, so trusted folders should be ones agents can't write to.
+
+## Status after the fixes (December 21, 2026)
+
+Every critical and high finding is fixed, each with a regression test. So are most medium and low ones. The fixes are in five stacked pull requests, each with all CI checks passing.
+
+| PR | Fixes | Tests |
+| --- | --- | --- |
+| #28 | C1 to C9, H6: word boundaries, meaning-preserving normalisation, true word offsets, rule 4 on any open task with ctime, restores under rule 4, code always on disk, sealed rows, indexer re-reads rewrites, atomic task start | tests/test_engine_attacks.py |
+| #29 | H1 to H3, M1, M3 to M7, M10, M21: quote rules for code and CJK, line-break hyphens both ways, case-sensitive code, ignored folders, encodings, canonical paths, honest counts and slices, validated filters, private whiteboards | tests/test_engine_quotes.py |
+| #30 | H4, H5, H7, M11, M12: one read per source version, faster normalising, one connection, no per-row writes | tests/test_engine_scale.py |
+| #31 | H8, H9, M13 to M20 and the low app findings: zip bomb, PDF time limit, links and FIFOs, cross-site writes, CSP, private files, dependency floors, result markers | tests/test_hardening.py |
+| #32 | M9, plus the MCP tools you asked for: check_claims, search_facts, get_fact, and with --allow-facts save_fact, note, read_whiteboard, end_task, recheck_source; session task with heartbeat; the watcher re-checks facts | tests/test_engine_mcp.py |
+
+The attack suite was re-run after #28. Every critical attack now fails, apart from D1 (an agent writes a file and saves with no task). That attack still works only for a direct Python caller. Through MCP with writes on, the session task stops it. D7 failed only at its own setup step: its file was written 20 ms before the task started, which the engine counts as during the task.
+
+What is still open:
+
+- **A true quote can still back a wrong claim.** check_claims adds a word-overlap hint and labels it as a hint, not proof.
+- **Rule 4 needs agent work to happen inside a task or an MCP session.** A Python script that saves with no task is trusted like a person. An agent that writes into a trusted folder before its session starts can still plant text, so trusted folders should be ones agents can't write to.
+- **Files you edit while an agent session with writes is open are held back too.** They count again after your next edit once the session ends.
+- **Platform limits.** Windows has no inode change time, so rule 4 there uses the modification time. FAT and some network shares have coarse timestamps that blur a task's edges.
+- **The seal key sits next to facts.db** with mode 0600. Anyone who can read it and write facts.db can forge a row.
+- **Renamed files.** A renamed file's facts go stale; nothing follows the text to the new name (M2).
+- **Not started:** an integrity hash for the graph library (it could not be fetched from the test machine), extraction in a separate process with a memory limit, a separate port for streamable-http MCP, hardlink checks, and CLI commands for facts.
+- **Still untested:** real publisher PDFs, PyMuPDF, OCR, macOS and Windows behaviour beyond CI, network filesystems and a real browser.

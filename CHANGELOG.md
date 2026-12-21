@@ -76,6 +76,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- MCP tools for the fact engine. Every connection gets `check_claims` (are
+  these quotes in these files right now, and where: the draft check and the
+  PR claim check), `search_facts` and `get_fact`. With
+  `citefind mcp --allow-facts` or `engine.mcp_writes: true` the app can also
+  `save_fact`, keep a whiteboard (`note`, `read_whiteboard`, `end_task`) and
+  `recheck_source`. The agent's name comes from `--agent`, and a session task
+  with a heartbeat keeps files changed during the session from certifying
+  anything. `citefind connect ... --allow-facts` sets it up; the README has
+  steps for Claude Desktop, Claude Code and Cursor.
+- The folder watcher re-checks the facts that quote each file it re-indexes,
+  so they turn stale when their words go and come back when they return.
+
 - Fact engine (`citefind.engine`, docs/ENGINE.md): facts are Certified only
   when Citefind finds their quote in an indexed document or in a file under
   `engine.code_roots`. Each keeps a fingerprint of its source, is checked

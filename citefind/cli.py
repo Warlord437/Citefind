@@ -599,7 +599,8 @@ def _cmd_mcp(args) -> int:
         return 1
     config = _load_config(args)
     server = build_server(config, agent=args.agent, read_only=args.read_only,
-                          allow_notes=True if args.allow_notes else None)
+                          allow_notes=True if args.allow_notes else None,
+                          allow_facts=True if getattr(args, "allow_facts", False) else None)
     server.run(args.transport)
     return 0
 
@@ -701,7 +702,8 @@ def _cmd_connect(args) -> int:
             print(f"--write only works for apps with an MCP config file (claude-desktop, cursor). "
                   f"For {args.app}, follow these steps:\n", file=sys.stderr)
         else:
-            entry = connect.mcp_command(agent, args.allow_notes, getattr(args, "config", None))
+            entry = connect.mcp_command(agent, args.allow_notes, getattr(args, "config", None),
+                                        getattr(args, "allow_facts", False))
             result = connect.add_mcp_server(path, entry)
             app = "Claude Desktop" if args.app == "claude-desktop" else "Cursor"
             print(f"{'Updated' if result['replaced'] else 'Added'} the citefind entry in {result['path']}.")
@@ -711,7 +713,8 @@ def _cmd_connect(args) -> int:
                 print(f"Your previous file is saved as {result['backup']}.")
             print(f"Quit and reopen {app} to use it.")
             return 0
-    print(connect.describe(args.app, config, agent, args.allow_notes, getattr(args, "config", None)))
+    print(connect.describe(args.app, config, agent, args.allow_notes, getattr(args, "config", None),
+                           getattr(args, "allow_facts", False)))
     return 0
 
 # --------------------------------------------------------------------- serve
@@ -804,7 +807,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--agent", default=None, help="Whose notes to use (each agent has its own memory)")
     p.add_argument("--allow-notes", action="store_true",
                    help="Also offer save_memory and forget_memory (off unless memory.allow_notes is true)")
-    p.add_argument("--read-only", action="store_true", help="Never offer the tools that save or forget notes")
+    p.add_argument("--allow-facts", action="store_true",
+                   help="Also offer save_fact, note and end_task (off unless engine.mcp_writes is true)")
+    p.add_argument("--read-only", action="store_true",
+                   help="Never offer the tools that save or forget notes or facts")
     p.set_defaults(func=_cmd_mcp)
 
     p = sub.add_parser("memory", help="Search, add or delete the notes AI agents keep")
@@ -839,6 +845,7 @@ def build_parser() -> argparse.ArgumentParser:
                                           "lmstudio or anthropic")
     p.add_argument("--agent", default=None, help="Give this app its own notes, apart from other agents")
     p.add_argument("--allow-notes", action="store_true", help="Let the app save and forget notes, not only search")
+    p.add_argument("--allow-facts", action="store_true", help="Let the app save Certified facts and keep a whiteboard")
     p.add_argument("--read-only", action="store_true", help=argparse.SUPPRESS)  # the default now
     p.add_argument("--write", action="store_true", help="Add the entry to the app's config file for you")
     p.add_argument("--list", action="store_true", help="List the apps you can connect")
