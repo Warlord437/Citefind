@@ -188,8 +188,8 @@ cite, and you would rather not upload them anywhere.
   (`~/.citefind` by default). Nothing is sent anywhere and there is no
   telemetry.
 - The only download is the embedding model on first run. The web UI also loads
-  its fonts and the 3D graph library from public CDNs; the command line does
-  not.
+  its fonts and the 3D graph library (pinned with an integrity hash) from
+  public CDNs; the command line does not.
 - The web UI listens on `127.0.0.1` only, has no login, and refuses requests
   for other host names. See [SECURITY.md](https://github.com/Warlord437/Context-Based-File-Search/blob/main/SECURITY.md).
 

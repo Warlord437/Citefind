@@ -157,6 +157,14 @@ Every critical and high finding is fixed, each with a regression test. So are mo
 
 The attack suite was re-run after #28. Every critical attack now fails, apart from D1 (an agent writes a file and saves with no task). That attack still works only for a direct Python caller. Through MCP with writes on, the session task stops it. D7 failed only at its own setup step: its file was written 20 ms before the task started, which the engine counts as during the task.
 
+A release check before 2.2.0 (December 21, 2026) re-ran all four suites against main, installed the built wheel in a new environment, used the CLI, the web UI and every MCP tool, and upgraded a 2.1.0 index. It found four more problems, fixed in three stacked pull requests:
+
+| PR | Fix | Tests |
+| --- | --- | --- |
+| #33 | An index made by 2.1.0 kept the old, wrong word offsets, and the fixed indexer never re-read it, so the engine could certify a made-up quote on an upgraded index. The chunk format is now part of every file ID, and the engine refuses a file indexed the old way until it is re-read. Also: a quote cite_sources cut with "..." was refused by check_claims | tests/test_engine_upgrade.py, tests/test_engine_quotes.py; the install check now checks quotes through MCP on real PDFs, fresh and after upgrading |
+| #34 | The CSP left /docs, /redoc, /memory/docs and GraphiQL blank; the store folder was 0755 because the vector store created it first | tests/test_hardening.py |
+| #35 | The 3D graph is checked in headless Chromium in CI (it draws under the CSP), and its library now has an integrity hash | scripts/check_web.py, the web-check CI job |
+
 What is still open:
 
 - **A true quote can still back a wrong claim.** check_claims adds a word-overlap hint and labels it as a hint, not proof.
@@ -165,5 +173,5 @@ What is still open:
 - **Platform limits.** Windows has no inode change time, so rule 4 there uses the modification time. FAT and some network shares have coarse timestamps that blur a task's edges.
 - **The seal key sits next to facts.db** with mode 0600. Anyone who can read it and write facts.db can forge a row.
 - **Renamed files.** A renamed file's facts go stale; nothing follows the text to the new name (M2).
-- **Not started:** an integrity hash for the graph library (it could not be fetched from the test machine), extraction in a separate process with a memory limit, a separate port for streamable-http MCP, hardlink checks, and CLI commands for facts.
-- **Still untested:** real publisher PDFs, PyMuPDF, OCR, macOS and Windows behaviour beyond CI, network filesystems and a real browser.
+- **Not started:** extraction in a separate process with a memory limit, a separate port for streamable-http MCP, hardlink checks, and CLI commands for facts.
+- **Still untested:** real publisher PDFs beyond the three arXiv papers in CI, PyMuPDF, OCR, Windows, and network filesystems.
