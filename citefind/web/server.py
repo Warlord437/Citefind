@@ -165,6 +165,17 @@ _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 # Inline styles stay allowed because the page uses style attributes.
 CONTENT_SECURITY_POLICY = ("script-src 'self' https://unpkg.com/3d-force-graph@1.73.3/; object-src 'none'; "
                            "base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+# The API reference pages (/docs and /redoc, the memory API's own, and GraphiQL
+# at /graphql) are made by FastAPI and Strawberry: they load their scripts from
+# CDNs and start them with an inline script, which the policy above blocks.
+# They show no file text, so they keep every rule but the script one.
+API_PAGES_POLICY = "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+
+
+def _policy_for(path: str) -> str:
+    if path.endswith(("/docs", "/redoc", "/docs/oauth2-redirect")) or path.rstrip("/") == "/graphql":
+        return API_PAGES_POLICY
+    return CONTENT_SECURITY_POLICY
 
 
 def _same_origin(origin: str, host_header: str) -> bool:
@@ -192,7 +203,7 @@ async def no_writes_from_other_sites(request: Request, call_next):
         if site == "cross-site" or (origin is not None and not _same_origin(origin, request.headers.get("host", ""))):
             return JSONResponse(status_code=403, content={"detail": "Requests from other websites are not allowed."})
     response = await call_next(request)
-    response.headers.setdefault("Content-Security-Policy", CONTENT_SECURITY_POLICY)
+    response.headers.setdefault("Content-Security-Policy", _policy_for(request.url.path))
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("Referrer-Policy", "no-referrer")
     return response
