@@ -88,12 +88,15 @@ _MARKUP = frozenset("*`")
 _NON_SPACE = re.compile(r"\S+")
 
 
-def normalize(text: str, *, casefold: bool = True, markup: bool = False) -> Normalized:
+def normalize(text: str, *, casefold: bool = True, markup: bool = False, fold_quotes: bool = False) -> Normalized:
     """Text with case, ligatures, quotes, dashes, spaces and hyphen breaks unified.
 
     ``casefold=False`` keeps case, for code. ``markup=True`` drops Markdown
     emphasis and code marks (``*`` and backticks), for documents, so a quote
-    copied from rendered Markdown matches the raw file. Every character keeps a
+    copied from rendered Markdown matches the raw file. ``fold_quotes=True``
+    turns every double quote mark into a single one, for documents, so a
+    quote that says '24' matches a source that says "24": agents that write
+    JSON swap one for the other to avoid escaping. Every character keeps a
     pointer to where it came from in ``text``, so a match can be reported at
     its real position.
 
@@ -135,6 +138,8 @@ def normalize(text: str, *, casefold: bool = True, markup: bool = False) -> Norm
         if word.isascii() and "\x02" not in word and not (markup and ("*" in word or "`" in word)) \
                 and word.isprintable():
             w = word.lower() if casefold else word
+            if fold_quotes and '"' in w:
+                w = w.replace('"', "'")
             if pending_space:
                 join_or_space(w[0], start)
                 pending_space = False
@@ -161,6 +166,8 @@ def normalize(text: str, *, casefold: bool = True, markup: bool = False) -> Norm
             if ch in _DROP or (markup and ch in _MARKUP) or (not ch.isprintable() and not ch.isspace()):
                 continue
             ch = _TRANSLATE.get(ch, ch)
+            if fold_quotes and ch == '"':
+                ch = "'"
             if ch.isspace():
                 pending_space = bool(parts) and not swallow_space
                 continue
