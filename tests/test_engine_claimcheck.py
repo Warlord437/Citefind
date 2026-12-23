@@ -270,3 +270,36 @@ def test_the_real_model_catches_swapped_details(claim, contradicted):
     premise = "Every day she drinks morning tea before work. " + GAME.strip()
     _, contra = judge.scores([(premise, claim)])[0]
     assert (contra >= judge.threshold) is contradicted
+
+
+# Prose files under a code root: a repository's README and notes -------------------------
+@pytest.fixture
+def repo_notes(setup):
+    make, docs, repo, config = setup
+    (repo / "README.md").write_text('# Client\n\nThe client **never** retries more than three times. '
+                                    'It was renamed "Courier" in 2024.\n')
+    (repo / "notes.txt").write_text(DIARY)
+    return make, repo
+
+
+def test_prose_files_under_a_code_root_match_like_documents(repo_notes):
+    make, repo = repo_notes
+    lib = make()
+    readme = str(repo / "README.md")
+    fact = lib.save("x", quote="the client never retries more than three times", source=readme)
+    assert fact.certified and fact.line_start == 3  # case and Markdown marks ignored, still located by line
+    assert lib.save("x", quote="It was renamed 'Courier' in 2024", source=readme).certified  # quote marks fold
+    code = lib.save("x", quote="max_retries = 3", source=str(repo / "client.py"))
+    assert code.state == DRAFT  # code still keeps its case
+
+
+def test_the_claim_check_reads_prose_files_under_a_code_root(repo_notes):
+    make, repo = repo_notes
+    judge = StandInJudge()
+    lib = make(judge)
+    fact = lib.save("Every day she drinks evening coffee before work",
+                    quote="she drinks morning tea before work", source=str(repo / "notes.txt"))
+    assert fact.state == DRAFT and "contradicts" in fact.reason and judge.calls
+    near = lib.save("She has tea before work", quote="she always drinks morning tea at work",
+                    source=str(repo / "notes.txt"))
+    assert near.to_dict()["closest_sentence"]["line_start"] == 1

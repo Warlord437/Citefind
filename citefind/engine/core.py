@@ -39,7 +39,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence
 
 from .claimcheck import ClaimJudge, describe, differences, mostly_latin, paragraph_around
 from .locate import closest_sentence, find_quote, quote_problem, source_readings
-from .sources import CODE, SourceRegistry, SourceUnavailable, canonical, changed_at
+from .sources import CODE, DOCUMENT, SourceRegistry, SourceUnavailable, canonical, changed_at, is_prose
 from .store import FactStore
 
 DRAFT = "draft"
@@ -238,7 +238,10 @@ class Engine:
             k = self.sources.kind_for(path, kind)
         except SourceUnavailable as e:
             return Grounding(False, f"source unavailable: {e}", fields)
-        problem = quote_problem(k, quote, self.min_quote_words)
+        # A prose file under a code root (README.md, notes.txt) is matched and
+        # claim-checked like a document, though it is still read from disk.
+        mk = DOCUMENT if k == CODE and is_prose(path) else k
+        problem = quote_problem(mk, quote, self.min_quote_words)
         if problem:
             return Grounding(False, problem, fields)
         try:
@@ -274,7 +277,7 @@ class Engine:
         if line and loc.get("line_start") and loc["line_start"] != line:
             reason = f"quote starts on line {loc['line_start']}, not line {line}"
         if claim:
-            contradicted = self._check_claim(claim, text.text, start, end, fields, k)
+            contradicted = self._check_claim(claim, text.text, start, end, fields, mk)
             if contradicted:
                 return Grounding(False, contradicted, fields)
         return Grounding(True, reason, fields)
