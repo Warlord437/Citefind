@@ -14,6 +14,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   case-sensitive, with ' and " kept apart, and skipped by the claim check.
   They are now matched like documents and claim-checked, and still read from
   disk and located by line. Code files are unchanged.
+- A claim padded with extra text hid a swapped detail: when less than half
+  of it lined up with the source, `differences` came back empty. Swaps
+  between words that line up are now kept, the claim's other new words are
+  listed as words only the claim has, and the source side of a swap at the
+  claim's end no longer runs on into the next sentence.
+- With the claim check on, a claim mostly outside Latin script skipped the
+  model even when its source was in English, so it certified unchecked. It
+  now stays a draft when the claim and its source are in different scripts,
+  and the model is skipped only when both are outside Latin script.
+- `engine.claim_check: on` (which YAML reads as true) and misspelled values
+  passed config validation and failed only when the engine opened, quoting
+  the wrong value. `on` and `true` now mean `contradiction`, and a wrong
+  value or a `claim_check_threshold` outside 0 to 1 fails when the config
+  loads, naming what was written.
+- The hint to `pip install "citefind[claim-check]"` never showed, because it
+  checked for packages every install already has. It now checks for the ones
+  the extra adds.
+- Docs: corrected the built-so-far table, the filter fields, the settings
+  block, when the claim check runs, when a "moved" event is written, and the
+  agent tool text on `closest_sentence`, `note` and `search_facts`.
 
 ## [2.3.0] - 2026-12-23
 

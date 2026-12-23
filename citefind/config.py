@@ -419,6 +419,18 @@ def validate_config(config: Dict) -> bool:
         if not valid:
             logger.error(f"Invalid chunk params: {err}")
             return False
+        engine = config.get("engine") or {}
+        from .engine.claimcheck import claim_check_mode
+
+        try:
+            claim_check_mode(engine.get("claim_check"))
+        except ValueError as e:
+            logger.error(str(e))
+            return False
+        threshold = engine.get("claim_check_threshold", 0.5)
+        if isinstance(threshold, bool) or not isinstance(threshold, (int, float)) or not 0 < threshold <= 1:
+            logger.error("engine.claim_check_threshold must be a number above 0 and at most 1")
+            return False
         return True
     except KeyError as e:
         logger.error(f"Missing required config key: {e}")

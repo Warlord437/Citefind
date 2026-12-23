@@ -89,9 +89,23 @@ def test_differences_show_where_the_claim_departs_from_its_source(claim, source,
     assert differences(claim, source)["differences"] == expected
 
 
-def test_a_reworded_claim_gets_no_word_level_differences():
+def test_a_reworded_claim_lists_only_its_new_words():
     out = differences("Cuthbert appears in the film", "starring Seann William Scott, Elisha Cuthbert, Olivia Thirlby")
-    assert out == {"differences": [], "reworded": True}
+    assert out == {"differences": [{"claim": "appears in the film", "source": ""}], "reworded": True}
+
+
+def test_padding_a_claim_does_not_hide_a_swapped_detail():
+    claim = ("She drinks evening coffee before work. She also walks the dog, waters the plants, reads the "
+             "news, feeds the cat and calls her mother every single morning.")
+    out = differences(claim, "She drinks morning tea before work.")
+    assert out["reworded"] is True
+    assert out["differences"][0] == {"claim": "evening coffee", "source": "morning tea"}
+    assert out["differences"][1]["source"] == ""
+
+
+def test_a_swap_at_the_end_of_a_claim_does_not_run_on():
+    out = differences("The office is in London", "The office is in Paris near the river. She walks there.")
+    assert out["differences"] == [{"claim": "London", "source": "Paris"}]
 
 
 def test_the_judge_reads_the_sentences_around_the_quote():
@@ -134,8 +148,23 @@ def test_turning_it_on_without_the_extra_says_what_to_install(monkeypatch):
     with pytest.raises(RuntimeError, match=r"citefind\[claim-check\]"):
         judge_from_config({"claim_check": "contradiction"})
     assert judge_from_config({}) is None and judge_from_config({"claim_check": "off"}) is None
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="'maybe'"):
         judge_from_config({"claim_check": "maybe"})
+
+
+@pytest.mark.parametrize("value, mode", [(True, "contradiction"), ("on", "contradiction"),
+                                         ("contradiction", "contradiction"), (False, "off"), (None, "off"),
+                                         ("Off", "off")])
+def test_yaml_on_and_off_mean_what_they_say(value, mode):
+    assert claimcheck.claim_check_mode(value) == mode
+
+
+def test_the_extra_is_checked_by_the_packages_it_adds(monkeypatch):
+    import importlib.util
+
+    real = importlib.util.find_spec
+    monkeypatch.setattr(importlib.util, "find_spec", lambda name, *a: None if name == "sentencepiece" else real(name, *a))
+    assert claimcheck.available() is False
 
 
 # With the check on --------------------------------------------------------------------
@@ -182,6 +211,19 @@ def test_code_and_non_latin_claims_skip_the_judge(setup):
     tokyo = lib.save("東京は日本の首都です", quote="東京は日本の首都です", source=str(docs / "tokyo.txt"))
     assert tokyo.certified and "Latin" in tokyo.claim_check["skipped"]
     assert judge.calls == []
+
+
+def test_a_claim_in_another_script_than_its_source_stays_a_draft(setup):
+    make, docs, _, _ = setup
+    judge = StandInJudge()
+    lib = make(judge)
+    fact = lib.save("Москва является столицей Франции", quote="she drinks morning tea before work",
+                    source=str(docs / "diary.txt"))
+    assert fact.state == DRAFT and "different scripts" in fact.reason
+    assert "different scripts" in fact.claim_check["skipped"] and judge.calls == []
+    off = make().save("Москва является столицей Франции", quote="she drinks morning tea before work",
+                      source=str(docs / "diary.txt"))
+    assert off.certified and off.differences == [{"claim": "Москва является столицей Франции", "source": ""}]
 
 
 def test_a_missed_quote_comes_back_with_the_closest_sentence(setup):

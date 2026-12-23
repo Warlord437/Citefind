@@ -75,9 +75,9 @@ Install [Ollama](https://ollama.com), pull a small model
 ## Optional: the claim check for facts
 
 `pip install "citefind[claim-check]"` adds the model that keeps a fact a draft
-when its source contradicts it (transformers and PyTorch, plus about 1.7 GB the
-first time it runs, cached by Hugging Face). Turn it on with
-`engine.claim_check: contradiction` in your config. See
+when its source contradicts it (the tokenizer packages the model needs, plus
+about 1.7 GB the first time it runs, cached by Hugging Face). Turn it on with
+`engine.claim_check: contradiction` (or `on`) in your config. See
 [ENGINE.md](ENGINE.md).
 
 ## Uninstall

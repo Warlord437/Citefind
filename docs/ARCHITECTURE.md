@@ -138,7 +138,7 @@ finds its quote in a trusted source. The full design is in
 [ENGINE.md](ENGINE.md); this is how the parts fit.
 
 ```
-save(text, quote, source) ─┐                 check_claims (MCP), Library, CLI
+save(text, quote, source) ─┐                 check_claims (MCP), Library (CLI planned)
                            ▼
    sources.py   DocumentSource (text rebuilt from catalog.db, with pages)
                 CodeSource     (files under engine.code_roots, with lines)
@@ -164,8 +164,9 @@ save(text, quote, source) ─┐                 check_claims (MCP), Library, CL
   version before it is returned; a changed source is searched again, and the
   claim check runs again on the new surroundings.
 - **Claim check:** off by default. The differences need no model and never
-  block. The model (DeBERTa-v3-large NLI, about 1.7 GB) runs once for each
-  Certified save, skips code and claims mostly outside Latin script, and
+  block. The model (DeBERTa-v3-large NLI, about 1.7 GB) runs on every found
+  quote, skips code and text mostly outside Latin script, refuses a claim in
+  another script than its source, and
   keeps a contradicted claim a draft with the swapped words in its reason.
 - **Settings** (`engine:` in config.yaml): `code_roots`, `trusted_roots`,
   `min_quote_words`, `mcp_writes`, `claim_check`, `claim_check_model`,
