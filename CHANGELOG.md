@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-23
+
 A found quote now has to say what the claim says. Every fact records where
 its claim's words differ from its source's, an optional model keeps a claim
 the source contradicts from being Certified, and true quotes no longer miss
