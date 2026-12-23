@@ -37,6 +37,17 @@ CODE_EXTENSIONS = frozenset(
 )
 MAX_CODE_BYTES = 2_000_000
 
+# Prose files under a code root: a repository's README, docs and notes. They
+# are still read from disk and located by line, but quotes match them the way
+# they match documents (case, quote marks, Markdown marks), and the claim
+# check reads them, because they are written in sentences, not code.
+PROSE_EXTENSIONS = frozenset(".txt .text .md .markdown .mdx .rst .adoc .asciidoc .tex .org .textile".split())
+
+
+def is_prose(path: str) -> bool:
+    """True for a file written in sentences rather than code, judged by its extension."""
+    return Path(str(path)).suffix.lower() in PROSE_EXTENSIONS
+
 # Folders under a code root that never back a fact: version-control data,
 # installed packages, caches and build output. Anything a root's .gitignore
 # names is skipped too.
@@ -68,6 +79,9 @@ class SourceText:
     # time (ctime) on Linux and macOS, which os.utime can't set back. None when
     # Citefind can't tell (a document whose file is gone from disk).
     changed_at: Optional[float] = None
+    # True for a prose file read by the code adapter (see PROSE_EXTENSIONS):
+    # located by line like code, matched like a document.
+    prose: bool = False
     # Character offsets where each page (documents) or line (code) starts.
     _unit_starts: List[int] = field(default_factory=list, repr=False)
     _first_unit: int = 1
@@ -321,7 +335,7 @@ class CodeSource:
             if (ch == "\n" or (ch == "\r" and text[i + 1:i + 2] != "\n")) and i + 1 < len(text):
                 starts.append(i + 1)
         return SourceText(CODE, path, hashlib.sha256(data).hexdigest(), text,
-                          mtime=os.path.getmtime(path), changed_at=changed_at(path),
+                          mtime=os.path.getmtime(path), changed_at=changed_at(path), prose=is_prose(path),
                           _unit_starts=starts, _first_unit=1)
 
 

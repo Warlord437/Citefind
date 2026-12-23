@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Prose files under `engine.code_roots` (`.md`, `.txt`, `.rst`, `.tex` and
+  the like, such as a repository's README) were matched like code in 2.3.0:
+  case-sensitive, with ' and " kept apart, and skipped by the claim check.
+  They are now matched like documents and claim-checked, and still read from
+  disk and located by line. Code files are unchanged.
+
 ## [2.3.0] - 2026-12-23
 
 A found quote now has to say what the claim says. Every fact records where

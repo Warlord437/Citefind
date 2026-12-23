@@ -6,7 +6,7 @@ import re
 from typing import List, Optional, Tuple
 
 from .normalize import Normalized, is_word_char, normalize, readings
-from .sources import CODE, SourceText
+from .sources import CODE, DOCUMENT, SourceText
 
 _QUOTE_MARKS = "\"'"
 
@@ -89,9 +89,15 @@ def _matches(h: str, q: str) -> List[Tuple[int, int]]:
     return out
 
 
+def match_kind(source: SourceText) -> Optional[str]:
+    """How quotes are matched in ``source``: a prose file under a code root matches like a document."""
+    kind = getattr(source, "kind", None)
+    return DOCUMENT if kind == CODE and getattr(source, "prose", False) else kind
+
+
 def source_readings(source: SourceText) -> List[Normalized]:
     """The normalised readings of a source's text, which the engine caches per version."""
-    return readings(normalize_for(getattr(source, "kind", None), source.text))
+    return readings(normalize_for(match_kind(source), source.text))
 
 
 def find_quote(source: SourceText, quote: str, near: Optional[dict] = None,
@@ -105,7 +111,7 @@ def find_quote(source: SourceText, quote: str, near: Optional[dict] = None,
     and "dose was 10" is not found in "dose was 100". Code keeps its case. When
     ``near`` names a page or line, matches there come first.
     """
-    kind = getattr(source, "kind", None)
+    kind = match_kind(source)
     q = clean_quote(kind, quote)
     if not q.text:
         return []
