@@ -16,7 +16,7 @@ file tools, plus the memory tools described in
 | `read_file` | Text of a file that is in the index |
 | `list_folders` | The folder tree with counts, sizes and file types |
 | `index_status` | How much is indexed and whether live updates are on |
-| `check_claims` | For each claim with a quote and a file, whether the quote is in that file right now, with its page or line. The draft check and the PR claim check. Saves nothing |
+| `check_claims` | For each claim with a quote and a file, whether the quote is in that file right now, with its page or line, and where the claim's words differ from the source's (`differences`). With the claim check on, also `contradicted` when the source says otherwise, and `closest_sentence` when a quote isn't found. Saves nothing |
 | `search_facts`, `get_fact` | Facts saved by people and agents, Certified ones checked against their source on every read |
 
 With `citefind mcp --allow-facts` (or `engine.mcp_writes: true`) the app also
@@ -24,7 +24,7 @@ gets the fact engine's write tools:
 
 | Tool | What it does |
 | --- | --- |
-| `save_fact` | Saves a fact. It is Certified only when its quote is found word for word in a trusted source; otherwise it is a draft with the reason |
+| `save_fact` | Saves a fact. It is Certified only when its quote is found word for word in a trusted source (and, with the claim check on, the source doesn't contradict it); otherwise it is a draft with the reason. The reply carries `differences`, and `closest_sentence` for a missed quote when the check is on |
 | `note` | A rough note on the session's whiteboard, which other agents don't see |
 | `read_whiteboard` | The session's drafts |
 | `end_task` | Certifies the drafts whose quote is now found, archives the rest, and starts a new task |
@@ -39,6 +39,22 @@ same way, because Citefind can't tell who wrote them; they count again once you
 edit them after the session ends. Keep `engine.trusted_roots` and
 `engine.code_roots` to folders agents can't write to. See
 [ENGINE.md](ENGINE.md).
+
+### What an agent should do with the claim check's answers
+
+- **`differences`**, such as `{"claim": "evening coffee", "source": "morning tea"}`:
+  the claim says something its source doesn't. Fix those words in the claim,
+  or quote the words that do back it, before stating it.
+- **`contradicted`** (claim check on): the model found that the sentences around
+  the quote can't be true together with the claim. The fact stays a draft, and
+  the reason names the differences.
+- **`closest_sentence`** (claim check on): the quote wasn't found, and this is the
+  source's nearest sentence. If it is what you meant, save again quoting it;
+  the claim is checked against it. It is a sentence to read, not proof.
+
+The claim check is off by default. To turn it on, run
+`pip install "citefind[claim-check]"` and set `engine.claim_check: contradiction`
+in `config.yaml`. It downloads about 1.7 GB on first use.
 
 `citefind connect claude-desktop --write` sets it up for you. To do it by
 hand, add it to your client. For Claude Desktop, put this in

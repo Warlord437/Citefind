@@ -132,6 +132,14 @@ while the agent's session is open can't certify anything, so an agent can't
 vouch for a file it wrote. To check code, add your repository to
 `engine.code_roots` in `config.yaml`.
 
+A found quote proves the words exist, not that the claim says the same thing,
+so every fact also records where its claim's words differ from the source's:
+a claim of "evening coffee" against a source that says "morning tea" comes back
+with exactly that. For a stricter gate, `pip install "citefind[claim-check]"`
+and set `engine.claim_check: contradiction`: a model then keeps a fact a draft
+when the source contradicts it, and offers the closest real sentence when a
+quote isn't found.
+
 **Claude Desktop**
 
 ```bash
