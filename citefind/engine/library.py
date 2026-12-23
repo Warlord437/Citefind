@@ -43,8 +43,10 @@ def engine_from_config(config: Optional[Dict[str, Any]] = None) -> Engine:
     document = DocumentSource(paths["catalog"], trusted_roots=eng.get("trusted_roots") or [],
                               chunk_salt=lambda path: chunk_salt(config, path))
     code = CodeSource(eng.get("code_roots") or [])
+    from .claimcheck import judge_from_config
+
     return Engine(FactStore(facts_path), SourceRegistry(document=document, code=code),
-                  min_quote_words=eng.get("min_quote_words", 4))
+                  min_quote_words=eng.get("min_quote_words", 4), claim_judge=judge_from_config(eng))
 
 
 class Whiteboard:

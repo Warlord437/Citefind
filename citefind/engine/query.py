@@ -33,6 +33,7 @@ FIELDS: Dict[str, str] = {
     "updated": "updated_at",
     "checked": "checked_at",
     "tags": "tags",
+    "differences": "differences",
 }
 
 LOOKUPS = ("exact", "iexact", "in", "contains", "icontains", "startswith", "endswith", "under",

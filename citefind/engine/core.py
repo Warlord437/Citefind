@@ -22,6 +22,10 @@ How the promise is kept:
 * **Stale on change.** When a source changes, every fact quoting it is checked
   again. A fact whose quote is gone turns ``stale``, and facts built on it are
   marked ``needs_review``.
+* **Claim check (optional).** Every found quote is compared word by word with
+  the claim, and the places where they differ are kept with the fact. With
+  ``engine.claim_check`` on, a model also reads the paragraph around the quote,
+  and a claim it contradicts stays a draft (see ``claimcheck.py``).
 """
 
 from __future__ import annotations
@@ -33,8 +37,9 @@ from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Any, Dict, Iterable, List, Optional, Sequence
 
-from .locate import find_quote, quote_problem, source_readings
-from .sources import SourceRegistry, SourceUnavailable, canonical, changed_at
+from .claimcheck import ClaimJudge, describe, differences, mostly_latin, paragraph_around
+from .locate import closest_sentence, find_quote, quote_problem, source_readings
+from .sources import CODE, SourceRegistry, SourceUnavailable, canonical, changed_at
 from .store import FactStore
 
 DRAFT = "draft"
@@ -124,10 +129,12 @@ class Engine:
     # back with a new checked_at, so reading a long list writes nothing.
     TOUCH_EVERY = 60.0
 
-    def __init__(self, store: FactStore, sources: SourceRegistry, min_quote_words: int = 4):
+    def __init__(self, store: FactStore, sources: SourceRegistry, min_quote_words: int = 4,
+                 claim_judge: Optional[ClaimJudge] = None):
         self.store = store
         self.sources = sources
         self.min_quote_words = max(1, int(min_quote_words))
+        self.claim_judge = claim_judge
         self._cache: "OrderedDict[tuple, tuple]" = OrderedDict()
         self._cache_lock = threading.Lock()
 
@@ -185,8 +192,9 @@ class Engine:
             "tags": sorted({str(t).strip() for t in tags if str(t).strip()}),
             "created_at": now, "updated_at": now,
         }
+        g = None
         if quote and source:
-            g = self._ground(quote, source, kind, page=page, line=line)
+            g = self._ground(quote, source, kind, page=page, line=line, claim=text)
             row.update(g.fields)
             row["state"] = CERTIFIED if g.ok else DRAFT
             row["reason"] = g.reason
@@ -203,7 +211,10 @@ class Engine:
             row["seal"] = self.store.seal_for(row)
         self.store.insert(row, parents=parents, event="certified" if row["state"] == CERTIFIED else "drafted",
                           detail={"reason": row.get("reason")} if row.get("reason") else None)
-        return Fact(self.store.get(row["id"]))
+        saved = self.store.get(row["id"])
+        if g is not None and g.fields.get("closest_sentence"):
+            saved["closest_sentence"] = g.fields["closest_sentence"]  # returned, not stored
+        return Fact(saved)
 
     def _agent_work(self, text) -> Optional[str]:
         """Why ``text`` can't certify anything because an agent may have written it, or None."""
@@ -220,7 +231,7 @@ class Engine:
         return None
 
     def _ground(self, quote: str, path: str, kind: Optional[str], page: Optional[int] = None,
-                line: Optional[int] = None, check_work: bool = True) -> Grounding:
+                line: Optional[int] = None, check_work: bool = True, claim: Optional[str] = None) -> Grounding:
         path = canonical(path)
         fields: Dict[str, Any] = {"quote": quote, "source_path": path}
         try:
@@ -241,6 +252,10 @@ class Engine:
         near = {"page": page} if page else ({"line_start": line} if line else None)
         spans = find_quote(text, quote, near=near, hay=hay)
         if not spans:
+            if self.claim_judge is not None:
+                near_miss = closest_sentence(text, quote)
+                if near_miss:
+                    fields["closest_sentence"] = near_miss
             return Grounding(False, "quote not found in the source", fields)
         if check_work:
             why = self._agent_work(text)
@@ -258,17 +273,57 @@ class Engine:
             reason = f"quote is on page {loc['page']}, not page {page}"
         if line and loc.get("line_start") and loc["line_start"] != line:
             reason = f"quote starts on line {loc['line_start']}, not line {line}"
+        if claim:
+            contradicted = self._check_claim(claim, text.text, start, end, fields, k)
+            if contradicted:
+                return Grounding(False, contradicted, fields)
         return Grounding(True, reason, fields)
 
+    def _check_claim(self, claim: str, source_text: str, start: int, end: int,
+                     fields: Dict[str, Any], kind: Optional[str] = None) -> Optional[str]:
+        """Compare the claim with its quote. Returns why the claim is refused, or None.
+
+        The word-level differences are always kept. The judge, when on, reads
+        the paragraph around the quote and refuses a claim it contradicts.
+        """
+        paragraph = paragraph_around(source_text, start, end)
+        diffs = differences(claim, paragraph)
+        fields["differences"] = diffs["differences"] or None
+        fields["claim_check"] = None
+        judge = self.claim_judge
+        if judge is None:
+            return None
+        if kind == CODE:
+            fields["claim_check"] = {"model": judge.model_name, "skipped": "the model reads prose, not code"}
+            return None
+        if not mostly_latin(claim):
+            fields["claim_check"] = {"model": judge.model_name, "skipped": "claim is not mostly in Latin script"}
+            return None
+        entail, contra = judge.scores([(paragraph, claim)])[0]
+        fields["claim_check"] = {"model": judge.model_name, "contradiction": round(contra, 4),
+                                 "entailment": round(entail, 4)}
+        if contra < judge.threshold:
+            return None
+        fields["contradicted"] = True
+        why = f"the source contradicts this claim ({contra:.2f})"
+        return why + (": " + describe(diffs["differences"]) if diffs["differences"] else "")
+
     def check(self, quote: str, source: str, *, kind: Optional[str] = None, page: Optional[int] = None,
-              line: Optional[int] = None) -> Dict[str, Any]:
+              line: Optional[int] = None, claim: Optional[str] = None) -> Dict[str, Any]:
         """Would this quote certify a fact right now? Runs every rule of the gate and saves nothing.
 
-        This is what the draft check and the PR claim check call for each claim.
+        With ``claim``, the claim is also compared with the quote: ``differences``
+        lists where they differ, and with the claim check on, ``contradicted``
+        says the source contradicts the claim.
         """
-        g = self._ground(quote, source, kind, page=page, line=line)
+        g = self._ground(quote, source, kind, page=page, line=line, claim=claim)
         out: Dict[str, Any] = {"found": g.ok, "reason": g.reason, "source_kind": g.fields.get("source_kind"),
                                "source_path": g.fields.get("source_path")}
+        for key in ("differences", "claim_check", "closest_sentence"):
+            if g.fields.get(key):
+                out[key] = g.fields[key]
+        if g.fields.get("contradicted"):
+            out["contradicted"] = True
         if g.ok:
             out["location"] = Fact({**g.fields, "id": "", "state": CERTIFIED, "text": ""}).location
             for key in ("page", "page_end", "line_start", "line_end"):
@@ -311,15 +366,18 @@ class Engine:
         # A quote that moved inside a file stays Certified; a stale fact coming back
         # goes through the agent-work rule, so an agent can't write the words back.
         g = self._ground(row["quote"] or "", row["source_path"], row["source_kind"],
-                         page=row.get("page"), line=row.get("line_start"), check_work=(was != CERTIFIED))
+                         page=row.get("page"), line=row.get("line_start"), check_work=(was != CERTIFIED),
+                         claim=row["text"])
         now = time.time()
         if g.ok:
             changes = {k: g.fields.get(k) for k in ("source_version", "span_start", "span_end", "page",
-                                                     "page_end", "line_start", "line_end")}
+                                                     "page_end", "line_start", "line_end", "differences",
+                                                     "claim_check")}
             changes.update({"state": CERTIFIED, "scope": SHARED, "reason": None, "checked_at": now})
             same_place = changes["span_start"] == row["span_start"] and changes["span_end"] == row["span_end"]
             if was == CERTIFIED and same_place:
-                if changes["source_version"] == row["source_version"]:
+                if changes["source_version"] == row["source_version"] and \
+                        changes["claim_check"] == row.get("claim_check"):
                     self.store.touch(row["id"], now)
                 else:  # the file changed elsewhere; the quote didn't move, so no event
                     changes["seal"] = self.store.seal_for({**row, **changes})
@@ -331,8 +389,10 @@ class Engine:
                               detail={"location": Fact({**row, **changes}).location})
             return outcome
         if was == CERTIFIED:
-            self.store.update(row["id"], {"state": STALE, "reason": g.reason, "checked_at": now}, event="stale",
-                              detail={"reason": g.reason})
+            stale = {"state": STALE, "reason": g.reason, "checked_at": now}
+            if g.fields.get("contradicted"):
+                stale.update({k: g.fields.get(k) for k in ("differences", "claim_check")})
+            self.store.update(row["id"], stale, event="stale", detail={"reason": g.reason})
             self._flag_children([row["id"]])
             return "stale"
         return "stale"
@@ -382,7 +442,7 @@ class Engine:
             g = None
             if row.get("quote") and row.get("source_path"):
                 g = self._ground(row["quote"], row["source_path"], row.get("source_kind"),
-                                 page=row.get("page"), line=row.get("line_start"))
+                                 page=row.get("page"), line=row.get("line_start"), claim=row["text"])
             if g is not None and g.ok:
                 changes = dict(g.fields)
                 changes.update({"state": CERTIFIED, "scope": SHARED, "reason": g.reason, "checked_at": time.time()})
