@@ -110,12 +110,6 @@ engine:
   trusted_roots: []       # if set, only indexed documents under these folders count
   min_quote_words: 4
   mcp_writes: false       # let MCP apps save facts and keep a whiteboard (or: citefind mcp --allow-facts)
-  # Claim check: every fact records where its claim's words differ from its
-  # source's. "contradiction" also keeps a fact a draft when a model finds the
-  # source contradicts it (pip install "citefind[claim-check]", about 1.7 GB).
-  claim_check: off
-  # claim_check_model: MoritzLaurer/DeBERTa-v3-large-mnli-fever-anli-ling-wanli
-  # claim_check_threshold: 0.5   # contradiction probability at which a fact stays a draft
 
 llm:
   # Optional: name clusters in the visualization with a local Ollama model.
