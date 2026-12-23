@@ -131,6 +131,46 @@ and watched again next time.
 Settings (`watch:` in config.yaml): `enabled`, `debounce_seconds`,
 `rescan_minutes`, `use_polling`. `CITEFIND_WATCH_ENABLED=1` turns it on.
 
+## Fact Engine (`citefind/engine/`)
+
+Certified facts for people and agents: a fact is Certified only when Citefind
+finds its quote in a trusted source. The full design is in
+[ENGINE.md](ENGINE.md); this is how the parts fit.
+
+```
+save(text, quote, source) ─┐                 check_claims (MCP), Library, CLI
+                           ▼
+   sources.py   DocumentSource (text rebuilt from catalog.db, with pages)
+                CodeSource     (files under engine.code_roots, with lines)
+                           ▼
+   normalize.py + locate.py   normalise both sides (case, ligatures, quote marks,
+                              dashes, hyphen breaks) → exact match on word boundaries
+                              miss + claim check on → closest sentence returned
+                           ▼
+   core.py      gate: quote length, trusted source, agent-work rule, fingerprint
+                           ▼
+   claimcheck.py  differences: claim lined up with the quote's sentences
+                  (always on, no model)
+                  ClaimJudge: NLI model, contradiction ≥ threshold → draft
+                  (engine.claim_check: contradiction, citefind[claim-check])
+                           ▼
+   store.py     facts.db (schema 2): facts with differences and claim_check,
+                parents, events, tasks; sealed Certified rows
+                           ▼
+   query.py / library.py   Django-style filters, whiteboards, check on read
+```
+
+- **Check on read:** every Certified fact is checked against its source's
+  version before it is returned; a changed source is searched again, and the
+  claim check runs again on the new surroundings.
+- **Claim check:** off by default. The differences need no model and never
+  block. The model (DeBERTa-v3-large NLI, about 1.7 GB) runs once for each
+  Certified save, skips code and claims mostly outside Latin script, and
+  keeps a contradicted claim a draft with the swapped words in its reason.
+- **Settings** (`engine:` in config.yaml): `code_roots`, `trusted_roots`,
+  `min_quote_words`, `mcp_writes`, `claim_check`, `claim_check_model`,
+  `claim_check_threshold`.
+
 ## Using Citefind as a Component
 
 Citefind is meant to be the file layer that other tools, agents or an "AI

@@ -72,6 +72,14 @@ Install [Ollama](https://ollama.com), pull a small model
 (`ollama pull llama3.2:3b`), `pip install "citefind[ai-labels]"` and set
 `llm.use_ollama: true` in your config.
 
+## Optional: the claim check for facts
+
+`pip install "citefind[claim-check]"` adds the model that keeps a fact a draft
+when its source contradicts it (transformers and PyTorch, plus about 1.7 GB the
+first time it runs, cached by Hugging Face). Turn it on with
+`engine.claim_check: contradiction` in your config. See
+[ENGINE.md](ENGINE.md).
+
 ## Uninstall
 
 Delete the checkout (or `~/.citefind/app` if you used `install.sh`), the

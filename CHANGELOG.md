@@ -7,6 +7,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+A found quote now has to say what the claim says. Every fact records where
+its claim's words differ from its source's, an optional model keeps a claim
+the source contradicts from being Certified, and true quotes no longer miss
+because of quote marks. Found by the Citefind benchmark pilot: a quote check
+alone let a claim naming "2015-16" pass with a quote that says "2016-17".
+
+### Added
+
+- `differences` on every fact: where the claim says something the sentences
+  around its quote have nowhere, such as `{"claim": "evening coffee",
+  "source": "morning tea"}`. Needs no model and never blocks a fact.
+  `Library().facts.filter(differences__isnull=False)` finds them.
+- Optional claim check, `engine.claim_check: contradiction` (off by default,
+  `pip install "citefind[claim-check]"`, about 1.7 GB on first use). An NLI
+  model reads the quote's sentence with one on each side, and a claim it
+  contradicts (`engine.claim_check_threshold`, 0.5) stays a draft with the
+  swapped words in its reason. It runs again when a quote moves and at the
+  end of a task. Code and claims mostly outside Latin script skip it. New
+  settings `engine.claim_check`, `engine.claim_check_model` and
+  `engine.claim_check_threshold`.
+- With the claim check on, a quote that isn't found comes back with the
+  source's closest sentence (`closest_sentence`), so an agent can quote the
+  real words.
+- `check_claims` reports `contradicted`, and returns `differences`,
+  `claim_check` and `closest_sentence`; `save_fact` explains them.
+
+### Changed
+
+- In documents, single and double quote marks match each other, so a quote
+  copied as `the series '24'` is found in a source that says `the series "24"`.
+  Agents that write JSON swap them. Code keeps them apart.
+- `facts.db` moves to schema 2 with two new columns, `differences` and
+  `claim_check`. Older files gain them when Citefind opens them; nothing
+  needs re-indexing.
+- The draft check and the PR claim check, listed for 2.3 in docs/ENGINE.md,
+  are moved to a later release.
+
 ## [2.2.0] - 2026-12-21
 
 The fact engine: agents and people can save facts that are Certified only
