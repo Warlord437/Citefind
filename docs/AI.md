@@ -25,7 +25,7 @@ gets the fact engine's write tools:
 | Tool | What it does |
 | --- | --- |
 | `save_fact` | Saves a fact. It is Certified only when its quote is found word for word in a trusted source (and, with the claim check on, the source doesn't contradict it); otherwise it is a draft with the reason. The reply carries `differences`, and `closest_sentence` for a missed quote when the check is on |
-| `note` | A rough note on the session's whiteboard, which other agents don't see |
+| `note` | A rough note on the session's whiteboard, which other agents don't see unless its quote is found, which Certifies and shares it |
 | `read_whiteboard` | The session's drafts |
 | `end_task` | Certifies the drafts whose quote is now found, archives the rest, and starts a new task |
 | `recheck_source` | Checks every fact that quotes a file again, after it changed |

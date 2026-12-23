@@ -4,10 +4,11 @@ Read tools (always on):
 
 * ``check_claims``: for each claim with a quote and a source, say whether the
   quote is in the source right now and where, and where the claim's words
-  differ from the quote's. With ``engine.claim_check`` on, also whether the
+  differ from the quote and the sentences around it. With ``engine.claim_check`` on, also whether the
   source contradicts the claim. It saves nothing.
 * ``search_facts`` and ``get_fact``: read Certified facts (checked on read)
-  and the agent's own drafts.
+  and stale or archived ones. The session's own drafts are on
+  ``read_whiteboard``.
 
 Write tools (only with ``citefind mcp --allow-facts`` or ``engine.mcp_writes:
 true``): ``save_fact``, ``note``, ``read_whiteboard``, ``end_task`` and
@@ -149,10 +150,10 @@ class EngineSession:
         backed = sum(1 for r in results if r.get("status") == "backed")
         return {"backed": backed, "total": len(results), "results": results,
                 "note": "backed means the quote is in the source now; differences lists where the claim's words "
-                        "differ from the quote's, and word_overlap is a hint about how much of the claim the quote "
+                        "differ from the quote and the sentences around it, and word_overlap is a hint about how much of the claim the quote "
                         "covers. Neither proves the quote supports the claim. contradicted means the claim check "
-                        "found that the source says otherwise. closest_sentence, when a quote is not found, is a "
-                        "sentence to read, not proof. " + DATA_NOTE}
+                        "found that the source says otherwise. closest_sentence, when a quote is not found and the "
+                        "claim check is on, is a sentence to read, not proof. " + DATA_NOTE}
 
     def search_facts(self, text: str = "", source_under: str = "", state: str = "certified", tags: str = "",
                      agent: str = "", limit: int = 20) -> Dict[str, Any]:
@@ -251,10 +252,10 @@ def register(server, config: Dict[str, Any], agent: str, writes: bool, library=N
         line), "contradicted" when the user turned on the claim check and the source says otherwise,
         "not_backed" with the reason (quote not found, too short, file not trusted, file changed during
         agent work) or "unsupported" when no quote was given. Nothing is saved. differences lists where
-        the claim's words differ from the quote's, such as {"claim": "evening coffee", "source":
+        the claim's words differ from the quote and the sentences around it, such as {"claim": "evening coffee", "source":
         "morning tea"}: fix those words before you state the claim. A backed quote proves the words exist,
         not that they support the claim: read word_overlap as a hint only. closest_sentence, when a quote
-        isn't found, is the file's nearest sentence to read, not proof.
+        isn't found and the claim check is on, is the file's nearest sentence to read, not proof.
         """
         return session.check_claims(claims)
 
@@ -300,7 +301,7 @@ def register(server, config: Dict[str, Any], agent: str, writes: bool, library=N
         @server.tool()
         def note(text: str, quote: str = "", source: str = "") -> Dict[str, Any]:
             """Write a rough note on this session's whiteboard: a hunch, a plan or a half-checked idea.
-            Other agents don't see it. With a quote and source that Citefind finds, it is Certified
+            Other agents don't see it unless its quote is found. With a quote and source that Citefind finds, it is Certified
             straight away; end_task sorts the rest."""
             return session.save_fact(text, quote, source)
 

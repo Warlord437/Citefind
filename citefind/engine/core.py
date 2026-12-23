@@ -299,9 +299,16 @@ class Engine:
         if kind == CODE:
             fields["claim_check"] = {"model": judge.model_name, "skipped": "the model reads prose, not code"}
             return None
-        if not mostly_latin(claim):
-            fields["claim_check"] = {"model": judge.model_name, "skipped": "claim is not mostly in Latin script"}
+        claim_latin, source_latin = mostly_latin(claim), mostly_latin(paragraph)
+        if not claim_latin and not source_latin:
+            fields["claim_check"] = {"model": judge.model_name,
+                                     "skipped": "claim and source are not mostly in Latin script"}
             return None
+        if claim_latin != source_latin:
+            fields["claim_check"] = {"model": judge.model_name,
+                                     "skipped": "claim and source are in different scripts"}
+            return ("the claim check can't compare a claim and a source in different scripts; "
+                    "write the claim in the source's language")
         entail, contra = judge.scores([(paragraph, claim)])[0]
         fields["claim_check"] = {"model": judge.model_name, "contradiction": round(contra, 4),
                                  "entailment": round(entail, 4)}

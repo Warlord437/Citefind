@@ -15,9 +15,12 @@ Thomas Warburton. Two parts deal with that.
   similarity score would not do: "evening coffee" and "morning tea" are close
   in meaning (both drinks at a time of day) but say different things.
 
-The judge needs ``pip install "citefind[claim-check]"`` (transformers and
-torch) and downloads its model on first use. The model is English, so claims
-mostly in other scripts skip the judge and go through the quote check alone.
+The judge needs ``pip install "citefind[claim-check]"`` (the tokenizer
+packages its model needs) and downloads its model on first use. The model
+reads English, and other languages in Latin script less well. When the claim
+and its source are both mostly in another script, the judge is skipped and
+the quote check alone decides. When only one of them is, the model can't
+compare them, so the fact stays a draft.
 """
 
 from __future__ import annotations
@@ -51,10 +54,15 @@ def differences(claim: str, source: str) -> Dict[str, Any]:
     ``{"claim": "in 2009", "source": ""}`` for words only the claim has.
     Words only the source has are left out: a quote is often longer than the
     claim. A claim word counts only when the source has it nowhere, so a claim
-    that puts the source's words in another order shows nothing. When less
-    than half the claim's words line up with the source, the claim is a
-    rewording, a word-level comparison means little, and ``reworded`` is true
-    with no differences.
+    that puts the source's words in another order shows nothing.
+
+    A swap is paired with the source's words only where it sits between words
+    that line up; at the claim's start or end the source side keeps as many
+    words as the claim side has. When less than half the claim's words line
+    up with the source, the claim is a rewording and ``reworded`` is true. Its
+    swaps between lined-up words are still paired, so a swapped detail stays
+    visible however much text is added around it, and its other new words are
+    listed as words only the claim has.
     """
     c, s = _tokens(claim), _tokens(source)
     if not c or not s:
@@ -63,8 +71,7 @@ def differences(claim: str, source: str) -> Dict[str, Any]:
     sl = [w.lower() for w in s]
     matcher = difflib.SequenceMatcher(None, cl, sl, autojunk=False)
     matched = sum(b.size for b in matcher.get_matching_blocks())
-    if matched / len(cl) < 0.5:
-        return {"differences": [], "reworded": True}
+    reworded = matched / len(cl) < 0.5
     present = set(sl)
 
     def new_words(words: Sequence[str]) -> bool:
@@ -72,11 +79,19 @@ def differences(claim: str, source: str) -> Dict[str, Any]:
 
     out: List[Dict[str, str]] = []
     for op, i1, i2, j1, j2 in matcher.get_opcodes():
-        if op == "replace" and new_words(c[i1:i2]):
-            out.append({"claim": " ".join(c[i1:i2]), "source": " ".join(s[j1:j2])})
-        elif op == "delete" and new_words(c[i1:i2]):
-            out.append({"claim": " ".join(c[i1:i2]), "source": ""})
-    return {"differences": out[:MAX_DIFFERENCES], "reworded": False}
+        if op not in ("replace", "delete") or not new_words(c[i1:i2]):
+            continue
+        src = s[j1:j2] if op == "replace" else []
+        if src and (i1 == 0 or i2 == len(c)):
+            # At an edge the source side has nothing to stop it, so it would run on.
+            if reworded:
+                src = []
+            elif i1 == 0 and i2 < len(c):
+                src = src[-(i2 - i1):]
+            else:
+                src = src[:i2 - i1]
+        out.append({"claim": " ".join(c[i1:i2]), "source": " ".join(src)})
+    return {"differences": out[:MAX_DIFFERENCES], "reworded": reworded}
 
 
 def describe(diffs: Sequence[Dict[str, str]]) -> str:
@@ -130,8 +145,45 @@ def mostly_latin(text: str) -> bool:
     return sum(1 for ch in letters if ord(ch) < 0x250 or 0x1E00 <= ord(ch) <= 0x1EFF) / len(letters) >= 0.5
 
 
+_EXTRA_MODULES = ("transformers", "torch", "sentencepiece", "google.protobuf")
+
+
 def available() -> bool:
-    return all(importlib.util.find_spec(m) is not None for m in ("transformers", "torch"))
+    """True when the packages of ``citefind[claim-check]`` are installed.
+
+    The base install already brings transformers and torch (through
+    sentence-transformers); the extra adds what the model's tokenizer needs.
+    """
+    for name in _EXTRA_MODULES:
+        try:
+            if importlib.util.find_spec(name) is None:
+                return False
+        except (ImportError, ValueError):
+            return False
+    return True
+
+
+_ON = ("on", "true", "yes", "1", "contradiction")
+_OFF = ("off", "false", "no", "0", "none", "")
+
+
+def claim_check_mode(value: Any) -> str:
+    """``engine.claim_check`` as ``"off"`` or ``"contradiction"``.
+
+    YAML reads ``on`` and ``off`` as true and false, so those, and the words
+    for them, are accepted. Anything else raises ``ValueError`` naming what
+    was written.
+    """
+    if value is None or value is False:
+        return "off"
+    if value is True:
+        return "contradiction"
+    word = str(value).strip().lower()
+    if word in _OFF:
+        return "off"
+    if word in _ON:
+        return "contradiction"
+    raise ValueError(f"engine.claim_check must be off or contradiction (on also works), not {value!r}")
 
 
 class ClaimJudge:
@@ -171,11 +223,8 @@ class ClaimJudge:
 
 def judge_from_config(engine_config: Dict[str, Any]) -> Optional[ClaimJudge]:
     """The configured judge, or None when ``engine.claim_check`` is off."""
-    mode = str(engine_config.get("claim_check") or "off").strip().lower()
-    if mode in ("off", "false", "no", "0", "none"):
+    if claim_check_mode(engine_config.get("claim_check")) == "off":
         return None
-    if mode not in MODES:
-        raise ValueError(f"engine.claim_check must be one of {', '.join(MODES)}, not {mode!r}")
     if not available():
         raise RuntimeError('engine.claim_check is on, but its model needs extra packages: '
                            'pip install "citefind[claim-check]"')

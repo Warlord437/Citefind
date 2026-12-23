@@ -149,7 +149,7 @@ A fact is one row in `facts`. The fields fall into six groups.
 - **The evidence:** `quote` is the exact words that back the claim. `source_kind` says which adapter reads it (`document` or `code`) and `source_path` says which file.
 - **The fingerprint:** `source_version` is the version of the source when the quote was last found. For a document it is the hash of the extracted text that the indexer stored; for code it is the SHA-256 of the file's bytes. `span_start` and `span_end` are the quote's character positions in that text. Together they say exactly which words, in exactly which version, back the fact.
 - **The human location:** `page` and `page_end` for documents, `line_start` and `line_end` for code. These are what a person reads: "client.py:7" or "retina-paper.pdf, p. 5".
-- **The claim check:** `differences` lists where the claim says something its quote's sentences don't, such as `[{"claim": "evening coffee", "source": "morning tea"}]`, or is empty. `claim_check` holds the model's name and its contradiction score when the optional check is on, or why it was skipped.
+- **The claim check:** `differences` lists where the claim says something its quote's sentences don't, such as `[{"claim": "evening coffee", "source": "morning tea"}]`, or is null when there are none. `claim_check` holds the model's name and its contradiction and entailment scores when the optional check is on, or why it was skipped.
 - **The status:** `state` is one of draft, certified, stale or archived. `scope` says who can see it: `shared` for Certified facts, `task` for drafts on a task's whiteboard, `agent` for drafts saved outside a task. `reason` says, in words, why a fact is not Certified ("quote not found in the source") or what was corrected ("quote is on page 5, not page 2"). `needs_review` is set when a fact this one was built from went stale. `checked_at` is the last time the fact was checked against its source.
 
 Three small tables sit beside it:
@@ -210,8 +210,8 @@ This is the write path, `Library.save(...)`, step by step.
 9. **Agent-work rule.** If the source file changed while any task was open, the fact stays a draft (rule 4), whichever task it is saved under, or none. This stops an agent from writing a file and then quoting it to make its own claim look sourced, including by switching to a new task id or leaving the task out. The change time is the file's inode change time (ctime), which `os.utime` can't set back, so backdating a file doesn't hide the change. When the engine can't tell when a source changed (a document whose file is gone from disk) and a task is open, it refuses rather than guesses. A person editing files while no task is open is not affected; once agent work is over, any later edit by a person makes the file a usable source again.
 10. **Locate and fingerprint.** The match's original span becomes a page range or a line range. The version, span start and span end are stored.
 11. **Correct a wrong hint.** If you said page 2 and the quote is on page 5, the fact is still Certified, the real page is stored, and `reason` says so.
-12. **Differences.** The claim is lined up word by word with the sentences around the quote, and the places where the claim says something those sentences have nowhere are kept in `differences`. "She drinks evening coffee before work" against "Every day she drinks morning tea before work" gives `claim says "evening coffee", source says "morning tea"`. Words only the source has, and the source's words in another order, show nothing. When less than half the claim lines up, the claim is a rewording and no word-level differences are kept. This needs no model and never blocks a fact: it shows a person or an agent what to look at.
-13. **Claim check (optional).** With `engine.claim_check: contradiction`, a natural language inference model reads the quote's sentence with one sentence on each side and the claim, and gives the probability that both can't be true. At `engine.claim_check_threshold` (0.5) or more, the fact stays a draft, and the reason names the differences: "the source contradicts this claim (0.99): claim says "evening coffee", source says "morning tea"". A similarity score would not do this: "evening coffee" and "morning tea" are close in meaning, both drinks at a time of day, but they say different things. Code files, and claims mostly outside Latin script, skip the model, because it reads English prose; `claim_check` says so. Prose files under a code root are not code, so the model reads them.
+12. **Differences.** The claim is lined up word by word with the sentences around the quote, and the places where the claim says something those sentences have nowhere are kept in `differences`. "She drinks evening coffee before work" against "Every day she drinks morning tea before work" gives `claim says "evening coffee", source says "morning tea"`. Words only the source has, and the source's words in another order, show nothing. A swap between words that line up is paired with the source's words; at the start or end of the claim, the source side keeps as many words as the claim side has. When less than half the claim lines up, the claim is a rewording: swaps between lined-up words are still paired, so extra text around a swapped detail can't hide it, and its other new words are listed as words only the claim has. This needs no model and never blocks a fact: it shows a person or an agent what to look at.
+13. **Claim check (optional).** With `engine.claim_check: contradiction`, a natural language inference model reads the quote's sentence with one sentence on each side and the claim, and gives the probability that both can't be true. At `engine.claim_check_threshold` (0.5) or more, the fact stays a draft, and the reason names the differences: "the source contradicts this claim (0.99): claim says "evening coffee", source says "morning tea"". A similarity score would not do this: "evening coffee" and "morning tea" are close in meaning, both drinks at a time of day, but they say different things. Code files skip the model, because it reads English prose; so do claims whose claim and source are both mostly outside Latin script, which go through the quote check alone. A claim in one script quoted from a source in another stays a draft, because the model can't compare them. `claim_check` says which. Prose files under a code root are not code, so the model reads them.
 14. **Closest sentence.** With the claim check on, a quote that isn't found comes back with the source's sentence that shares the most of its meaningful words (half or more), so an agent can quote the real words and save again. The claim is then checked against them. It is not offered with the check off, because a real sentence could then certify a claim it doesn't support.
 15. **Write.** A Certified fact gets scope `shared` and a "certified" event; a draft gets scope `task` or `agent` and a "drafted" event with its reason. Parent links are written in the same transaction.
 
@@ -244,7 +244,7 @@ sequenceDiagram
             else version changed or file gone
                 E->>A: read(path) and find the quote again
                 alt quote still there and claim not contradicted
-                    E->>S: new version, span, page or line, differences, event 'moved'
+                    E->>S: new version, span, page or line, differences, event 'moved' if it moved
                 else quote gone, or claim check says contradicted
                     E->>S: state stale, reason, event 'stale'
                     E->>S: mark children needs_review, event 'parent_changed'
@@ -264,7 +264,7 @@ Every Certified fact is checked before anyone sees it, whether it is fetched by 
 3. For each Certified row it asks the row's adapter for the source's current version. This is cheap: for a document it is one row from `catalog.db`, for code it is one hash of one file.
 4. **Same version:** nothing could have changed, so `checked_at` is updated and the fact is returned as it is.
 5. **Different version, or the file is gone:** the adapter reads the source again and the locator looks for the quote again.
-   - **Found:** the fact stays Certified. Its version, span and page or line are updated, and a "moved" event records the new location. This is what happens when someone adds a paragraph above the quoted sentence, or a line above the quoted code. The differences are worked out again, and with the claim check on the model reads the new surroundings; if it now finds the claim contradicted, the fact turns stale with that reason.
+   - **Found:** the fact stays Certified. Its version, span and page or line are updated, and if the quote is at a new place a "moved" event records it; if it is where it was, no event is written. This is what happens when someone adds a paragraph above the quoted sentence, or a line above the quoted code. The differences are worked out again, and with the claim check on the model reads the new surroundings; if it now finds the claim contradicted, the fact turns stale with that reason.
    - **Not found:** the fact turns stale, with the reason, and a "stale" event. Every fact built on it, and every fact built on those, is marked `needs_review` with a "parent_changed" event.
 6. **The query keeps its word.** A query for Certified facts remembers that it asked for Certified facts, so a row that turned stale while being checked is dropped from the result instead of being returned under the wrong label.
 
@@ -315,7 +315,7 @@ stateDiagram-v2
     draft --> certified: end of task, quote now found
     draft --> archived: end of task, no quote found
     certified --> certified: source changed, quote moved
-    certified --> stale: source changed, quote gone
+    certified --> stale: source changed, quote gone or claim contradicted
     stale --> certified: words come back
     certified --> archived: archived by request
     stale --> archived: archived by request
@@ -324,7 +324,7 @@ stateDiagram-v2
 
 - **draft:** saved without a quote that the gate found. Visible only on its task's whiteboard (scope `task`) or to the agent that wrote it (scope `agent`). Never served as Certified.
 - **certified:** the gate found the quote in a trusted source and stored the fingerprint. Visible to everyone (scope `shared`). Stays Certified as long as its words are in its source, even if they move.
-- **stale:** was Certified, then its words disappeared from its source. Still visible, clearly marked, with the reason. It comes back to Certified on its own if the words return.
+- **stale:** was Certified, then its words disappeared from its source, or, with the claim check on, the source around them came to contradict the claim. Still visible, clearly marked, with the reason. It comes back to Certified on its own if the words return.
 - **archived:** a draft left over at the end of its task, or any fact archived by request. Kept, with its history, but out of the way.
 
 ## 7. The whiteboard and the end of a task
@@ -400,7 +400,7 @@ Queries use Django's style: `field__lookup=value`.
 7. Every Certified row is checked as in section 4, and rows that left the asked-for states are dropped. `count()` checks too, so it always agrees with iterating. `.checked(False)` skips the check for bulk exports; rows read that way come back with `verified` False and `.certified` False, because nobody checked them. Negative indexes raise `QueryError` (use `order_by("-created")` instead), and a slice of a slice stays inside the first slice.
 8. The caller gets `Fact` objects, which carry the fields above, a readable `location`, and `lib.history(fact.id)` for the event log.
 
-Fields you can filter on: `id, text, state, scope, agent, task, quote, reason, source__kind, source__path, source__version, page, line, line_start, line_end, needs_review, created, updated, checked, tags`.
+Fields you can filter on: `id, text, state, scope, agent, task, quote, reason, source__kind, source__path, source__version, page, line, line_start, line_end, needs_review, created, updated, checked, tags, differences`.
 
 ## 9. The two checkers on the shared engine (planned)
 
@@ -513,7 +513,8 @@ engine:
   code_roots: ["~/code/my-repo"]   # repositories whose files can back facts
   trusted_roots: []                 # if set, only indexed documents under these folders count
   min_quote_words: 4
-  claim_check: off                  # off, or contradiction (pip install "citefind[claim-check]")
+  mcp_writes: false                 # true lets MCP agents save facts without --allow-facts
+  claim_check: off                  # off, or contradiction (on also works; pip install "citefind[claim-check]")
   claim_check_model: MoritzLaurer/DeBERTa-v3-large-mnli-fever-anli-ling-wanli
   claim_check_threshold: 0.5        # contradiction probability at which a fact stays a draft
 paths:
@@ -523,7 +524,7 @@ paths:
 ## Limits
 
 - **A true quote can back a wrong claim.** Matching proves the words exist, not that they support the claim. `differences` shows where the claim's words depart from the source's, and the optional claim check blocks a claim the source contradicts. With the check off, a swapped detail is Certified with its differences shown. With it on, a claim that only adds something the source never says is not a contradiction, so it passes; and the model can be wrong, so a vague but true claim is now and then kept a draft, with its reason.
-- **The claim check is a model.** It downloads about 1.7 GB with PyTorch on first use and runs once for each Certified save. It reads English prose: code, and claims mostly in other scripts, go through the quote check alone.
+- **The claim check is a model.** It downloads about 1.7 GB on first use and runs on every found quote: on save, in check_claims, on re-check and at the end of a task. It reads English prose: code, and claims whose claim and source are both mostly in other scripts, go through the quote check alone, and a claim in another script than its source stays a draft.
 - **Poison inside a trusted folder passes.** If false text sits in a file you trust, quoting it certifies it. `trusted_roots` and `code_roots` decide what counts.
 - **Agents that can write to a trusted folder before any task opens can still plant text.** Rule 4 only knows about agent work that happens inside a task. Keep trusted folders to ones agents can't write to. The engine's MCP tools open a task for each agent session that may save facts, so those agents can't work outside one.
 - **Windows has no inode change time**, so rule 4 there falls back to the file's modification time, which a program can set. Filesystems with coarse timestamps (FAT, some network shares) also blur the edges of a task.
@@ -535,10 +536,10 @@ paths:
 
 | Piece | Status |
 | --- | --- |
-| Sources for documents and code, normalisation, quote finder | This pull request |
-| Gate, rules 1 to 5, check on read, re-check on change, lineage, end of task | This pull request |
-| Fact store with history, Django-style queries, `Library` and `Whiteboard` | This pull request |
-| Watcher hook and MCP tools (`check_claims`, `search_facts`, `get_fact`; with `--allow-facts` also `save_fact`, `note`, `read_whiteboard`, `end_task`, `recheck_source`) | Done |
+| Sources for documents and code, normalisation, quote finder | 2.2.0 |
+| Gate, rules 1 to 6 (sealed rows), check on read, re-check on change, lineage, end of task | 2.2.0 |
+| Fact store with history, Django-style queries, `Library` and `Whiteboard` | 2.2.0 |
+| Watcher hook and MCP tools (`check_claims`, `search_facts`, `get_fact`; with `--allow-facts` also `save_fact`, `note`, `read_whiteboard`, `end_task`, `recheck_source`) | 2.2.0 |
 | CLI commands for facts | Next |
 | Quote marks: ' and " match in documents | 2.3.0 |
 | Differences on every fact; optional claim check; closest sentence on a miss | 2.3.0 |

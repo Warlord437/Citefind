@@ -1,3 +1,4 @@
+import copy
 from pathlib import Path
 
 import pytest
@@ -67,3 +68,14 @@ def test_example_config_is_valid(tmp_path):
         if isinstance(values, dict):
             for key in values:
                 assert key in DEFAULT[section], f"unknown key {section}.{key}"
+
+
+@pytest.mark.parametrize("engine, ok", [
+    ({"claim_check": True}, True), ({"claim_check": "contradiction"}, True), ({"claim_check": "off"}, True),
+    ({"claim_check": "contradction"}, False), ({"claim_check_threshold": 0}, False),
+    ({"claim_check_threshold": "high"}, False), ({"claim_check_threshold": 0.7}, True),
+])
+def test_claim_check_settings_are_checked_when_the_config_loads(engine, ok):
+    config = copy.deepcopy(DEFAULT)
+    config["engine"].update(engine)
+    assert validate_config(config) is ok
