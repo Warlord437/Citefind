@@ -165,6 +165,11 @@ DEFAULT: Dict[str, Any] = {
         "trusted_roots": [],  # if set, only indexed documents under these folders count
         "min_quote_words": 4,
         "mcp_writes": False,  # let MCP apps save facts (same as citefind mcp --allow-facts)
+        # off, or contradiction: a model (pip install "citefind[claim-check]")
+        # keeps a fact a draft when the paragraph around its quote contradicts it.
+        "claim_check": "off",
+        "claim_check_model": "MoritzLaurer/DeBERTa-v3-large-mnli-fever-anli-ling-wanli",
+        "claim_check_threshold": 0.5,
     },
     "llm": {
         "use_ollama": False,

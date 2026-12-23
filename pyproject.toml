@@ -72,6 +72,10 @@ easyocr = ["easyocr>=1.7.0"]
 # The MCP server is now always installed. This empty extra keeps
 # pip install "citefind[mcp]" working for older instructions.
 mcp = []
+# The optional claim check (engine.claim_check: contradiction): an NLI model
+# that keeps a fact a draft when its source contradicts it. Downloads about
+# 1.7 GB on first use.
+claim-check = ["transformers>=4.40", "torch>=2.1", "sentencepiece>=0.1.99", "protobuf>=3.20"]
 dev = ["pytest>=7.4", "httpx>=0.25", "ruff>=0.5"]
 
 [project.scripts]

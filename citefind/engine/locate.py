@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import List, Optional, Tuple
 
 from .normalize import Normalized, is_word_char, normalize, readings
@@ -171,3 +172,44 @@ def quote_problem(kind: Optional[str], quote: str, min_words: int) -> Optional[s
         if len(content) < 2:
             return "quote is mostly common words; it needs at least two words that carry meaning"
     return None
+
+
+_SENTENCE_END = re.compile(r"(?<=[.!?\u3002])\s+|\n\s*\n|\f")
+MAX_SENTENCE_CHARS = 600
+
+
+def closest_sentence(source: SourceText, quote: str) -> Optional[dict]:
+    """The source sentence sharing the most of ``quote``'s meaningful words, if it shares half or more.
+
+    Offered when a quote isn't found, so an agent can quote the real words
+    instead. It is a sentence to read, not proof: with the claim check on, the
+    next save runs the claim against it.
+    """
+
+    want = {w for w in re.findall(r"\w+", quote.lower()) if w not in _STOPWORDS}
+    if len(want) < 2:
+        return None
+    text = source.text or ""
+    best, best_score, pos = None, 0.0, 0
+    for m in list(_SENTENCE_END.finditer(text)) + [None]:
+        end = m.start() if m else len(text)
+        start = pos
+        pos = m.end() if m else len(text)
+        piece = text[start:end]
+        if not piece.strip() or len(piece) > MAX_SENTENCE_CHARS:
+            continue
+        have = set(re.findall(r"\w+", piece.lower()))
+        score = len(want & have) / len(want)
+        if score > best_score:
+            best, best_score = (start, end), score
+    if best is None or best_score < 0.5:
+        return None
+    start, end = best
+    while start < end and text[start].isspace():
+        start += 1
+    out = {"text": " ".join(text[start:end].split()), "share": round(best_score, 2)}
+    loc = source.locate(start, end)
+    for key in ("page", "line_start"):
+        if loc.get(key):
+            out[key] = loc[key]
+    return out

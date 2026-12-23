@@ -25,7 +25,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2  # 2: differences and claim_check columns (2.3.0)
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS facts (
@@ -51,7 +51,9 @@ CREATE TABLE IF NOT EXISTS facts (
     created_at REAL NOT NULL,
     updated_at REAL NOT NULL,
     checked_at REAL,
-    seal TEXT
+    seal TEXT,
+    differences TEXT,
+    claim_check TEXT
 );
 CREATE INDEX IF NOT EXISTS facts_source ON facts(source_path);
 CREATE INDEX IF NOT EXISTS facts_state ON facts(state, scope);
@@ -85,8 +87,9 @@ CREATE TABLE IF NOT EXISTS engine_meta (key TEXT PRIMARY KEY, value TEXT NOT NUL
 COLUMNS = (
     "id", "text", "state", "scope", "agent", "task", "tags", "reason", "quote", "source_kind", "source_path",
     "source_version", "span_start", "span_end", "page", "page_end", "line_start", "line_end", "needs_review",
-    "created_at", "updated_at", "checked_at", "seal",
+    "created_at", "updated_at", "checked_at", "seal", "differences", "claim_check",
 )
+JSON_COLUMNS = ("differences", "claim_check")
 
 
 class FactStore:
@@ -111,11 +114,16 @@ class FactStore:
         cols = {r["name"] for r in self._conn.execute("PRAGMA table_info(facts)")}
         if "seal" not in cols:  # facts.db made before seals existed
             self._conn.execute("ALTER TABLE facts ADD COLUMN seal TEXT")
+        for col in ("differences", "claim_check"):  # facts.db made before 2.3.0
+            if col not in cols:
+                self._conn.execute(f"ALTER TABLE facts ADD COLUMN {col} TEXT")
         if "seen_at" not in {r["name"] for r in self._conn.execute("PRAGMA table_info(tasks)")}:
             self._conn.execute("ALTER TABLE tasks ADD COLUMN seen_at REAL")
         self._key = self._load_key()
         self._conn.execute(
-            "INSERT OR IGNORE INTO engine_meta(key, value) VALUES ('schema_version', ?)", (str(SCHEMA_VERSION),)
+            "INSERT INTO engine_meta(key, value) VALUES ('schema_version', ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value WHERE CAST(value AS INTEGER) < ?",
+            (str(SCHEMA_VERSION), SCHEMA_VERSION)
         )
 
     def _load_key(self) -> bytes:
@@ -182,6 +190,8 @@ class FactStore:
                detail: Optional[Dict[str, Any]] = None) -> None:
         values = {k: row.get(k) for k in COLUMNS}
         values["tags"] = json.dumps(list(row.get("tags") or []))
+        for k in JSON_COLUMNS:
+            values[k] = json.dumps(row[k]) if row.get(k) else None
         values["needs_review"] = int(bool(row.get("needs_review")))
         with self.transaction() as c:
             c.execute(
@@ -198,6 +208,9 @@ class FactStore:
         changes.setdefault("updated_at", time.time())
         if "tags" in changes:
             changes["tags"] = json.dumps(list(changes["tags"] or []))
+        for k in JSON_COLUMNS:
+            if k in changes:
+                changes[k] = json.dumps(changes[k]) if changes[k] else None
         cols = [k for k in changes if k in COLUMNS and k != "id"]
         with self.transaction() as c:
             before = c.execute("SELECT state FROM facts WHERE id = ?", (fact_id,)).fetchone()
@@ -340,5 +353,7 @@ class FactStore:
     def _row(row: sqlite3.Row) -> Dict[str, Any]:
         d = dict(row)
         d["tags"] = json.loads(d.get("tags") or "[]")
+        for k in JSON_COLUMNS:
+            d[k] = json.loads(d[k]) if d.get(k) else None
         d["needs_review"] = bool(d.get("needs_review"))
         return d
