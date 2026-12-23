@@ -11,10 +11,10 @@ _QUOTE_MARKS = "\"'"
 
 
 def normalize_for(kind: Optional[str], text: str) -> Normalized:
-    """Normalisation for a kind of source: code keeps case and its * and backticks."""
+    """Normalisation for a kind of source: code keeps case, its * and backticks, and ' apart from "."""
     if kind == CODE:
         return normalize(text, casefold=False)
-    return normalize(text, markup=True)
+    return normalize(text, markup=True, fold_quotes=True)
 
 
 def clean_quote(kind: Optional[str], quote: str) -> Normalized:

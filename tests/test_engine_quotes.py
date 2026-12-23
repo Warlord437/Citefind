@@ -25,6 +25,8 @@ def setup(config, tmp_path):
         "This gives a new exam-\nple of regeneration in adult zebrafish.\n")
     (docs / "cjk.txt").write_text("東京は日本の首都です。人口は非常に多い。\n")
     (docs / "readme.md").write_text("The cache is **never** shared between users.\n")
+    (docs / "actor.txt").write_text('She became known for playing Kim Bauer in the series "24" and '
+                                    "Darcie in \u201cOld School\u201d before the \u2018House of Wax\u2019 remake.\n")
     pdf_with_pages(docs / "paper.pdf", [
         _filler(1) + ["This provides a new exam-", "ple of regeneration in adult vertebrates."],
         _filler(2),
@@ -33,7 +35,8 @@ def setup(config, tmp_path):
     (docs / "papers2" / "other.txt").write_text("Rats were kept in standard cages for six weeks.\n")
     repo = tmp_path / "repo"
     (repo / "pkg").mkdir(parents=True)
-    (repo / "pkg" / "client.py").write_text("import time\n\nMAX_RETRIES = 3\n\nclass Client:\n    pass\n")
+    (repo / "pkg" / "client.py").write_text("import time\n\nMAX_RETRIES = 3\n\nclass Client:\n    pass\n"
+                                            'GREETING = "hello there friend"\n')
     (repo / "pkg" / "mac.py").write_bytes(b"a = 1\rb = 2\rc = 3\rdef go():\r    return a\r")
     (repo / "pkg" / "legacy.py").write_bytes("# Caf\u00e9 cr\u00e8me br\u00fbl\u00e9e recipe here\n".encode("cp1252"))
     (repo / ".git").mkdir()
@@ -248,3 +251,33 @@ def test_ellipsis_at_the_ends_of_a_quote_is_not_text(setup, config):
     assert not lib.save("x", quote="zebrafish retina ... after injury", source=str(path)).certified
     # In code, "..." is text (Python's Ellipsis).
     assert clean_quote("code", "def handler(event): ...").text.endswith("...")
+
+
+# Quote marks: agents that write JSON swap " for ' --------------------------------------
+@pytest.mark.parametrize("quote", [
+    "known for playing Kim Bauer in the series '24'",
+    'known for playing Kim Bauer in the series "24"',
+    "known for playing Kim Bauer in the series \u201c24\u201d",
+    "Darcie in 'Old School' before the 'House of Wax' remake",
+    'Darcie in "Old School" before the "House of Wax" remake',
+])
+def test_single_and_double_quote_marks_match_each_other_in_documents(setup, quote):
+    lib, docs, _ = setup
+    fact = lib.save("x", quote=quote, source=str(docs / "actor.txt"))
+    assert fact.certified, fact.reason
+
+
+def test_a_folded_quote_is_reported_at_its_real_place(setup):
+    lib, docs, _ = setup
+    path = docs / "actor.txt"
+    fact = lib.save("x", quote="in the series '24' and Darcie", source=str(path))
+    assert fact.certified
+    assert path.read_text()[fact.span_start:fact.span_end] == 'in the series "24" and Darcie'
+
+
+def test_code_keeps_single_and_double_quotes_apart(setup):
+    lib, _, repo = setup
+    path = str(repo / "pkg" / "client.py")
+    assert lib.save("x", quote='GREETING = "hello there friend"', source=path).certified
+    fact = lib.save("x", quote="GREETING = 'hello there friend'", source=path)
+    assert fact.state == DRAFT and "not found" in fact.reason
