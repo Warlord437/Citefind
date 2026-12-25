@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `citefind.open()` for code and agents: `cf.search`, `cf.check(claim,
+  source)`, `cf.task(...)` with checked saves and task-only drafts, and
+  `cf.check_answer(text)`, which checks each sentence of an answer against
+  your files and lists the ones that aren't backed. Importing citefind
+  loads no model. Examples in `examples/`.
+
 - Citefind finds the proof. A source can be named by its path, file name or
   document title ("Title: Evil Con Carne"), and resolves when exactly one
   trusted file fits. With the claim check on, when a quote is missing or
