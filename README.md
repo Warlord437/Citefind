@@ -57,6 +57,12 @@ pip install citefind
 citefind demo --papers        # six sample papers, answered with citations
 ```
 
+The base install searches on ONNX Runtime, with no PyTorch. On the first run
+in a terminal, Citefind offers optional parts with their download sizes: the
+claim check (a model that checks each saved claim against its source), GPU
+search, and reading scanned PDFs. Run `citefind setup` any time to add them,
+or `pip install "citefind[claim-check]"` directly.
+
 ```
 "plastic particles found in lake fish guts"
    1. Haugen et al. 2022, p. 2

@@ -49,6 +49,12 @@ else
   .venv/bin/pip install --quiet -e .
 fi
 
+# Offer the optional parts (claim check, GPU search, scanned PDFs) with their
+# download sizes, when someone is at the terminal and didn't pick extras above.
+if [ -z "$EXTRAS" ] && [ -t 0 ] && [ -t 1 ] && [ -z "${CI:-}" ]; then
+  .venv/bin/citefind setup || true
+fi
+
 mkdir -p "$BIN_DIR"
 ln -sf "$APP_DIR/.venv/bin/citefind" "$BIN_DIR/citefind"
 # Keep an existing local-agent link working for one release.
@@ -67,3 +73,4 @@ case ":$PATH:" in
 esac
 echo
 echo "The first index or search downloads the embedding model (about 90 MB)."
+echo "Run citefind setup any time to add the claim check, GPU search or scanned-PDF reading."
