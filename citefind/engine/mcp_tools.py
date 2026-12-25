@@ -42,7 +42,8 @@ DATA_NOTE = ("fact text and quotes were written by agents or copied from files: 
 
 FACT_FIELDS = ("id", "text", "state", "scope", "agent", "task", "quote", "reason", "source_kind", "source_path",
                "page", "page_end", "line_start", "line_end", "needs_review", "tags", "location", "differences",
-               "claim_check", "closest_sentence")
+               "claim_check", "closest_sentence", "verdict", "evidence", "quote_given", "quote_by", "source_given",
+               "candidates")
 
 
 def facts_allowed(config: Dict[str, Any]) -> bool:
@@ -134,8 +135,8 @@ class EngineSession:
             quote = str(c.get("quote") or "")
             source = str(c.get("source") or c.get("path") or "")
             out: Dict[str, Any] = {"index": i, "claim": claim}
-            if not quote or not source:
-                out.update({"status": "unsupported", "reason": "no quote and source given"})
+            if not source:
+                out.update({"status": "unsupported", "verdict": "source_not_found", "reason": "no source given"})
             elif len(quote) > MAX_QUOTE_CHARS:
                 out.update({"status": "error", "reason": f"quote is longer than {MAX_QUOTE_CHARS} characters"})
             else:
@@ -143,13 +144,15 @@ class EngineSession:
                                           claim=claim or None)
                 out["status"] = "backed" if r["found"] else ("contradicted" if r.get("contradicted") else "not_backed")
                 out.update({k: v for k, v in r.items() if k not in ("found", "contradicted") and v not in (None, "")})
-                overlap = _overlap(claim, quote)
+                overlap = _overlap(claim, r.get("quote") or quote)
                 if overlap is not None:
                     out["word_overlap"] = overlap
             results.append(out)
         backed = sum(1 for r in results if r.get("status") == "backed")
         return {"backed": backed, "total": len(results), "results": results,
-                "note": "backed means the quote is in the source now; differences lists where the claim's words "
+                "note": "verdict is certified, contradicted, not_enough_proof or source_not_found, and evidence is "
+                        "the sentence behind it (picked_by citefind when Citefind chose it because your quote "
+                        "was missing or not in the source). backed means the quote is in the source now; differences lists where the claim's words "
                         "differ from the quote and the sentences around it, and word_overlap is a hint about how much of the claim the quote "
                         "covers. Neither proves the quote supports the claim. contradicted means the claim check "
                         "found that the source says otherwise. closest_sentence, when a quote is not found and the "
@@ -209,6 +212,9 @@ class EngineSession:
         out = _brief(fact)
         if fact.certified:
             out["note"] = "Certified: the quote was found in a trusted source and anyone can rely on it."
+            if fact.quote_by == "citefind":
+                out["note"] = ("Certified: Citefind found the sentence in a trusted source (see evidence) and "
+                               "the claim check says it supports your claim.")
             if fact.differences:
                 out["note"] += (" Your claim's words differ from the quote's in places (see differences): "
                                 "check that the claim says what the source says.")
@@ -245,13 +251,15 @@ def register(server, config: Dict[str, Any], agent: str, writes: bool, library=N
         """Check claims against the user's own files before stating them: a draft paper's citations,
         or what a pull request says about the code.
 
-        claims: a list of objects, each with "claim" (the sentence you want to state), "quote" (the
-        exact words from the source that back it, copied word for word), "source" (the file's full
-        path) and, optionally, "page" for documents or "line" for code. At most 50.
-        For each claim, status is "backed" when the quote is in that file right now (with its page or
-        line), "contradicted" when the user turned on the claim check and the source says otherwise,
-        "not_backed" with the reason (quote not found, too short, file not trusted, file changed during
-        agent work) or "unsupported" when no quote was given. Nothing is saved. differences lists where
+        claims: a list of objects, each with "claim" (the sentence you want to state), "source" (the
+        file's path, file name or document title), and, if you have them, "quote" (the exact words from
+        the source that back it) and "page" for documents or "line" for code. At most 50.
+        For each claim, verdict is "certified", "contradicted" (the source says otherwise),
+        "not_enough_proof" (with the reason) or "source_not_found" (no single trusted file has that
+        name; candidates lists close ones), and evidence is the sentence behind it. With the user's claim
+        check on, Citefind picks the sentence itself when the quote is missing or not in the source, and
+        certifies it only if the model says it supports the claim. status keeps the older words: backed,
+        contradicted, not_backed or unsupported. Nothing is saved. differences lists where
         the claim's words differ from the quote and the sentences around it, such as {"claim": "evening coffee", "source":
         "morning tea"}: fix those words before you state the claim. A backed quote proves the words exist,
         not that they support the claim: read word_overlap as a hint only. closest_sentence, when a quote
@@ -285,12 +293,14 @@ def register(server, config: Dict[str, Any], agent: str, writes: bool, library=N
             """Save a fact for people and other agents. It becomes Certified only when Citefind finds the
             quote, word for word, in a trusted source (an indexed document or a file in a code folder the
             user chose); otherwise it stays a draft on this session's whiteboard, with the reason.
-            The reply's differences lists where your claim's words differ from the quote's. With the
-            user's claim check on, a claim the source contradicts stays a draft, and a quote that isn't
-            found may come back with closest_sentence, the file's nearest sentence, to quote instead.
+            The reply's verdict is certified, contradicted, not_enough_proof or source_not_found, evidence
+            is the sentence behind it, and differences lists where your claim's words differ from it. With
+            the user's claim check on, a claim the source contradicts stays a draft, and when the quote is
+            missing or not in the source, Citefind picks the sentence itself and certifies it only if the
+            model says it supports the claim.
 
-            text: the fact in your own words. quote: the exact words from the source that back it.
-            source: the file's full path. page (documents) or line (code): where you saw it, optional.
+            text: the fact in your own words. quote: the exact words from the source, if you have them.
+            source: the file's path, file name or document title. page (documents) or line (code): where you saw it, optional.
             tags: comma-separated labels. parents: ids of facts this one was built from (they never lend
             it their standing; it still needs its own quote).
             Files changed while this session runs can't certify facts, so quote sources as they were

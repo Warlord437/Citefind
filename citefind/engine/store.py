@@ -25,7 +25,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence
 
-SCHEMA_VERSION = 2  # 2: differences and claim_check columns (2.3.0)
+SCHEMA_VERSION = 3  # 2: differences and claim_check columns (2.3.0); 3: verdict, quote_given, quote_by (2.4.0)
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS facts (
@@ -53,7 +53,10 @@ CREATE TABLE IF NOT EXISTS facts (
     checked_at REAL,
     seal TEXT,
     differences TEXT,
-    claim_check TEXT
+    claim_check TEXT,
+    verdict TEXT,
+    quote_given TEXT,
+    quote_by TEXT
 );
 CREATE INDEX IF NOT EXISTS facts_source ON facts(source_path);
 CREATE INDEX IF NOT EXISTS facts_state ON facts(state, scope);
@@ -87,7 +90,8 @@ CREATE TABLE IF NOT EXISTS engine_meta (key TEXT PRIMARY KEY, value TEXT NOT NUL
 COLUMNS = (
     "id", "text", "state", "scope", "agent", "task", "tags", "reason", "quote", "source_kind", "source_path",
     "source_version", "span_start", "span_end", "page", "page_end", "line_start", "line_end", "needs_review",
-    "created_at", "updated_at", "checked_at", "seal", "differences", "claim_check",
+    "created_at", "updated_at", "checked_at", "seal", "differences", "claim_check", "verdict", "quote_given",
+    "quote_by",
 )
 JSON_COLUMNS = ("differences", "claim_check")
 
@@ -114,7 +118,7 @@ class FactStore:
         cols = {r["name"] for r in self._conn.execute("PRAGMA table_info(facts)")}
         if "seal" not in cols:  # facts.db made before seals existed
             self._conn.execute("ALTER TABLE facts ADD COLUMN seal TEXT")
-        for col in ("differences", "claim_check"):  # facts.db made before 2.3.0
+        for col in ("differences", "claim_check", "verdict", "quote_given", "quote_by"):  # before 2.3.0 / 2.4.0
             if col not in cols:
                 self._conn.execute(f"ALTER TABLE facts ADD COLUMN {col} TEXT")
         if "seen_at" not in {r["name"] for r in self._conn.execute("PRAGMA table_info(tasks)")}:

@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Citefind finds the proof. A source can be named by its path, file name or
+  document title ("Title: Evil Con Carne"), and resolves when exactly one
+  trusted file fits. With the claim check on, when a quote is missing or
+  not in the source, Citefind picks the source sentence that holds most of
+  the claim's words and certifies it only if the model says it supports the
+  claim. The agent's own quote still only needs not to be contradicted.
+- Every save and check now has a `verdict` (`certified`, `contradicted`,
+  `not_enough_proof` or `source_not_found`) and `evidence`, the sentence
+  behind it. Facts store `verdict`, `quote_given` and `quote_by`; an older
+  `facts.db` gains the columns when it opens. `Engine.check` and the MCP
+  tool `check_claims` take a claim and a source with no quote.
+
 ## [2.3.1] - 2026-12-23
 
 ### Fixed
