@@ -84,6 +84,33 @@ def _get_model_name_from_config() -> str:
         return "sentence-transformers/all-MiniLM-L6-v2"
 
 
+# Models that failed to load, by name, with when and why. A second call within
+# RETRY_AFTER seconds returns None at once instead of trying the download again,
+# so indexing a folder can't spend minutes retrying the same failed download
+# for every file.
+RETRY_AFTER = 300.0
+_failed: dict = {}
+
+
+def last_load_error(model_name: Optional[str] = None) -> Optional[str]:
+    """Why the embedding model last failed to load in this process, or None."""
+    if model_name is None:
+        model_name = _get_model_name_from_config()
+    hit = _failed.get(model_name)
+    return hit[1] if hit else None
+
+
+def _remember_failure(model_name: str, error: str) -> None:
+    import time as _time
+    _failed[model_name] = (_time.monotonic(), error)
+
+
+def _recently_failed(model_name: str) -> bool:
+    import time as _time
+    hit = _failed.get(model_name)
+    return bool(hit) and _time.monotonic() - hit[0] < RETRY_AFTER
+
+
 def get_embedding_model(device: Optional[str] = None, model_name: Optional[str] = None):
     """
     Get or create the SentenceTransformer model instance.
@@ -103,11 +130,14 @@ def get_embedding_model(device: Optional[str] = None, model_name: Optional[str] 
     if model_name is None:
         model_name = _get_model_name_from_config()
     
+    if _recently_failed(model_name):
+        return None
     try:
         from sentence_transformers import SentenceTransformer
         import torch
-    except ImportError:
+    except ImportError as e:
         logger.error("sentence-transformers not available")
+        _remember_failure(model_name, f"sentence-transformers is not installed ({e})")
         return None
     
     # Device from the caller, then config (embedding.device), then auto-detect
@@ -160,6 +190,7 @@ def get_embedding_model(device: Optional[str] = None, model_name: Optional[str] 
             return _model_cache
         except Exception as e:
             logger.error(f"Failed to load model: {e}")
+            _remember_failure(model_name, str(e) or type(e).__name__)
             return None
 
 
@@ -203,6 +234,7 @@ def clear_model_cache():
         _model_cache = None
         _model_device = None
         _model_name = None
+        _failed.clear()
         logger.info("Model cache cleared")
 
 

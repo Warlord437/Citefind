@@ -24,7 +24,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from .config import chunk_salt, chunk_sizes, get_config
 from .ids import chunk_id, file_id
-from .model_loader import get_embedding_model, yield_to_queries
+from .model_loader import get_embedding_model, last_load_error, yield_to_queries
 from .ocr import get_ocr_extractor
 from .storage import create_storage
 from .types import Chunk, IndexStats
@@ -53,6 +53,10 @@ DOCX_MAX_UNPACKED = 100 * 1024 * 1024
 # A "word" longer than this (a base64 blob, a minified file) is cut into pieces,
 # so one passage never holds megabytes of text.
 MAX_WORD_CHARS = 1000
+
+
+class ModelUnavailable(RuntimeError):
+    """The embedding model can't be loaded, so indexing stops instead of failing every file."""
 
 
 class BFSIndexer:
@@ -104,9 +108,13 @@ class BFSIndexer:
                 model_name = f"sentence-transformers/{model_name}"
             model = get_embedding_model(model_name=model_name)
             if model is None:
-                raise RuntimeError(
-                    "Could not load the embedding model. Install the base dependencies "
-                    "(pip install citefind) and make sure the model can be downloaded once."
+                why = last_load_error(model_name)
+                raise ModelUnavailable(
+                    f"Could not load the embedding model {model_name}"
+                    + (f" ({why})" if why else "")
+                    + ". Indexing stopped; nothing was lost. Check that this computer can download the "
+                    "model once (it is cached after that), or set embedding.model to a model on disk, "
+                    "then run the same command again."
                 )
             dim_fn = getattr(model, "get_sentence_embedding_dimension", None)
             dim = dim_fn() if dim_fn else None
@@ -307,6 +315,8 @@ class BFSIndexer:
                 try:
                     self._store_file(path, mtime, size, fid, existing, text, meta, read_seconds=seconds,
                                      scanned=scanned)
+                except ModelUnavailable:
+                    raise  # every other file would fail the same way
                 except Exception as e:
                     logger.error(f"Failed to index {path}: {e}")
                     frontier["errors"] = (frontier.get("errors") or [])[-99:] + [f"{path}: {e}"]
