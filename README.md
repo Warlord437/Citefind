@@ -104,6 +104,31 @@ everything works offline.
   files.
 - **Shows your folders**: a folder map and a 3D map of everything indexed.
 
+## Use it in your code
+
+```python
+import citefind
+
+cf = citefind.open()                                   # your config and index
+for hit in cf.search("sleep and memory", k=3):
+    print(hit.citation, hit.quote)
+
+r = cf.check("Sleep helps memory.", source="Title: Sleep study")
+print(r.verdict, r.evidence)                           # certified, with the sentence that backs it
+
+with cf.task("review-17", agent="my-agent") as t:      # agent memory: every save is checked
+    t.save("The study ran for two weeks.", source="sleep-study.pdf")
+    t.note("Sample size may be in the appendix")       # a draft, this task only
+
+report = cf.check_answer(model_answer)                 # each sentence against your files
+print(report.ok, [c.claim for c in report.flagged])
+```
+
+A source can be a path, a file name or a document's title. With the claim
+check on (`citefind setup`), Citefind finds the sentence itself when the quote
+is missing or slightly off, and certifies a claim only when that sentence
+backs it. See [examples/](examples/).
+
 ## Use it with AI assistants and agents
 
 ```bash
