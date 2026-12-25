@@ -7,17 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Changed
-
-- The claim check runs about 4x faster on a CPU. Newer versions of
-  transformers load the checker's 16-bit weights as they are, and many CPUs
-  have no fast 16-bit math; Citefind now runs the same model in 32-bit there.
-  On one GitHub machine a save went from 2.7 s to 0.65 s (9.8 s to 2.1 s with
-  a long paragraph), with the same answers on all 3,561 claims of the new
-  public test. It uses about 1.7 GB of memory instead of 0.9 GB.
-- The claim check remembers its last 4,096 results, so checking the same claim
-  against the same passage again doesn't run the model.
-
 ### Added
 
 - `scripts/eval_claim_check.py` scores ways to run the claim checker on
@@ -34,7 +23,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `embedding.use_onnx: true` means `onnx`. `embedding.quantize` applies to
   PyTorch only.
 
-### Added
 
 - `citefind setup` lists the optional parts with their download sizes (the
   claim check, GPU search, scanned PDFs), installs the ones you tick, and
@@ -44,6 +32,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `--with claim-check,gpu,ocr`, `--yes` and `--list` skip the questions.
   `install.sh` offers it too.
 
+### Changed
+
+- The claim check runs about 4x faster on a CPU. Newer versions of
+  transformers load the checker's 16-bit weights as they are, and many CPUs
+  have no fast 16-bit math; Citefind now runs the same model in 32-bit there.
+  On one GitHub machine a save went from 2.7 s to 0.65 s (9.8 s to 2.1 s with
+  a long paragraph), with the same answers on all 3,561 claims of the new
+  public test. It uses about 1.7 GB of memory instead of 0.9 GB.
+- The claim check remembers its last 4,096 results, so checking the same claim
+  against the same passage again doesn't run the model.
+
+
+- Search builds snippets and quotes only for the results on the page it
+  returns, not for every result found. With the same index, a typical
+  search took about a third of the time in our test (58 ms to 18 ms on
+  2,000 documents). Query word matching inside quotes uses set lookups,
+  with the same matches as before.
+
 ### Fixed
 
 - When the embedding model couldn't be downloaded or loaded, indexing tried
@@ -52,14 +58,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   at the first failure with one message that says why and what to do, and
   nothing already indexed is lost. A failed load isn't tried again for five
   minutes in the same process.
-
-### Changed
-
-- Search builds snippets and quotes only for the results on the page it
-  returns, not for every result found. With the same index, a typical
-  search took about a third of the time in our test (58 ms to 18 ms on
-  2,000 documents). Query word matching inside quotes uses set lookups,
-  with the same matches as before.
 
 ## [2.3.1] - 2026-12-23
 
