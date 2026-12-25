@@ -39,7 +39,7 @@ dependencies = [
     # The embedding model runs on ONNX Runtime (about 30 MB), not PyTorch.
     # citefind[gpu] adds PyTorch for a GPU or Apple silicon.
     "onnxruntime>=1.17",
-    "tokenizers>=0.15",
+    "tokenizers>=0.15,<1",  # 1.0 changed its API; transformers also needs <0.24
     "huggingface_hub>=0.20",
     "numpy>=1.24",
     "PyYAML>=6.0",

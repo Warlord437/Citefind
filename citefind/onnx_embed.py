@@ -95,6 +95,9 @@ class OnnxEmbedder:
         self.normalizes = any("Normalize" in str(m.get("type", "")) for m in modules) if isinstance(modules, list) \
             else False
         self.tokenizer = Tokenizer.from_file(_fetch(model, "tokenizer.json"))
+        if not hasattr(self.tokenizer, "enable_truncation"):
+            raise RuntimeError('this version of the tokenizers package is not supported yet; '
+                               'pip install "tokenizers<1"')
         self.tokenizer.enable_truncation(self.max_length)
         self.tokenizer.enable_padding()
         opts = ort.SessionOptions()

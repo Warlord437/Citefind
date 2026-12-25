@@ -20,6 +20,6 @@ watchdog>=3.0
 mcp>=1.28.1
 # The search model's runtime (base dependencies), and onnx to build a tiny model in tests
 onnxruntime>=1.17
-tokenizers>=0.15
+tokenizers>=0.15,<1
 huggingface_hub>=0.20
 onnx>=1.15
