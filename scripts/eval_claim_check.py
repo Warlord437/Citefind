@@ -47,8 +47,20 @@ def load(path: str):
     p = Path(path)
     if not p.exists():
         p.parent.mkdir(parents=True, exist_ok=True)
-        print(f"Downloading {URL}", file=sys.stderr)
-        urllib.request.urlretrieve(URL, p)
+        try:
+            print(f"Downloading {URL}", file=sys.stderr)
+            urllib.request.urlretrieve(URL, p)
+        except Exception as e:  # the official site is often unreachable: use the Hugging Face copy
+            print(f"{e}; using the Hugging Face copy", file=sys.stderr)
+            from datasets import load_dataset
+
+            ds = load_dataset("hotpotqa/hotpot_qa", "distractor", split="validation")
+            rows = [{"_id": x["id"], "question": x["question"], "answer": x["answer"], "type": x["type"],
+                     "context": [[t, s] for t, s in zip(x["context"]["title"], x["context"]["sentences"])],
+                     "supporting_facts": [[t, i] for t, i in zip(x["supporting_facts"]["title"],
+                                                                x["supporting_facts"]["sent_id"])]}
+                    for x in ds]
+            p.write_text(json.dumps(rows))
     with open(p, encoding="utf-8") as f:
         return json.load(f)
 
