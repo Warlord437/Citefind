@@ -1,0 +1,57 @@
+name: claim-check-eval
+
+# Scores ways to run the claim checker on a CPU on the same public HotpotQA
+# claims: today's large model, the same model in 8-bit, the same model reading
+# only the quoted sentence, and the smaller base model. Each runs in its own
+# job; the last job pairs them against today's model, with 95% intervals.
+on:
+  workflow_dispatch:
+  push:
+    branches: ["perf/**"]
+    paths: ["citefind/engine/claimcheck.py", "scripts/eval_claim_check.py", ".github/workflows/claim-check-eval.yml"]
+
+jobs:
+  score:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [large, large-8bit, large-short, base]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/huggingface
+            ~/.cache/citefind-eval
+          key: claim-eval-${{ matrix.variant }}
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -e ".[claim-check]"
+      - name: Score ${{ matrix.variant }}
+        run: python scripts/eval_claim_check.py --variant ${{ matrix.variant }} --n 1500 --out ${{ matrix.variant }}.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: claim-eval-${{ matrix.variant }}
+          path: ${{ matrix.variant }}.json
+
+  compare:
+    needs: score
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: claim-eval-*
+          merge-multiple: true
+      - name: Compare against today's checker
+        run: |
+          files=$(ls large.json large-8bit.json large-short.json base.json 2>/dev/null | tr '\n' ' ')
+          python scripts/eval_claim_check.py --compare $files | tee -a "$GITHUB_STEP_SUMMARY"

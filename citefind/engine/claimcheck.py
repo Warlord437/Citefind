@@ -26,9 +26,11 @@ compare them, so the fact stays a draft.
 from __future__ import annotations
 
 import difflib
+import hashlib
 import importlib.util
 import re
 import threading
+from collections import OrderedDict
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from .locate import _STOPWORDS
@@ -187,7 +189,14 @@ def claim_check_mode(value: Any) -> str:
 
 
 class ClaimJudge:
-    """An NLI model, loaded on first use and shared by every thread."""
+    """An NLI model, loaded on first use and shared by every thread.
+
+    Scores are remembered per (passage, claim), so checking the same claim
+    against the same passage again, as a re-check after an edit elsewhere in
+    the file does, costs nothing.
+    """
+
+    CACHE_SIZE = 4096
 
     def __init__(self, model: str = DEFAULT_MODEL, threshold: float = DEFAULT_THRESHOLD):
         self.model_name = model or DEFAULT_MODEL
@@ -195,6 +204,8 @@ class ClaimJudge:
         self._lock = threading.Lock()
         self._model = None
         self._tok = None
+        self._cache: "OrderedDict[str, Tuple[float, float]]" = OrderedDict()
+        self.model_calls = 0  # pairs actually run through the model
 
     def _load(self) -> None:
         import torch
@@ -207,18 +218,34 @@ class ClaimJudge:
         self._entail = next(i for i, lbl in labels.items() if "entail" in lbl)
         self._contra = next(i for i, lbl in labels.items() if "contra" in lbl)
 
+    @staticmethod
+    def _key(premise: str, claim: str) -> str:
+        return hashlib.sha1(f"{premise}\x00{claim}".encode("utf-8")).hexdigest()
+
     def scores(self, pairs: Sequence[Tuple[str, str]]) -> List[Tuple[float, float]]:
-        """(entailment, contradiction) probability for each (premise, claim)."""
+        """(entailment, contradiction) probability for each (premise, claim), in one batch for the new ones."""
         if not pairs:
             return []
+        keys = [self._key(p, c) for p, c in pairs]
         with self._lock:
-            if self._model is None:
-                self._load()
-            enc = self._tok([p for p, _ in pairs], [c for _, c in pairs], truncation="only_first",
-                            max_length=512, padding=True, return_tensors="pt")
-            with self._torch.no_grad():
-                probs = self._model(**enc).logits.softmax(-1)
-        return [(float(p[self._entail]), float(p[self._contra])) for p in probs]
+            todo = [i for i, k in enumerate(keys) if k not in self._cache]
+            if todo:
+                if self._model is None:
+                    self._load()
+                enc = self._tok([pairs[i][0] for i in todo], [pairs[i][1] for i in todo], truncation="only_first",
+                                max_length=512, padding=True, return_tensors="pt")
+                with self._torch.no_grad():
+                    probs = self._model(**enc).logits.softmax(-1)
+                self.model_calls += len(todo)
+                for i, p in zip(todo, probs):
+                    self._cache[keys[i]] = (float(p[self._entail]), float(p[self._contra]))
+            out = []
+            for k in keys:
+                self._cache.move_to_end(k)
+                out.append(self._cache[k])
+            while len(self._cache) > self.CACHE_SIZE:
+                self._cache.popitem(last=False)
+        return out
 
 
 def judge_from_config(engine_config: Dict[str, Any]) -> Optional[ClaimJudge]:
