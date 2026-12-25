@@ -14,9 +14,11 @@ character span into a human location (page, or line range).
 from __future__ import annotations
 
 import bisect
+import difflib
 import hashlib
 import json
 import os
+import re
 import sqlite3
 import threading
 from dataclasses import dataclass, field
@@ -170,6 +172,28 @@ class DocumentSource:
     def trusted(self, path: str) -> bool:
         return not self.trusted_roots or _under(path, self.trusted_roots)
 
+    def names(self) -> List[tuple]:
+        """(path, title) for every indexed file you trust. The title is None when none was read."""
+        try:
+            stamp = os.stat(self.catalog_path).st_mtime_ns
+            wal = self.catalog_path + "-wal"
+            if os.path.exists(wal):
+                stamp = (stamp, os.stat(wal).st_mtime_ns)
+        except OSError:
+            stamp = None
+        cached = getattr(self, "_names", None)
+        if cached is not None and stamp is not None and cached[0] == stamp:
+            return cached[1]
+        conn = self._conn()
+        try:
+            rows = conn.execute("SELECT f.path, m.title FROM files f LEFT JOIN doc_meta m ON m.path = f.path")
+            out = [(r["path"], r["title"]) for r in rows]
+        except sqlite3.OperationalError:  # an index made before doc_meta existed
+            out = [(r["path"], None) for r in conn.execute("SELECT path FROM files")]
+        out = [(p, title) for p, title in out if self.trusted(p)]
+        self._names = (stamp, out)
+        return out
+
     def version(self, path: str) -> Optional[str]:
         """The indexed text hash for ``path``, or None when it isn't indexed. Cheap: one row."""
         row = self._conn().execute("SELECT sha256 FROM files WHERE path = ?", (path,)).fetchone()
@@ -288,6 +312,34 @@ class CodeSource:
     def trusted(self, path: str) -> bool:
         return bool(self.roots) and _under(path, self.roots) and not self.ignored(path)
 
+    NAMES_TTL = 30.0       # seconds a listing of the code roots is reused for name lookups
+    MAX_NAMED_FILES = 200_000
+
+    def names(self, fresh: bool = False) -> List[tuple]:
+        """(path, None) for every text file under the code roots that can back a fact.
+
+        Used only when a source is named by file name or title rather than by
+        path, and kept for NAMES_TTL seconds, so saves that give a path never
+        walk the folders.
+        """
+        import time as _time
+
+        cached = getattr(self, "_names", None)
+        if cached is not None and not fresh and _time.monotonic() - cached[0] < self.NAMES_TTL:
+            return cached[1]
+        out: List[tuple] = []
+        for root in self.roots:
+            for dirpath, dirnames, filenames in os.walk(root):
+                dirnames[:] = [d for d in dirnames if d not in IGNORED_DIRS and not d.startswith(".")]
+                for f in filenames:
+                    path = os.path.join(dirpath, f)
+                    if not self.ignored(path):
+                        out.append((canonical(path), None))
+                if len(out) >= self.MAX_NAMED_FILES:
+                    break
+        self._names = (_time.monotonic(), out)
+        return out
+
     def handles(self, path: str) -> bool:
         return self.trusted(path)
 
@@ -371,3 +423,110 @@ class SourceRegistry:
 
     def get(self, kind: str):
         return self.adapters[kind]
+
+    def resolve(self, name: str, _relisted: bool = False) -> "Resolved":
+        """The trusted source that ``name`` means: a path, a file name, or a document's title.
+
+        Models name sources the way people do ("Title: Evil Con Carne",
+        "budget.pdf"), so a path that isn't indexed or
+        under a code folder is looked up by name among the files you trust.
+        It resolves only when exactly one file fits; otherwise ``path`` is None
+        and ``candidates`` lists the files that came closest.
+        """
+        raw = str(name or "").strip()
+        if not raw:
+            return Resolved(None, raw, [], "no source given")
+        path = canonical(raw)
+        code = self.adapters.get(CODE)
+        if code is not None and code.handles(path):
+            return Resolved(path, raw)
+        doc = self.adapters.get(DOCUMENT)
+        if doc is not None:
+            try:
+                if doc.version(path) is not None:
+                    return Resolved(path, raw)
+            except SourceUnavailable:
+                pass  # no index yet; code roots may still have it
+        if os.path.isfile(path):
+            return Resolved(path, raw)  # a real file that isn't indexed: the read says why
+        if code is not None and not os.path.isabs(os.path.expanduser(raw)):
+            hits = [canonical(os.path.join(r, raw)) for r in code.roots]
+            hits = [h for h in hits if os.path.isfile(h) and code.handles(h)]
+            if len(hits) == 1:
+                return Resolved(hits[0], raw)
+        key = name_key(raw)
+        if not key:
+            return Resolved(None, raw, [], f"no trusted source is named {raw!r}")
+        names: List[tuple] = []
+        if doc is not None:
+            try:
+                names += doc.names()
+            except SourceUnavailable:
+                if code is None:
+                    return Resolved(path, raw)  # no index yet: let the read say so
+        if code is not None:
+            names += code.names()
+        if doc is None and code is None:
+            return Resolved(path, raw)
+        exact: List[str] = []
+        scored: List[tuple] = []
+        sm = difflib.SequenceMatcher(None, "", key)  # key is seq2, which SequenceMatcher prepares once
+
+        def alike(k: str) -> float:
+            sm.set_seq1(k)
+            if sm.real_quick_ratio() < NAME_MATCH or sm.quick_ratio() < NAME_MATCH:
+                return 0.0
+            return sm.ratio()
+
+        for p, title in names:
+            keys = {name_key(Path(p).name), name_key(Path(p).stem)}
+            if title:
+                keys.add(name_key(title))
+            keys.discard("")
+            if key in keys:
+                exact.append(p)
+            else:
+                scored.append((max(map(alike, keys)) if keys else 0.0, p))
+        if len(exact) == 1:
+            return Resolved(exact[0], raw)
+        if len(exact) > 1:
+            return Resolved(None, raw, sorted(exact)[:5],
+                            f"{len(exact)} trusted sources are named {raw!r}; give the file's path")
+        scored.sort(reverse=True)
+        close = [p for s, p in scored if s >= NAME_MATCH]
+        if len(close) == 1:
+            return Resolved(close[0], raw)
+        if len(close) > 1:
+            return Resolved(None, raw, close[:5], f"several trusted sources have names like {raw!r}; give the file's path")
+        if code is not None and not _relisted:
+            import time as _time
+
+            listed_at = getattr(code, "_names", (0.0, None))[0]
+            if _time.monotonic() - listed_at > RELIST_AFTER:  # the listing may predate this file
+                code.names(fresh=True)
+                return self.resolve(name, _relisted=True)
+        if not names and doc is not None:
+            return Resolved(path, raw)  # nothing indexed yet: let the read say so
+        return Resolved(None, raw, [], f"no trusted source is named {raw!r}")
+
+
+RELIST_AFTER = 10.0  # a name not found is looked for again in a fresh listing at most this often
+NAME_MATCH = 0.85  # how alike a name must be to a file's name or title to count as the same
+_NAME_PREFIX = re.compile(r"^\s*(title|source|file|document|doc|path)\s*[:=-]\s*", re.I)
+
+
+def name_key(name: str) -> str:
+    """A source's name as compared: no "Title:" in front, no extension, lower case, words only."""
+    s = _NAME_PREFIX.sub("", str(name or "")).strip().strip("\"'[]()<>")
+    s = re.sub(r"\.(pdf|txt|md|markdown|docx?|html?|rtf|epub|odt)$", "", s, flags=re.I)
+    return " ".join(re.findall(r"[^\W_]+", s.lower()))  # "Evil_Con_Carne.txt" and "Evil Con Carne" match
+
+
+@dataclass
+class Resolved:
+    """What a source name resolved to. ``path`` is None when no single trusted source fits."""
+
+    path: Optional[str]
+    given: str
+    candidates: List[str] = field(default_factory=list)
+    reason: Optional[str] = None

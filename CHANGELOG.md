@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Citefind finds the proof. A source can be named by its path, file name or
+  document title ("Title: Evil Con Carne"), and resolves when exactly one
+  trusted file fits. With the claim check on, when a quote is missing or
+  not in the source, Citefind picks the source sentence that holds most of
+  the claim's words and certifies it only if the model says it supports the
+  claim. The agent's own quote still only needs not to be contradicted.
+- Every save and check now has a `verdict` (`certified`, `contradicted`,
+  `not_enough_proof` or `source_not_found`) and `evidence`, the sentence
+  behind it. Facts store `verdict`, `quote_given` and `quote_by`; an older
+  `facts.db` gains the columns when it opens. `Engine.check` and the MCP
+  tool `check_claims` take a claim and a source with no quote.
+
+- `citefind setup` lists the optional parts with their download sizes (the
+  claim check, GPU search, scanned PDFs), installs the ones you tick, and
+  turns the claim check on. On Linux it installs PyTorch's CPU build for the
+  claim check, without the CUDA libraries. It is offered once on the first
+  command run in a terminal, never in code, an MCP server, a pipe or CI.
+  `--with claim-check,gpu,ocr`, `--yes` and `--list` skip the questions.
+  `install.sh` offers it too.
+
 ### Changed
 
 - The base install no longer brings PyTorch. The search model runs on ONNX
@@ -17,15 +39,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `embedding.use_onnx: true` means `onnx`. `embedding.quantize` applies to
   PyTorch only.
 
-### Added
 
-- `citefind setup` lists the optional parts with their download sizes (the
-  claim check, GPU search, scanned PDFs), installs the ones you tick, and
-  turns the claim check on. On Linux it installs PyTorch's CPU build for the
-  claim check, without the CUDA libraries. It is offered once on the first
-  command run in a terminal, never in code, an MCP server, a pipe or CI.
-  `--with claim-check,gpu,ocr`, `--yes` and `--list` skip the questions.
-  `install.sh` offers it too.
+- Search builds snippets and quotes only for the results on the page it
+  returns, not for every result found. With the same index, a typical
+  search took about a third of the time in our test (58 ms to 18 ms on
+  2,000 documents). Query word matching inside quotes uses set lookups,
+  with the same matches as before.
 
 ### Fixed
 
@@ -35,14 +54,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   at the first failure with one message that says why and what to do, and
   nothing already indexed is lost. A failed load isn't tried again for five
   minutes in the same process.
-
-### Changed
-
-- Search builds snippets and quotes only for the results on the page it
-  returns, not for every result found. With the same index, a typical
-  search took about a third of the time in our test (58 ms to 18 ms on
-  2,000 documents). Query word matching inside quotes uses set lookups,
-  with the same matches as before.
 
 ## [2.3.1] - 2026-12-23
 
