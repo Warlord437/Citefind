@@ -226,13 +226,14 @@ def test_a_claim_in_another_script_than_its_source_stays_a_draft(setup):
     assert off.certified and off.differences == [{"claim": "Москва является столицей Франции", "source": ""}]
 
 
-def test_a_missed_quote_comes_back_with_the_closest_sentence(setup):
+def test_a_missed_quote_is_replaced_by_the_sentence_citefind_picks(setup):
     make, docs, _, _ = setup
     fact = make(StandInJudge()).save("She has tea before work",
                                      quote="she always drinks morning tea at work", source=str(docs / "diary.txt"))
-    assert fact.state == DRAFT and fact.reason == "quote not found in the source"
-    near = fact.to_dict()["closest_sentence"]
-    assert near["text"] == "Every day she drinks morning tea before work." and near["share"] >= 0.5
+    assert fact.certified and fact.verdict == "certified" and fact.quote_by == "citefind"
+    assert fact.quote == "Every day she drinks morning tea before work."
+    assert fact.quote_given == "she always drinks morning tea at work"
+    assert fact.evidence[0]["picked_by"] == "citefind"
     nothing = make(StandInJudge()).save("x", quote="trains leave from platform four tonight",
                                         source=str(docs / "diary.txt"))
     assert "closest_sentence" not in nothing.to_dict()
@@ -266,7 +267,7 @@ def test_an_older_facts_db_gains_the_new_columns(tmp_path):
     cols = {r[1] for r in c.execute("PRAGMA table_info(facts)")}
     version = c.execute("SELECT value FROM engine_meta WHERE key = 'schema_version'").fetchone()[0]
     c.close()
-    assert {"differences", "claim_check"} <= cols and version == "2"
+    assert {"differences", "claim_check", "verdict", "quote_given", "quote_by"} <= cols and version == "3"
 
 
 # MCP tools ----------------------------------------------------------------------------
@@ -344,4 +345,4 @@ def test_the_claim_check_reads_prose_files_under_a_code_root(repo_notes):
     assert fact.state == DRAFT and "contradicts" in fact.reason and judge.calls
     near = lib.save("She has tea before work", quote="she always drinks morning tea at work",
                     source=str(repo / "notes.txt"))
-    assert near.to_dict()["closest_sentence"]["line_start"] == 1
+    assert near.certified and near.quote_by == "citefind" and near.evidence[0]["line_start"] == 1

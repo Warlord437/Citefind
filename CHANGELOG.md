@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Citefind finds the proof. A source can be named by its path, file name or
+  document title ("Title: Evil Con Carne"), and resolves when exactly one
+  trusted file fits. With the claim check on, when a quote is missing or
+  not in the source, Citefind picks the source sentence that holds most of
+  the claim's words and certifies it only if the model says it supports the
+  claim. The agent's own quote still only needs not to be contradicted.
+- Every save and check now has a `verdict` (`certified`, `contradicted`,
+  `not_enough_proof` or `source_not_found`) and `evidence`, the sentence
+  behind it. Facts store `verdict`, `quote_given` and `quote_by`; an older
+  `facts.db` gains the columns when it opens. `Engine.check` and the MCP
+  tool `check_claims` take a claim and a source with no quote.
+
 - `citefind setup` lists the optional parts with their download sizes (the
   claim check, GPU search, scanned PDFs), installs the ones you tick, and
   turns the claim check on. On Linux it installs PyTorch's CPU build for the
@@ -19,12 +31,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Indexing saves vectors about 6x faster with the built-in (embedded) vector
-  store, which now writes its SQLite file in WAL mode without waiting for the
-  disk after every point. Indexing 2,000 test files went from 21 s to 8.5 s.
-  A save is still all or nothing; a power cut can lose only the last few,
-  which the next index run writes again. A Qdrant server is unchanged.
-
 - The base install no longer brings PyTorch. The search model runs on ONNX
   Runtime (about 30 MB) with the same vectors, so an index made with PyTorch
   keeps working. `pip install "citefind[gpu]"` adds PyTorch for an NVIDIA GPU
@@ -32,6 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `embedding.backend` (`auto`, `onnx` or `torch`) picks one. The older
   `embedding.use_onnx: true` means `onnx`. `embedding.quantize` applies to
   PyTorch only.
+
 
 - Search builds snippets and quotes only for the results on the page it
   returns, not for every result found. With the same index, a typical

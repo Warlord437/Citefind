@@ -38,7 +38,7 @@ from dataclasses import dataclass
 from typing import Any, Dict, Iterable, List, Optional, Sequence
 
 from .claimcheck import ClaimJudge, describe, differences, mostly_latin, paragraph_around
-from .locate import closest_sentence, find_quote, quote_problem, source_readings
+from .locate import best_sentence, closest_sentence, find_quote, quote_problem, source_readings
 from .sources import CODE, DOCUMENT, SourceRegistry, SourceUnavailable, canonical, changed_at, is_prose
 from .store import FactStore
 
@@ -53,6 +53,23 @@ TASK = "task"      # Drafts on one task's whiteboard
 AGENT = "agent"    # Drafts saved outside a task, kept with the agent that wrote them
 
 MAX_FACT_CHARS = 8000
+
+# What a check found, in one word. ``disputed`` is reserved for when trusted
+# sources disagree with each other, which this version does not check yet.
+CONTRADICTED = "contradicted"
+NOT_ENOUGH_PROOF = "not_enough_proof"
+SOURCE_NOT_FOUND = "source_not_found"
+DISPUTED = "disputed"
+VERDICTS = (CERTIFIED, CONTRADICTED, NOT_ENOUGH_PROOF, SOURCE_NOT_FOUND, DISPUTED)
+
+# When a model's quote isn't in the source, Citefind picks the sentence that
+# holds at least this share of the claim's (or the quote's) meaningful words,
+# and certifies it only if the claim check says it supports the claim.
+PICK_SHARE = 0.6
+SUPPORT = 0.5
+
+# Returned with a saved fact but not stored.
+_RETURNED = ("closest_sentence", "source_given", "candidates")
 
 
 class EngineError(ValueError):
@@ -91,6 +108,36 @@ class Fact:
         return bool(self._row.get("verified", True))
 
     @property
+    def verdict(self) -> str:
+        """certified, contradicted, not_enough_proof or source_not_found: what the last check found."""
+        r = self._row
+        if r.get("state") == CERTIFIED and r.get("verified", True):
+            return CERTIFIED
+        v = r.get("verdict")
+        if v and v != CERTIFIED:
+            return v
+        if str(r.get("reason") or "").startswith("the source contradicts"):
+            return CONTRADICTED
+        return NOT_ENOUGH_PROOF
+
+    @property
+    def evidence(self) -> List[Dict[str, Any]]:
+        """The sentences in trusted sources behind the verdict: what proves it, or what contradicts it.
+
+        A list, with one entry today, so that facts backed (or disputed) by
+        several sources can list them all later.
+        """
+        r = self._row
+        if not r.get("quote") or not r.get("source_path") or r.get("span_start") is None:
+            return []
+        item = {"quote": r["quote"], "source": r["source_path"], "location": self.location,
+                "picked_by": r.get("quote_by") or "agent"}
+        for key in ("page", "line_start"):
+            if r.get(key):
+                item[key] = r[key]
+        return [item]
+
+    @property
     def location(self) -> str:
         r = self._row
         if not r.get("source_path"):
@@ -108,6 +155,8 @@ class Fact:
         d = dict(self._row)
         d.pop("seal", None)
         d["location"] = self.location
+        d["verdict"] = self.verdict
+        d["evidence"] = self.evidence
         return d
 
     def __repr__(self) -> str:
@@ -193,7 +242,7 @@ class Engine:
             "created_at": now, "updated_at": now,
         }
         g = None
-        if quote and source:
+        if source:
             g = self._ground(quote, source, kind, page=page, line=line, claim=text)
             row.update(g.fields)
             row["state"] = CERTIFIED if g.ok else DRAFT
@@ -202,18 +251,20 @@ class Engine:
                 row["checked_at"] = now
         else:
             row["state"] = DRAFT
+            row["verdict"] = SOURCE_NOT_FOUND if quote else NOT_ENOUGH_PROOF
             row["reason"] = ("built on other facts; needs a quote of its own to be certified" if parents
                              else "no quote and source given")
-            if quote or source:
-                row["reason"] = "needs both a quote and a source"
+            if quote:
+                row["reason"] = "needs a source as well as a quote"
         row["scope"] = SHARED if row["state"] == CERTIFIED else (TASK if task else AGENT)
         if row["state"] == CERTIFIED:
             row["seal"] = self.store.seal_for(row)
         self.store.insert(row, parents=parents, event="certified" if row["state"] == CERTIFIED else "drafted",
                           detail={"reason": row.get("reason")} if row.get("reason") else None)
         saved = self.store.get(row["id"])
-        if g is not None and g.fields.get("closest_sentence"):
-            saved["closest_sentence"] = g.fields["closest_sentence"]  # returned, not stored
+        for key in _RETURNED:
+            if g is not None and g.fields.get(key):
+                saved[key] = g.fields[key]  # returned, not stored
         return Fact(saved)
 
     def _agent_work(self, text) -> Optional[str]:
@@ -230,35 +281,77 @@ class Engine:
             return f"source changed while an agent task ({task}) was open, so it can't certify facts"
         return None
 
-    def _ground(self, quote: str, path: str, kind: Optional[str], page: Optional[int] = None,
-                line: Optional[int] = None, check_work: bool = True, claim: Optional[str] = None) -> Grounding:
-        path = canonical(path)
-        fields: Dict[str, Any] = {"quote": quote, "source_path": path}
+    def _ground(self, quote: Optional[str], path: str, kind: Optional[str], page: Optional[int] = None,
+                line: Optional[int] = None, check_work: bool = True, claim: Optional[str] = None,
+                need_support: bool = False, allow_pick: bool = True) -> Grounding:
+        """Run every rule of the gate for one quote and source, and say what it found (``verdict``)."""
+        g = self._ground_once(quote, path, kind, page, line, check_work, claim, need_support, allow_pick)
+        f = g.fields
+        f["verdict"] = (CERTIFIED if g.ok else CONTRADICTED if f.get("contradicted")
+                        else SOURCE_NOT_FOUND if f.get("source_not_found") else NOT_ENOUGH_PROOF)
+        return g
+
+    def _ground_once(self, quote, path, kind, page, line, check_work, claim, need_support,
+                     allow_pick) -> Grounding:
+        quote = (quote or "").strip()
+        res = self.sources.resolve(path)
+        if res.path is None:
+            fields: Dict[str, Any] = {"quote": quote or None, "source_path": None, "source_given": res.given,
+                                      "source_not_found": True}
+            if res.candidates:
+                fields["candidates"] = res.candidates
+            return Grounding(False, res.reason, fields)
+        path = res.path
+        fields = {"quote": quote or None, "source_path": path}
+        if res.given and canonical(res.given) != path:
+            fields["source_given"] = res.given
         try:
             k = self.sources.kind_for(path, kind)
         except SourceUnavailable as e:
+            fields["source_not_found"] = True
             return Grounding(False, f"source unavailable: {e}", fields)
         # A prose file under a code root (README.md, notes.txt) is matched and
         # claim-checked like a document, though it is still read from disk.
         mk = DOCUMENT if k == CODE and is_prose(path) else k
-        problem = quote_problem(mk, quote, self.min_quote_words)
-        if problem:
+        # Citefind can pick the sentence itself only when a model can confirm
+        # that sentence supports the claim, and never in code.
+        can_pick = allow_pick and bool(claim) and self.claim_judge is not None and mk != CODE
+        problem = quote_problem(mk, quote, self.min_quote_words) if quote else "no quote given"
+        if problem and not can_pick:
+            if not quote and claim and mk != CODE and self.claim_judge is None:
+                problem += ("; with the claim check on (engine.claim_check: on), Citefind finds the sentence "
+                            "itself and certifies it only if it supports the claim")
             return Grounding(False, problem, fields)
         try:
             adapter = self.sources.get(k)
             fields["source_kind"] = k
             if not adapter.trusted(path):
+                fields["source_not_found"] = True
                 return Grounding(False, "source is not in a folder you trust", fields)
             text, hay = self._read(adapter, k, path)
         except SourceUnavailable as e:
+            fields["source_not_found"] = True
             return Grounding(False, f"source unavailable: {e}", fields)
         near = {"page": page} if page else ({"line_start": line} if line else None)
-        spans = find_quote(text, quote, near=near, hay=hay)
+        spans = [] if problem else find_quote(text, quote, near=near, hay=hay)
+        fields["quote_by"] = "agent"
+        if not spans and can_pick:
+            picked = best_sentence(text, [claim] + ([quote] if quote else []), PICK_SHARE)
+            if picked and not quote_problem(mk, picked["text"], self.min_quote_words):
+                spans = [(picked["start"], picked["end"])]
+                fields.update({"quote": picked["text"], "quote_given": quote or None, "quote_by": "citefind"})
+                need_support = True
         if not spans:
-            if self.claim_judge is not None:
+            fields.pop("quote_by")
+            if self.claim_judge is not None and quote:
                 near_miss = closest_sentence(text, quote)
                 if near_miss:
                     fields["closest_sentence"] = near_miss
+            if problem and problem != "no quote given":
+                return Grounding(False, problem, fields)
+            if not quote:
+                return Grounding(False, "no quote given, and no sentence in the source holds enough of the "
+                                        "claim's words", fields)
             return Grounding(False, "quote not found in the source", fields)
         if check_work:
             why = self._agent_work(text)
@@ -272,38 +365,46 @@ class Engine:
             "line_start": loc.get("line_start"), "line_end": loc.get("line_end"),
         })
         reason = None
-        if page and loc.get("page") and loc["page"] != page:
-            reason = f"quote is on page {loc['page']}, not page {page}"
-        if line and loc.get("line_start") and loc["line_start"] != line:
-            reason = f"quote starts on line {loc['line_start']}, not line {line}"
+        if fields["quote_by"] == "agent":
+            if page and loc.get("page") and loc["page"] != page:
+                reason = f"quote is on page {loc['page']}, not page {page}"
+            if line and loc.get("line_start") and loc["line_start"] != line:
+                reason = f"quote starts on line {loc['line_start']}, not line {line}"
+        else:
+            reason = ("Citefind picked this sentence: the quote given is not in the source" if quote and not problem
+                      else "Citefind picked this sentence: no usable quote was given")
         if claim:
-            contradicted = self._check_claim(claim, text.text, start, end, fields, mk)
-            if contradicted:
-                return Grounding(False, contradicted, fields)
+            refused = self._check_claim(claim, text.text, start, end, fields, mk, need_support)
+            if refused:
+                return Grounding(False, refused, fields)
         return Grounding(True, reason, fields)
 
     def _check_claim(self, claim: str, source_text: str, start: int, end: int,
-                     fields: Dict[str, Any], kind: Optional[str] = None) -> Optional[str]:
+                     fields: Dict[str, Any], kind: Optional[str] = None,
+                     need_support: bool = False) -> Optional[str]:
         """Compare the claim with its quote. Returns why the claim is refused, or None.
 
         The word-level differences are always kept. The judge, when on, reads
         the paragraph around the quote and refuses a claim it contradicts.
+        With ``need_support`` (a sentence Citefind picked), the judge must also
+        say the paragraph supports the claim, and a check that can't run refuses.
         """
         paragraph = paragraph_around(source_text, start, end)
         diffs = differences(claim, paragraph)
         fields["differences"] = diffs["differences"] or None
         fields["claim_check"] = None
         judge = self.claim_judge
+        unchecked = "the claim check couldn't confirm that the sentence Citefind picked supports the claim"
         if judge is None:
-            return None
+            return unchecked + " (it is off)" if need_support else None
         if kind == CODE:
             fields["claim_check"] = {"model": judge.model_name, "skipped": "the model reads prose, not code"}
-            return None
+            return unchecked if need_support else None
         claim_latin, source_latin = mostly_latin(claim), mostly_latin(paragraph)
         if not claim_latin and not source_latin:
             fields["claim_check"] = {"model": judge.model_name,
                                      "skipped": "claim and source are not mostly in Latin script"}
-            return None
+            return unchecked if need_support else None
         if claim_latin != source_latin:
             fields["claim_check"] = {"model": judge.model_name,
                                      "skipped": "claim and source are in different scripts"}
@@ -313,32 +414,47 @@ class Engine:
         fields["claim_check"] = {"model": judge.model_name, "contradiction": round(contra, 4),
                                  "entailment": round(entail, 4)}
         if contra < judge.threshold:
+            if need_support and entail < SUPPORT:
+                return (f"the sentence Citefind picked doesn't clearly support the claim (support {entail:.2f}, "
+                        f"{SUPPORT:.2f} needed)")
             return None
         fields["contradicted"] = True
         why = f"the source contradicts this claim ({contra:.2f})"
         return why + (": " + describe(diffs["differences"]) if diffs["differences"] else "")
 
-    def check(self, quote: str, source: str, *, kind: Optional[str] = None, page: Optional[int] = None,
-              line: Optional[int] = None, claim: Optional[str] = None) -> Dict[str, Any]:
-        """Would this quote certify a fact right now? Runs every rule of the gate and saves nothing.
+    def check(self, quote: Optional[str] = None, source: Optional[str] = None, *, kind: Optional[str] = None,
+              page: Optional[int] = None, line: Optional[int] = None, claim: Optional[str] = None) -> Dict[str, Any]:
+        """Would this claim be certified right now? Runs every rule of the gate and saves nothing.
 
-        With ``claim``, the claim is also compared with the quote: ``differences``
-        lists where they differ, and with the claim check on, ``contradicted``
-        says the source contradicts the claim.
+        ``source`` may be a path, a file name or a document's title. ``quote``
+        may be left out: with the claim check on, Citefind then picks the
+        sentence itself and certifies it only if it supports ``claim``.
+
+        The answer's ``verdict`` is certified, contradicted, not_enough_proof
+        or source_not_found, and ``evidence`` lists the sentence behind it.
+        ``differences`` lists where the claim's words differ from the source.
         """
+        if not source:
+            return {"found": False, "verdict": SOURCE_NOT_FOUND, "reason": "no source given", "evidence": []}
         g = self._ground(quote, source, kind, page=page, line=line, claim=claim)
-        out: Dict[str, Any] = {"found": g.ok, "reason": g.reason, "source_kind": g.fields.get("source_kind"),
-                               "source_path": g.fields.get("source_path")}
-        for key in ("differences", "claim_check", "closest_sentence"):
-            if g.fields.get(key):
-                out[key] = g.fields[key]
-        if g.fields.get("contradicted"):
+        f = g.fields
+        out: Dict[str, Any] = {"found": g.ok, "verdict": f["verdict"], "reason": g.reason,
+                               "source_kind": f.get("source_kind"), "source_path": f.get("source_path")}
+        for key in ("differences", "claim_check", "closest_sentence", "source_given", "candidates", "quote_by",
+                    "quote_given"):
+            if f.get(key):
+                out[key] = f[key]
+        if f.get("contradicted"):
             out["contradicted"] = True
+        view = Fact({**f, "id": "", "state": CERTIFIED if g.ok else DRAFT, "text": ""})
+        out["evidence"] = view.evidence
+        if out["evidence"]:
+            out["quote"] = f["quote"]
         if g.ok:
-            out["location"] = Fact({**g.fields, "id": "", "state": CERTIFIED, "text": ""}).location
+            out["location"] = view.location
             for key in ("page", "page_end", "line_start", "line_end"):
-                if g.fields.get(key):
-                    out[key] = g.fields[key]
+                if f.get(key):
+                    out[key] = f[key]
         return out
 
     # reading -------------------------------------------------------------
@@ -377,12 +493,12 @@ class Engine:
         # goes through the agent-work rule, so an agent can't write the words back.
         g = self._ground(row["quote"] or "", row["source_path"], row["source_kind"],
                          page=row.get("page"), line=row.get("line_start"), check_work=(was != CERTIFIED),
-                         claim=row["text"])
+                         claim=row["text"], need_support=row.get("quote_by") == "citefind", allow_pick=False)
         now = time.time()
         if g.ok:
             changes = {k: g.fields.get(k) for k in ("source_version", "span_start", "span_end", "page",
                                                      "page_end", "line_start", "line_end", "differences",
-                                                     "claim_check")}
+                                                     "claim_check", "verdict")}
             changes.update({"state": CERTIFIED, "scope": SHARED, "reason": None, "checked_at": now})
             same_place = changes["span_start"] == row["span_start"] and changes["span_end"] == row["span_end"]
             if was == CERTIFIED and same_place:
@@ -399,7 +515,7 @@ class Engine:
                               detail={"location": Fact({**row, **changes}).location})
             return outcome
         if was == CERTIFIED:
-            stale = {"state": STALE, "reason": g.reason, "checked_at": now}
+            stale = {"state": STALE, "reason": g.reason, "checked_at": now, "verdict": g.fields["verdict"]}
             if g.fields.get("contradicted"):
                 stale.update({k: g.fields.get(k) for k in ("differences", "claim_check")})
             self.store.update(row["id"], stale, event="stale", detail={"reason": g.reason})
@@ -454,7 +570,7 @@ class Engine:
                 g = self._ground(row["quote"], row["source_path"], row.get("source_kind"),
                                  page=row.get("page"), line=row.get("line_start"), claim=row["text"])
             if g is not None and g.ok:
-                changes = dict(g.fields)
+                changes = {k: v for k, v in g.fields.items() if k not in _RETURNED}
                 changes.update({"state": CERTIFIED, "scope": SHARED, "reason": g.reason, "checked_at": time.time()})
                 changes["seal"] = self.store.seal_for({**row, **changes})
                 self.store.update(row["id"], changes, event="certified", detail={"at": "end of task"})

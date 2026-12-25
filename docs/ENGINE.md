@@ -168,8 +168,8 @@ flowchart TD
     B -- yes --> X1["Refused: EngineError"]
     B -- no --> C{"Every parent id<br/>exists?"}
     C -- no --> X2["Refused: unknown parent"]
-    C -- yes --> D{"Both a quote<br/>and a source?"}
-    D -- no --> DR1["Draft<br/>reason: no quote, or<br/>built on other facts and<br/>needs a quote of its own"]
+    C -- yes --> D{"A source? named by path,<br/>file name or title"}
+    D -- no --> DR1["Draft<br/>reason: no source, or<br/>built on other facts and<br/>needs a quote of its own"]
     D -- yes --> E{"Quote has at least<br/>min_quote_words words?"}
     E -- no --> DR2["Draft<br/>reason: quote too short"]
     E -- yes --> F{"Path under a<br/>code root?"}
@@ -182,7 +182,10 @@ flowchart TD
     I -- "missing, not indexed,<br/>too large" --> DR4["Draft<br/>reason: source unavailable"]
     I --> J["Normalise source and quote:<br/>case, ligatures, quote marks,<br/>dashes, spaces, line-break hyphens"]
     J --> K{"Exact match on word<br/>boundaries? page or line<br/>hint only orders matches"}
-    K -- no --> DR5["Draft<br/>reason: quote not found<br/>(check on: closest sentence returned)"]
+    K -- no --> PK{"Claim check on and a sentence<br/>holds 60% of the claim's words?"}
+    PK -- no --> DR5["Draft<br/>reason: quote not found"]
+    PK -- yes --> PS["Citefind picks that sentence;<br/>it must also be supported"]
+    PS --> L
     K -- yes --> L{"File changed while any<br/>agent task was open?"}
     L -- yes --> DR6["Draft<br/>reason: source changed while<br/>an agent task was open"]
     L -- no --> M["Locate: page or line range<br/>Fingerprint: version, span start, span end"]
@@ -200,7 +203,8 @@ flowchart TD
 This is the write path, `Library.save(...)`, step by step.
 
 1. **Basic checks.** Empty text, text over 8,000 characters, or a parent id that does not exist is refused with an error, and nothing is saved.
-2. **No quote, no certificate.** If either the quote or the source is missing, the fact is saved as a draft. If it has parents, the reason says it was built on other facts and needs a quote of its own. This is rule 2: parents never lend their standing to a child.
+2. **No source, no certificate.** A fact with no source is saved as a draft. If it has parents, the reason says it was built on other facts and needs a quote of its own. This is rule 2: parents never lend their standing to a child. A fact with a source and no quote goes on: with the claim check on, Citefind picks the sentence (step 14).
+   **Sources by name.** Models name sources the way people do. A source that isn't an indexed path or a file under a code root is looked up among the files you trust by file name, by name without the extension, or by the document's title, with "Title:" in front ignored: "Title: Evil Con Carne" and "evil con carne.txt" both find `Evil Con Carne.txt`. A near spelling (85% alike) counts too. It resolves only when exactly one trusted file fits; two files called `notes.txt` give `source_not_found` with both listed in `candidates`, so the caller gives the path. A relative path is tried under each code root.
 3. **Quote length.** A quote shorter than `engine.min_quote_words` words (default 4) makes a draft, because two or three words can be found almost anywhere. Words are counted between spaces, so "1.2.3.4" is one word. In Chinese, Japanese and Korean text every two characters count as a word. Prose also needs at least two words that carry meaning, so "one of the best" is refused. A code quote may instead be one line of at least 12 characters other than spaces, such as `MAX_RETRIES = 3`.
 4. **Pick the adapter.** If the path is under one of your code roots, the code adapter reads it from disk, whatever kind the caller names, so a code file can't be checked against an older copy in the index. Otherwise the document adapter does. A prose file under a code root (`.md`, `.txt`, `.rst`, `.tex` and the like, such as a repository's README) is still read from disk and located by line, but its quotes are matched like a document's (case, quote marks and Markdown marks ignored), and the claim check reads it.
 5. **Trust.** The document adapter trusts only files that are in the index, and, if you set `engine.trusted_roots`, only those under them. The code adapter trusts only text files under `engine.code_roots`, and never files in `.git`, `node_modules`, virtual environments, caches, `build` or `dist`, files the root's `.gitignore` names, or binary files. Anything else makes a draft.
@@ -212,8 +216,9 @@ This is the write path, `Library.save(...)`, step by step.
 11. **Correct a wrong hint.** If you said page 2 and the quote is on page 5, the fact is still Certified, the real page is stored, and `reason` says so.
 12. **Differences.** The claim is lined up word by word with the sentences around the quote, and the places where the claim says something those sentences have nowhere are kept in `differences`. "She drinks evening coffee before work" against "Every day she drinks morning tea before work" gives `claim says "evening coffee", source says "morning tea"`. Words only the source has, and the source's words in another order, show nothing. A swap between words that line up is paired with the source's words; at the start or end of the claim, the source side keeps as many words as the claim side has. When less than half the claim lines up, the claim is a rewording: swaps between lined-up words are still paired, so extra text around a swapped detail can't hide it, and its other new words are listed as words only the claim has. This needs no model and never blocks a fact: it shows a person or an agent what to look at.
 13. **Claim check (optional).** With `engine.claim_check: contradiction`, a natural language inference model reads the quote's sentence with one sentence on each side and the claim, and gives the probability that both can't be true. At `engine.claim_check_threshold` (0.5) or more, the fact stays a draft, and the reason names the differences: "the source contradicts this claim (0.99): claim says "evening coffee", source says "morning tea"". A similarity score would not do this: "evening coffee" and "morning tea" are close in meaning, both drinks at a time of day, but they say different things. Code files skip the model, because it reads English prose; so do claims whose claim and source are both mostly outside Latin script, which go through the quote check alone. A claim in one script quoted from a source in another stays a draft, because the model can't compare them. `claim_check` says which. Prose files under a code root are not code, so the model reads them.
-14. **Closest sentence.** With the claim check on, a quote that isn't found comes back with the source's sentence that shares the most of its meaningful words (half or more), so an agent can quote the real words and save again. The claim is then checked against them. It is not offered with the check off, because a real sentence could then certify a claim it doesn't support.
-15. **Write.** A Certified fact gets scope `shared` and a "certified" event; a draft gets scope `task` or `agent` and a "drafted" event with its reason. Parent links are written in the same transaction.
+14. **Citefind picks the sentence.** Small models often reword a quote or leave it out. With the claim check on, when the quote is missing, too short or not in the source, Citefind takes the source sentence that holds the largest share of the claim's (or the quote's) meaningful words, if it holds 60% or more, and checks that sentence instead. A picked sentence must pass a stricter check than the agent's own quote: the model must say the sentences around it support the claim (entailment 0.5 or more), not only that they don't contradict it. The fact stores the picked sentence as its `quote`, the agent's words as `quote_given`, and `quote_by: citefind`; on re-check the support check runs again, and Citefind never picks a second sentence for a stored fact. With the check off nothing is picked, because a real sentence could then certify a claim it doesn't support; a quote that isn't found keeps the reason "quote not found in the source". Code is never picked: code quotes must match exactly.
+15. **Verdict.** Every save and check ends in one word: `certified`, `contradicted` (the source says otherwise), `not_enough_proof` (no quote found, or a picked sentence that doesn't clearly support the claim) or `source_not_found` (no single trusted file has that name). `evidence` lists the sentence behind it, with its place and `picked_by` (`agent` or `citefind`), so a contradicted claim shows the sentence that contradicts it. `disputed` is reserved for when trusted sources disagree with each other; this version doesn't check that yet.
+16. **Write.** A Certified fact gets scope `shared` and a "certified" event; a draft gets scope `task` or `agent` and a "drafted" event with its reason. Parent links are written in the same transaction.
 
 Only this path can produce the state `certified`. No call takes a state from the caller.
 
@@ -505,6 +510,7 @@ A new kind of source is one new adapter with four methods (`trusted`, `version`,
 5. **Exact matching only.** Normalisation covers what extractors change; anything else is a miss, and a match must start and end on a word boundary.
 6. **Sealed records.** Every Certified row carries a keyed hash of its claim, quote, source and version. A row edited outside the engine fails the check on read and is served as a draft.
 7. **A contradicted claim isn't certified (optional).** With `engine.claim_check: contradiction`, a claim the model finds contradicted by the sentences around its quote stays a draft, on save, on re-check and at the end of a task. With the check off, the differences are still kept, but nothing is blocked.
+8. **A sentence Citefind picked must support the claim.** With the claim check on, a sentence Citefind chose because the agent's quote was missing or not found is certified only when the model says it supports the claim. With the check off, Citefind picks nothing.
 
 ## Settings
 
