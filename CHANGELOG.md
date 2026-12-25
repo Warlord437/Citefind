@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Indexing saves vectors about 6x faster with the built-in (embedded) vector
+  store, which now writes its SQLite file in WAL mode without waiting for the
+  disk after every point. Indexing 2,000 test files went from 21 s to 8.5 s.
+  A save is still all or nothing; a power cut can lose only the last few,
+  which the next index run writes again. A Qdrant server is unchanged.
+
 - The base install no longer brings PyTorch. The search model runs on ONNX
   Runtime (about 30 MB) with the same vectors, so an index made with PyTorch
   keeps working. `pip install "citefind[gpu]"` adds PyTorch for an NVIDIA GPU
