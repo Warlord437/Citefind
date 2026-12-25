@@ -101,7 +101,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install torch --index-url https://download.pytorch.org/whl/cpu
-          pip install -e .
+          pip install -e ".[gpu]"
       - name: Score
         run: |
           citefind eval | tee eval.txt
@@ -109,6 +109,21 @@ jobs:
           { echo '```'; cat eval.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           citefind eval --min-found 0.75 > /dev/null
           citefind eval --set papers --min-found 0.75 > /dev/null
+      - name: Score with search on ONNX Runtime (the default install)
+        env:
+          CITEFIND_EMBEDDING_BACKEND: onnx
+        run: |
+          citefind eval | tee eval-onnx.txt
+          citefind eval --set papers | tee -a eval-onnx.txt
+          { echo 'ONNX Runtime:'; echo '```'; cat eval-onnx.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          citefind eval --min-found 0.75 > /dev/null
+          citefind eval --set papers --min-found 0.75 > /dev/null
+      - name: ONNX Runtime and PyTorch give the same vectors
+        env:
+          CITEFIND_REAL_MODELS: "1"
+        run: |
+          pip install pytest
+          pytest -q tests/test_onnx_vs_torch.py
       - name: Score with the 8-bit model (embedding.quantize)
         env:
           CITEFIND_EMBEDDING_QUANTIZE: "1"
@@ -159,15 +174,25 @@ jobs:
           python -m venv "$RUNNER_TEMP/fresh"
           PY="$RUNNER_TEMP/fresh/bin/python"
           "$PY" -m pip install --upgrade pip
-          if [ "$RUNNER_OS" = "Linux" ]; then
-            "$PY" -m pip install torch --index-url https://download.pytorch.org/whl/cpu
-          fi
+          # No PyTorch: a new install searches on ONNX Runtime.
           "$PY" -m pip install dist/*.whl
+          if "$PY" -c "import torch" 2>/dev/null; then echo "PyTorch was installed by the base package"; exit 1; fi
+          du -sh "$RUNNER_TEMP/fresh" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Check the install
         run: |
           VERSION=$(python -c "import re; print(re.search(r'__version__ = \"(.+?)\"', open('citefind/__init__.py').read())[1])")
           "$RUNNER_TEMP/fresh/bin/python" scripts/check_install.py \
             --papers tests/install/papers.json --pdfs papers --expect-version "$VERSION"
+      - name: Add the claim check with citefind setup and measure the install again
+        env:
+          CITEFIND_HOME: ${{ runner.temp }}/setup-home
+        run: |
+          before=$(du -sm "$RUNNER_TEMP/fresh" | cut -f1)
+          "$RUNNER_TEMP/fresh/bin/citefind" setup --with claim-check
+          after=$(du -sm "$RUNNER_TEMP/fresh" | cut -f1)
+          "$RUNNER_TEMP/fresh/bin/python" -c "from citefind.engine.claimcheck import available; assert available()"
+          grep -q "claim_check: on" "$CITEFIND_HOME/config.yaml"
+          echo "Install on $RUNNER_OS: base ${before} MB, with the claim check ${after} MB (the model downloads 1.7 GB more on first use)" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Upgrade an index made by the latest release
         if: runner.os == 'Linux'
         env:

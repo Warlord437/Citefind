@@ -229,7 +229,8 @@ def test_dependency_floors_have_no_known_advisories():
     else:
         import tomllib
     with open(os.path.join(os.path.dirname(__file__), "..", "pyproject.toml"), "rb") as f:
-        deps = " ".join(tomllib.load(f)["project"]["dependencies"])
+        project = tomllib.load(f)["project"]
+    deps = " ".join(project["dependencies"] + sum(project["optional-dependencies"].values(), []))
     for floor in ("pdfminer.six>=20251230", "lxml>=6.1", "mcp>=1.28.1", "strawberry-graphql[fastapi]>=0.326.1",
                   "sentence-transformers>=5.6", "starlette>=1.3.1", "h11>=0.16"):
         assert floor in deps
