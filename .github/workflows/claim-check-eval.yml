@@ -6,9 +6,6 @@ name: claim-check-eval
 # job; the last job pairs them against today's model, with 95% intervals.
 on:
   workflow_dispatch:
-  push:
-    branches: ["perf/**"]
-    paths: ["citefind/engine/claimcheck.py", "scripts/eval_claim_check.py", ".github/workflows/claim-check-eval.yml"]
 
 jobs:
   score:

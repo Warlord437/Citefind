@@ -209,6 +209,18 @@ def evaluate(variant: str, items, threshold: float = 0.5, support: float = 0.5):
         t = time.perf_counter()
         judge.scores([p])
         single.append(time.perf_counter() - t)
+    # Citefind reads up to PREMISE_CHARS around a quote; long paragraphs fill it
+    from citefind.engine.claimcheck import PREMISE_CHARS
+
+    long_single = []
+    if not spec.get("sentence_only"):
+        filler = " ".join(c["paragraph"] for c in items[:40])
+        for i, (_, claim) in enumerate(pairs[:20]):
+            prem = (items[i]["paragraph"] + " " + filler)[:PREMISE_CHARS]
+            judge._cache.clear()
+            t = time.perf_counter()
+            judge.scores([(prem, claim)])
+            long_single.append(time.perf_counter() - t)
     judge._cache.clear()
     t = time.perf_counter()
     scores = []
@@ -218,6 +230,7 @@ def evaluate(variant: str, items, threshold: float = 0.5, support: float = 0.5):
     res = {"variant": variant, "model": model,
            "weights": _weights(judge),
            "load_s": round(load_s, 1), "seconds_per_save": round(statistics.median(single), 3),
+           "seconds_per_save_long_paragraph": round(statistics.median(long_single), 3) if long_single else "",
            "seconds_per_claim_in_batches_of_16": round(batch_s, 3), "size_mb": model_size_mb(model)}
     res["decisions"] = {}
     for mode in ("own_quote", "picked"):
@@ -243,7 +256,7 @@ def compare(paths) -> int:
     runs = [json.loads(Path(p).read_text()) for p in paths]
     base = runs[0]
     rnd = random.Random(5)
-    keys = ["weights", "seconds_per_save", "seconds_per_claim_in_batches_of_16", "size_mb", "load_s",
+    keys = ["weights", "seconds_per_save", "seconds_per_save_long_paragraph", "seconds_per_claim_in_batches_of_16", "size_mb", "load_s",
             "own_quote_true_kept", "own_quote_wrong_stopped", "picked_true_kept", "picked_wrong_stopped",
             "own_quote_wrong_stopped_number", "own_quote_wrong_stopped_name"]
     print("| Measure | " + " | ".join(r["variant"] for r in runs) + " |")
@@ -270,13 +283,14 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--variant", choices=sorted(VARIANTS))
     ap.add_argument("--n", type=int, default=1500)
+    ap.add_argument("--timing-only", action="store_true", help="time saves on 60 sentences, skip accuracy")
     ap.add_argument("--data", default=os.path.expanduser("~/.cache/citefind-eval/hotpot_dev_distractor_v1.json"))
     ap.add_argument("--out")
     ap.add_argument("--compare", nargs="+", metavar="RESULT")
     args = ap.parse_args()
     if args.compare:
         return compare(args.compare)
-    items = cases(load(args.data), args.n)
+    items = cases(load(args.data), 60 if args.timing_only else args.n)
     print(f"{len(items)} sentences, {sum(len(c['true']) for c in items)} true claims, {len(items)} wrong claims",
           file=sys.stderr)
     res = evaluate(args.variant, items)
