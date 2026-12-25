@@ -1,8 +1,10 @@
 """
-Shared model loader with caching for SentenceTransformer.
+Shared embedding model loader, with caching.
 
-This module provides a singleton pattern for loading and caching
-the SentenceTransformer model to avoid reloading on every operation.
+Two backends give the same vectors: ONNX Runtime (the default install, no
+PyTorch) and sentence-transformers on PyTorch (``citefind[gpu]``, for a GPU
+or Apple silicon). ``embedding.backend`` picks one: ``auto`` (the default)
+uses PyTorch when it is installed and ONNX Runtime otherwise.
 """
 
 import logging
@@ -84,6 +86,86 @@ def _get_model_name_from_config() -> str:
         return "sentence-transformers/all-MiniLM-L6-v2"
 
 
+# Models that failed to load, by name, with when and why. A second call within
+# RETRY_AFTER seconds returns None at once instead of trying the download again,
+# so indexing a folder can't spend minutes retrying the same failed download
+# for every file.
+RETRY_AFTER = 300.0
+_failed: dict = {}
+
+
+def last_load_error(model_name: Optional[str] = None) -> Optional[str]:
+    """Why the embedding model last failed to load in this process, or None."""
+    if model_name is None:
+        model_name = _get_model_name_from_config()
+    hit = _failed.get(model_name)
+    return hit[1] if hit else None
+
+
+def _remember_failure(model_name: str, error: str) -> None:
+    import time as _time
+    _failed[model_name] = (_time.monotonic(), error)
+
+
+def _recently_failed(model_name: str) -> bool:
+    import time as _time
+    hit = _failed.get(model_name)
+    return bool(hit) and _time.monotonic() - hit[0] < RETRY_AFTER
+
+
+def _backend() -> str:
+    """``embedding.backend``: auto, onnx or torch. The older ``embedding.use_onnx: true`` means onnx."""
+    try:
+        from .config import get_config
+        emb = get_config().get("embedding", {}) or {}
+    except Exception:
+        emb = {}
+    value = str(emb.get("backend") or "auto").strip().lower()
+    if value == "auto" and emb.get("use_onnx"):
+        value = "onnx"
+    return value if value in ("auto", "onnx", "torch") else "auto"
+
+
+def _torch_installed() -> bool:
+    import importlib.util
+
+    return all(importlib.util.find_spec(m) is not None for m in ("sentence_transformers", "torch"))
+
+
+def active_backend() -> str:
+    """The backend the next model load uses: onnx or torch."""
+    backend = _backend()
+    if backend == "onnx" or (backend == "auto" and not _torch_installed()):
+        return "onnx"
+    return "torch"
+
+
+def _load_onnx(model_name: str):
+    """The model on ONNX Runtime, cached like the PyTorch one. None (with the reason remembered) on failure."""
+    global _model_cache, _model_device, _model_name
+    from . import onnx_embed
+
+    with _model_lock:
+        if _model_cache is not None and _model_device == "onnx" and _model_name == model_name:
+            return _model_cache
+        if not onnx_embed.available():
+            _remember_failure(model_name, 'onnxruntime and tokenizers are not installed (pip install citefind), '
+                                          'and neither is PyTorch (pip install "citefind[gpu]")')
+            logger.error("No embedding backend installed")
+            return None
+        if _quantize_wanted():
+            logger.warning("embedding.quantize applies to the PyTorch backend only; ONNX runs the full model")
+        logger.info(f"Loading embedding model '{model_name}' on ONNX Runtime")
+        try:
+            model = onnx_embed.OnnxEmbedder(model_name)
+        except Exception as e:
+            logger.error(f"Failed to load model: {e}")
+            _remember_failure(model_name, str(e) or type(e).__name__)
+            return None
+        _model_cache, _model_device, _model_name = model, "onnx", model_name
+        return model
+
+
 def get_embedding_model(device: Optional[str] = None, model_name: Optional[str] = None):
     """
     Get or create the SentenceTransformer model instance.
@@ -103,11 +185,17 @@ def get_embedding_model(device: Optional[str] = None, model_name: Optional[str] 
     if model_name is None:
         model_name = _get_model_name_from_config()
     
+    if _recently_failed(model_name):
+        return None
+    if active_backend() == "onnx":
+        return _load_onnx(model_name)
     try:
         from sentence_transformers import SentenceTransformer
         import torch
-    except ImportError:
+    except ImportError as e:
         logger.error("sentence-transformers not available")
+        _remember_failure(model_name, f'embedding.backend is torch, but PyTorch is not installed ({e}); '
+                                      'pip install "citefind[gpu]" or set embedding.backend: auto')
         return None
     
     # Device from the caller, then config (embedding.device), then auto-detect
@@ -134,23 +222,9 @@ def get_embedding_model(device: Optional[str] = None, model_name: Optional[str] 
             return _model_cache
         
         # Load model (first time or device/model changed)
-        use_onnx = False
+        logger.info(f"Loading SentenceTransformer model '{model_name}' on device: {device}")
         try:
-            from .config import get_config
-            use_onnx = get_config().get("embedding", {}).get("use_onnx", False)
-        except Exception:
-            pass
-
-        logger.info(f"Loading SentenceTransformer model '{model_name}' on device: {device}" + (" (ONNX)" if use_onnx else ""))
-        try:
-            if use_onnx:
-                try:
-                    _model_cache = SentenceTransformer(model_name, backend="onnx", device=device)
-                except (ImportError, TypeError, ValueError) as e:
-                    logger.warning(f"ONNX backend failed ({e}), falling back to PyTorch")
-                    _model_cache = SentenceTransformer(model_name, device=device)
-            else:
-                _model_cache = SentenceTransformer(model_name, device=device)
+            _model_cache = SentenceTransformer(model_name, device=device)
             if device == "cpu" and _quantize_wanted():
                 _model_cache = _quantize(_model_cache)
             _serialize_encode(_model_cache)
@@ -160,6 +234,7 @@ def get_embedding_model(device: Optional[str] = None, model_name: Optional[str] 
             return _model_cache
         except Exception as e:
             logger.error(f"Failed to load model: {e}")
+            _remember_failure(model_name, str(e) or type(e).__name__)
             return None
 
 
@@ -203,6 +278,7 @@ def clear_model_cache():
         _model_cache = None
         _model_device = None
         _model_name = None
+        _failed.clear()
         logger.info("Model cache cleared")
 
 

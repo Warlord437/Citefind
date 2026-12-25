@@ -1,0 +1,67 @@
+name: speed
+
+# Times the pull request against its base branch in the same job, with the
+# real search model and the real claim-check model on the runner's CPU.
+# Runner speed changes from job to job, so only the two columns of one run
+# are compared. The table is on the run's summary page.
+on:
+  pull_request:
+    paths: ["citefind/**", "scripts/bench_speed.py", "pyproject.toml", ".github/workflows/speed.yml"]
+  workflow_dispatch:
+    inputs:
+      base:
+        description: "Branch, tag or commit to compare against"
+        default: main
+
+jobs:
+  speed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check out the base next to it
+        run: |
+          base="${{ github.event.inputs.base || github.base_ref || 'main' }}"
+          git fetch origin "$base" || true
+          git worktree add ../base "origin/$base" 2>/dev/null || git worktree add ../base "$base"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: hf-minilm-and-deberta-large-nli
+      - name: Install both versions, each in its own environment
+        run: |
+          for side in base head; do
+            python -m venv "/tmp/venv-$side"
+            "/tmp/venv-$side/bin/pip" install --quiet --upgrade pip
+            "/tmp/venv-$side/bin/pip" install --quiet torch --index-url https://download.pytorch.org/whl/cpu
+          done
+          /tmp/venv-base/bin/pip install --quiet -e "../base[claim-check]"
+          /tmp/venv-head/bin/pip install --quiet -e ".[claim-check]"
+      - name: Time the base
+        run: cd "$RUNNER_TEMP" && /tmp/venv-base/bin/python "$GITHUB_WORKSPACE/scripts/bench_speed.py" --label base --judge --notes 20 --out "$GITHUB_WORKSPACE/base.json"
+      - name: Time this branch
+        run: cd "$RUNNER_TEMP" && /tmp/venv-head/bin/python "$GITHUB_WORKSPACE/scripts/bench_speed.py" --label head --judge --notes 20 --out "$GITHUB_WORKSPACE/head.json"
+      - name: Time this branch with search on ONNX Runtime
+        if: hashFiles('citefind/onnx_embed.py') != ''
+        env:
+          CITEFIND_EMBEDDING_BACKEND: onnx
+        run: cd "$RUNNER_TEMP" && /tmp/venv-head/bin/python "$GITHUB_WORKSPACE/scripts/bench_speed.py" --label head-onnx --notes 20 --out "$GITHUB_WORKSPACE/head-onnx.json"
+      - name: Compare
+        run: |
+          {
+            echo "## Speed: base against this branch, same runner"
+            python scripts/bench_speed.py --compare base.json head.json
+            if [ -f head-onnx.json ]; then
+              echo; echo "## Search on ONNX Runtime against the base"
+              python scripts/bench_speed.py --compare base.json head-onnx.json
+            fi
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: speed-results
+          path: "*.json"
