@@ -36,7 +36,11 @@ classifiers = [
 ]
 dependencies = [
     "qdrant-client>=1.9",
-    "sentence-transformers>=5.6",
+    # The embedding model runs on ONNX Runtime (about 30 MB), not PyTorch.
+    # citefind[gpu] adds PyTorch for a GPU or Apple silicon.
+    "onnxruntime>=1.17",
+    "tokenizers>=0.15",
+    "huggingface_hub>=0.20",
     "numpy>=1.24",
     "PyYAML>=6.0",
     # document parsing (all permissively licensed)
@@ -76,7 +80,11 @@ mcp = []
 # that keeps a fact a draft when its source contradicts it. Downloads about
 # 1.7 GB on first use.
 claim-check = ["transformers>=4.40", "torch>=2.1", "sentencepiece>=0.1.99", "protobuf>=3.20"]
-dev = ["pytest>=7.4", "httpx>=0.25", "ruff>=0.5"]
+# The embedding model on PyTorch, for a GPU (CUDA) or Apple silicon (MPS).
+# On Linux, PyPI's torch brings CUDA, about 2.3 GB; citefind setup can install
+# the CPU-only build instead.
+gpu = ["sentence-transformers>=5.6", "torch>=2.1"]
+dev = ["pytest>=7.4", "httpx>=0.25", "ruff>=0.5", "onnx>=1.15"]
 
 [project.scripts]
 citefind = "citefind.cli:main"

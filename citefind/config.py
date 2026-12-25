@@ -103,7 +103,11 @@ DEFAULT: Dict[str, Any] = {
         # cut off. 256 for all-MiniLM-L6-v2. Raise it for a model that reads more.
         "max_seq_tokens": 256,
         "normalize_embeddings": True,
-        "use_onnx": False,
+        # auto: PyTorch when it is installed (pip install "citefind[gpu]"),
+        # else ONNX Runtime, which the default install brings. onnx or torch
+        # picks one. The vectors are the same to within rounding.
+        "backend": "auto",
+        "use_onnx": False,  # older setting: true means backend onnx
         # Run the model in 8-bit on a CPU: about 1.5x faster indexing, with
         # slightly different vectors. Off by default. Files indexed before
         # keep their vectors until they change.
@@ -290,6 +294,7 @@ _ENV_OVERRIDES = [
     ("EMBEDDING_MODEL", "embedding", "model", str),
     ("EMBEDDING_DEVICE", "embedding", "device", lambda v: v.strip().lower()),
     ("EMBEDDING_QUANTIZE", "embedding", "quantize", _env_bool),
+    ("EMBEDDING_BACKEND", "embedding", "backend", lambda v: v.strip().lower()),
     ("STORE_PATH", "paths", "store", str),
     ("WATCH_ENABLED", "watch", "enabled", _env_bool),
     ("ZOTERO_DIR", "zotero", "data_dir", str),
