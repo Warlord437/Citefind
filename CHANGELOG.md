@@ -33,7 +33,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `embedding.use_onnx: true` means `onnx`. `embedding.quantize` applies to
   PyTorch only.
 
-
 - Search builds snippets and quotes only for the results on the page it
   returns, not for every result found. With the same index, a typical
   search took about a third of the time in our test (58 ms to 18 ms on
