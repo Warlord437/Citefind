@@ -10,7 +10,7 @@ fact engine that certifies a claim only when a trusted file backs it.
     cf.check("Sleep helps memory.", source="Title: Sleep study")
 """
 
-__version__ = "2.3.1"
+__version__ = "2.4.0"
 
 
 def open(*args, **kwargs):  # noqa: A001 - citefind.open() reads naturally
