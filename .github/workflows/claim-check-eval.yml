@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [large, large-8bit, large-short, base]
+        variant: [large, large-32bit, large-8bit, large-short, base]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -53,5 +53,5 @@ jobs:
           merge-multiple: true
       - name: Compare against today's checker
         run: |
-          files=$(ls large.json large-8bit.json large-short.json base.json 2>/dev/null | tr '\n' ' ')
+          files=$(ls large.json large-32bit.json large-8bit.json large-short.json base.json 2>/dev/null | tr '\n' ' ')
           python scripts/eval_claim_check.py --compare $files | tee -a "$GITHUB_STEP_SUMMARY"

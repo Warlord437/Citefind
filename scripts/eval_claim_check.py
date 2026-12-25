@@ -5,7 +5,8 @@
     python scripts/eval_claim_check.py --compare large.json large-8bit.json
 
 Variants: large (Citefind's checker today, the one every benchmark result
-used), large-8bit (the same model with 8-bit weights on the CPU), large-short
+used), large-8bit (the same model with 8-bit weights on the CPU), large-32bit
+(the same model forced to 32-bit weights), large-short
 (the same model reading only the quoted sentence), and base (the smaller
 DeBERTa-v3-base NLI model). Every variant scores the same claims, so
 --compare reports paired differences with 95% intervals.
@@ -144,9 +145,28 @@ BASE = "MoritzLaurer/DeBERTa-v3-base-mnli-fever-anli"
 VARIANTS = {
     "large": {"model": LARGE},
     "large-8bit": {"model": LARGE, "eight_bit": True},
+    "large-32bit": {"model": LARGE, "thirty_two_bit": True},
     "large-short": {"model": LARGE, "sentence_only": True},
     "base": {"model": BASE},
 }
+
+
+def _weights(judge) -> str:
+    """The number type of the model's weights, such as torch.float16."""
+    if spec_eight_bit(judge):
+        return "qint8"
+    p = next(iter(judge._model.parameters()), None) if judge._model is not None else None
+    return str(p.dtype) if p is not None else ""
+
+
+def spec_eight_bit(judge) -> bool:
+    return getattr(judge, "_eight_bit", False)
+
+
+def _thirty_two_bit(judge):
+    """Load the judge's model with 32-bit weights, which most CPUs run fastest."""
+    judge._load()
+    judge._model = judge._model.float()
 
 
 def _eight_bit(judge):
@@ -157,7 +177,9 @@ def _eight_bit(judge):
     engines = torch.backends.quantized.supported_engines
     if "qnnpack" in engines and "fbgemm" not in engines:
         torch.backends.quantized.engine = "qnnpack"
-    judge._model = torch.quantization.quantize_dynamic(judge._model, {torch.nn.Linear}, dtype=torch.qint8)
+    # The checkpoint can load in 16-bit; 8-bit layers need 32-bit inputs
+    judge._model = torch.quantization.quantize_dynamic(judge._model.float(), {torch.nn.Linear}, dtype=torch.qint8)
+    judge._eight_bit = True
 
 
 def evaluate(variant: str, items, threshold: float = 0.5, support: float = 0.5):
@@ -169,6 +191,8 @@ def evaluate(variant: str, items, threshold: float = 0.5, support: float = 0.5):
     t = time.perf_counter()
     if spec.get("eight_bit"):
         _eight_bit(judge)
+    elif spec.get("thirty_two_bit"):
+        _thirty_two_bit(judge)
     judge.scores([("warm up", "warm up")])
     load_s = time.perf_counter() - t
     pairs, labels = [], []
@@ -191,7 +215,9 @@ def evaluate(variant: str, items, threshold: float = 0.5, support: float = 0.5):
     for i in range(0, len(pairs), 16):
         scores += judge.scores(pairs[i:i + 16])
     batch_s = (time.perf_counter() - t) / len(pairs)
-    res = {"variant": variant, "model": model, "load_s": round(load_s, 1), "seconds_per_save": round(statistics.median(single), 3),
+    res = {"variant": variant, "model": model,
+           "weights": _weights(judge),
+           "load_s": round(load_s, 1), "seconds_per_save": round(statistics.median(single), 3),
            "seconds_per_claim_in_batches_of_16": round(batch_s, 3), "size_mb": model_size_mb(model)}
     res["decisions"] = {}
     for mode in ("own_quote", "picked"):
@@ -217,7 +243,7 @@ def compare(paths) -> int:
     runs = [json.loads(Path(p).read_text()) for p in paths]
     base = runs[0]
     rnd = random.Random(5)
-    keys = ["seconds_per_save", "seconds_per_claim_in_batches_of_16", "size_mb", "load_s",
+    keys = ["weights", "seconds_per_save", "seconds_per_claim_in_batches_of_16", "size_mb", "load_s",
             "own_quote_true_kept", "own_quote_wrong_stopped", "picked_true_kept", "picked_wrong_stopped",
             "own_quote_wrong_stopped_number", "own_quote_wrong_stopped_name"]
     print("| Measure | " + " | ".join(r["variant"] for r in runs) + " |")
