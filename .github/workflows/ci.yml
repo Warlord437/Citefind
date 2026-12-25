@@ -135,6 +135,31 @@ jobs:
           citefind eval --min-found 0.75 > /dev/null
           citefind eval --set papers --min-found 0.75 > /dev/null
 
+  # The claim-check model on sentences Citefind picks: true claims certified,
+  # swapped details and unsupported claims kept out. Downloads about 1.7 GB.
+  claim-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: hf-minilm-and-deberta-large-nli
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -e ".[dev,claim-check]"
+      - name: Test with the real model
+        env:
+          CITEFIND_REAL_JUDGE: "1"
+        run: pytest -q tests/test_engine_real_judge.py tests/test_claimcheck_cache.py
+
   # Installs the built package the way a new user would, in a new environment
   # with the real embedding model, then checks it end to end on real research
   # papers: indexing, search with page numbers, reusing vectors for a copied

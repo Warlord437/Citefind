@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from typing import List, Optional, Tuple
+from typing import List, Optional, Sequence, Tuple
 
 from .normalize import Normalized, is_word_char, normalize, readings
 from .sources import CODE, DOCUMENT, SourceText
@@ -184,16 +184,20 @@ _SENTENCE_END = re.compile(r"(?<=[.!?\u3002])\s+|\n\s*\n|\f")
 MAX_SENTENCE_CHARS = 600
 
 
-def closest_sentence(source: SourceText, quote: str) -> Optional[dict]:
-    """The source sentence sharing the most of ``quote``'s meaningful words, if it shares half or more.
+def _meaningful(text: str) -> set:
+    return {w for w in re.findall(r"\w+", (text or "").lower()) if w not in _STOPWORDS}
 
-    Offered when a quote isn't found, so an agent can quote the real words
-    instead. It is a sentence to read, not proof: with the claim check on, the
-    next save runs the claim against it.
+
+def best_sentence(source: SourceText, wanted: Sequence[str], min_share: float = 0.5) -> Optional[dict]:
+    """The source sentence holding the largest share of the meaningful words of any text in ``wanted``.
+
+    Returns its ``text`` (spaces collapsed), ``share``, ``start`` and ``end``
+    (offsets in the source's text) and its page or line, or None when no
+    sentence holds ``min_share`` of any of them. Texts with fewer than two
+    meaningful words are ignored.
     """
-
-    want = {w for w in re.findall(r"\w+", quote.lower()) if w not in _STOPWORDS}
-    if len(want) < 2:
+    wants = [w for w in (_meaningful(x) for x in wanted) if len(w) >= 2]
+    if not wants:
         return None
     text = source.text or ""
     best, best_score, pos = None, 0.0, 0
@@ -205,17 +209,32 @@ def closest_sentence(source: SourceText, quote: str) -> Optional[dict]:
         if not piece.strip() or len(piece) > MAX_SENTENCE_CHARS:
             continue
         have = set(re.findall(r"\w+", piece.lower()))
-        score = len(want & have) / len(want)
+        score = max(len(w & have) / len(w) for w in wants)
         if score > best_score:
             best, best_score = (start, end), score
-    if best is None or best_score < 0.5:
+    if best is None or best_score < min_share:
         return None
     start, end = best
     while start < end and text[start].isspace():
         start += 1
-    out = {"text": " ".join(text[start:end].split()), "share": round(best_score, 2)}
+    while end > start and text[end - 1].isspace():
+        end -= 1
+    out = {"text": " ".join(text[start:end].split()), "share": round(best_score, 2), "start": start, "end": end}
     loc = source.locate(start, end)
     for key in ("page", "line_start"):
         if loc.get(key):
             out[key] = loc[key]
+    return out
+
+
+def closest_sentence(source: SourceText, quote: str) -> Optional[dict]:
+    """The source sentence sharing the most of ``quote``'s meaningful words, if it shares half or more.
+
+    Offered when a quote isn't found, so an agent can quote the real words
+    instead. It is a sentence to read, not proof.
+    """
+    out = best_sentence(source, [quote], 0.5)
+    if out:
+        out.pop("start")
+        out.pop("end")
     return out

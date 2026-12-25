@@ -15,6 +15,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with 95% intervals. The `claim-check-timing` workflow times them on one
   machine; `claim-check-eval` scores 3,561 claims on demand.
 
+- Citefind finds the proof. A source can be named by its path, file name or
+  document title ("Title: Evil Con Carne"), and resolves when exactly one
+  trusted file fits. With the claim check on, when a quote is missing or
+  not in the source, Citefind picks the source sentence that holds most of
+  the claim's words and certifies it only if the model says it supports the
+  claim. The agent's own quote still only needs not to be contradicted.
+- Every save and check now has a `verdict` (`certified`, `contradicted`,
+  `not_enough_proof` or `source_not_found`) and `evidence`, the sentence
+  behind it. Facts store `verdict`, `quote_given` and `quote_by`; an older
+  `facts.db` gains the columns when it opens. `Engine.check` and the MCP
+  tool `check_claims` take a claim and a source with no quote.
+
 - `citefind setup` lists the optional parts with their download sizes (the
   claim check, GPU search, scanned PDFs), installs the ones you tick, and
   turns the claim check on. On Linux it installs PyTorch's CPU build for the
@@ -25,14 +37,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- The base install no longer brings PyTorch. The search model runs on ONNX
-  Runtime (about 30 MB) with the same vectors, so an index made with PyTorch
-  keeps working. `pip install "citefind[gpu]"` adds PyTorch for an NVIDIA GPU
-  or Apple silicon; with it installed, PyTorch is used as before.
-  `embedding.backend` (`auto`, `onnx` or `torch`) picks one. The older
-  `embedding.use_onnx: true` means `onnx`. `embedding.quantize` applies to
-  PyTorch only.
-
 - The claim check runs about 4x faster on a CPU. Newer versions of
   transformers load the checker's 16-bit weights as they are, and many CPUs
   have no fast 16-bit math; Citefind now runs the same model in 32-bit there.
@@ -42,6 +46,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The claim check remembers its last 4,096 results, so checking the same claim
   against the same passage again doesn't run the model.
+
+- The base install no longer brings PyTorch. The search model runs on ONNX
+  Runtime (about 30 MB) with the same vectors, so an index made with PyTorch
+  keeps working. `pip install "citefind[gpu]"` adds PyTorch for an NVIDIA GPU
+  or Apple silicon; with it installed, PyTorch is used as before.
+  `embedding.backend` (`auto`, `onnx` or `torch`) picks one. The older
+  `embedding.use_onnx: true` means `onnx`. `embedding.quantize` applies to
+  PyTorch only.
+
 
 - Search builds snippets and quotes only for the results on the page it
   returns, not for every result found. With the same index, a typical
