@@ -27,6 +27,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `facts.db` gains the columns when it opens. `Engine.check` and the MCP
   tool `check_claims` take a claim and a source with no quote.
 
+- `citefind setup` lists the optional parts with their download sizes (the
+  claim check, GPU search, scanned PDFs), installs the ones you tick, and
+  turns the claim check on. On Linux it installs PyTorch's CPU build for the
+  claim check, without the CUDA libraries. It is offered once on the first
+  command run in a terminal, never in code, an MCP server, a pipe or CI.
+  `--with claim-check,gpu,ocr`, `--yes` and `--list` skip the questions.
+  `install.sh` offers it too.
+
+### Changed
+
+- The base install no longer brings PyTorch. The search model runs on ONNX
+  Runtime (about 30 MB) with the same vectors, so an index made with PyTorch
+  keeps working. `pip install "citefind[gpu]"` adds PyTorch for an NVIDIA GPU
+  or Apple silicon; with it installed, PyTorch is used as before.
+  `embedding.backend` (`auto`, `onnx` or `torch`) picks one. The older
+  `embedding.use_onnx: true` means `onnx`. `embedding.quantize` applies to
+  PyTorch only.
+
+
+- Search builds snippets and quotes only for the results on the page it
+  returns, not for every result found. With the same index, a typical
+  search took about a third of the time in our test (58 ms to 18 ms on
+  2,000 documents). Query word matching inside quotes uses set lookups,
+  with the same matches as before.
+
+### Fixed
+
+- When the embedding model couldn't be downloaded or loaded, indexing tried
+  to load it again for every file, which could take many minutes and end
+  with nothing indexed and the same error once per file. Indexing now stops
+  at the first failure with one message that says why and what to do, and
+  nothing already indexed is lost. A failed load isn't tried again for five
+  minutes in the same process.
+
 ## [2.3.1] - 2026-12-23
 
 ### Fixed

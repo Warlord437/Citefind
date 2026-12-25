@@ -102,19 +102,15 @@ class SearchAPI:
             min_score = self.search_config.get("min_score_threshold", 0)
             min_score_browser = self.search_config.get("min_score_browser", min_score)
 
-            search_hits = []
-            for chunk in scored_chunks:
-                threshold = min_score_browser if (chunk.path or "").startswith("browser:") else min_score
-                if chunk.score < threshold:
-                    continue
-                hit = self._create_search_hit(chunk, query, search_opts)
-                search_hits.append(hit)
+            kept = [chunk for chunk in scored_chunks
+                    if chunk.score >= (min_score_browser if (chunk.path or "").startswith("browser:") else min_score)]
 
-            # Apply pagination
-            total_hits = len(search_hits)
+            # Apply pagination. Snippets and quotes are built only for the
+            # results on this page: building them is most of a search's time.
+            total_hits = len(kept)
             start_idx = (page - 1) * per_page
             end_idx = start_idx + per_page
-            paginated_hits = search_hits[start_idx:end_idx]
+            paginated_hits = [self._create_search_hit(chunk, query, search_opts) for chunk in kept[start_idx:end_idx]]
             self._add_details(paginated_hits)
             
             # Calculate pagination info

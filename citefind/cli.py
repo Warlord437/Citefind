@@ -891,7 +891,21 @@ def build_parser() -> argparse.ArgumentParser:
                    help="Exit with an error if the share of questions found in the top k is below "
                         "this (0 to 1). Useful in CI.")
     p.set_defaults(func=_cmd_eval)
+
+    p = sub.add_parser("setup", help="Choose optional parts: the claim check, GPU search, scanned PDFs")
+    p.add_argument("--with", dest="with_parts", default=None,
+                   help="Install these parts without asking, comma-separated: claim-check, gpu, ocr")
+    p.add_argument("--yes", action="store_true", help="Install the suggested parts without asking")
+    p.add_argument("--list", action="store_true", help="List the parts, their download sizes and what's installed")
+    p.set_defaults(func=_cmd_setup)
     return parser
+
+
+def _cmd_setup(args) -> int:
+    from .setup_cmd import run
+
+    parts = [s.strip() for s in args.with_parts.split(",") if s.strip()] if args.with_parts else None
+    return run(with_parts=parts, yes=args.yes, list_only=args.list)
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -901,6 +915,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     if not getattr(args, "func", None):
         parser.print_help()
         return 1
+    try:
+        from .setup_cmd import first_run_offer
+
+        first_run_offer(args.cmd)
+    except Exception:
+        pass  # an offer must never stop the command itself
     try:
         return int(args.func(args) or 0)
     except KeyboardInterrupt:

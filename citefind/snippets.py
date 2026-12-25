@@ -183,8 +183,24 @@ def _term_hits(sentence: str, terms: List[str]) -> int:
     return sum(1 for t in terms if any(_term_matches(w, t) for w in words))
 
 
+def _word_keys(words: List[str]):
+    """What ``_term_matches`` compares, for every word at once: the words, and their first four and five letters."""
+    return set(words), {w[:4] for w in words if len(w) >= 4}, {w[:5] for w in words if len(w) >= 5}
+
+
+def _matches_any(keys, term: str) -> bool:
+    """True when ``term`` matches any word, by the same rule as ``_term_matches``, with set lookups."""
+    whole, four, five = keys
+    if term in whole:
+        return True
+    if len(term) >= 5:
+        return term[:5] in five
+    return len(term) == 4 and term in four
+
+
 def _weighted_hits(words: List[str], terms: List[str], weights: Dict[str, float]) -> float:
-    return sum(weights[t] for t in terms if any(_term_matches(w, t) for w in words))
+    keys = _word_keys(words)
+    return sum(weights[t] for t in terms if _matches_any(keys, t))
 
 
 def best_quote(chunk_text: str, query: str, max_chars: int = 320) -> str:

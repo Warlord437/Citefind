@@ -60,8 +60,12 @@ embedding:
   # and re-index after changing it, and set qdrant.dim to match.
   model: sentence-transformers/all-MiniLM-L6-v2
   max_seq_tokens: 256   # word pieces the model reads; chunks are sized to fit
-  device: auto   # auto (Apple GPU, then CUDA, then CPU), mps, cuda or cpu
-  # 8-bit model weights on the CPU: faster indexing, slightly less exact
+  # auto: PyTorch when it is installed (pip install "citefind[gpu]"), else
+  # ONNX Runtime, which the base install brings. onnx or torch picks one.
+  # Both give the same vectors, so an index works with either.
+  backend: auto
+  device: auto   # auto (Apple GPU, then CUDA, then CPU), mps, cuda or cpu; PyTorch only
+  # 8-bit model weights on the CPU (PyTorch only): faster indexing, slightly less exact
   # vectors. Files indexed before keep their vectors until they change.
   quantize: false
 
