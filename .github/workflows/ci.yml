@@ -158,7 +158,7 @@ jobs:
       - name: Test with the real model
         env:
           CITEFIND_REAL_JUDGE: "1"
-        run: pytest -q tests/test_engine_real_judge.py
+        run: pytest -q tests/test_engine_real_judge.py tests/test_claimcheck_cache.py
 
   # Installs the built package the way a new user would, in a new environment
   # with the real embedding model, then checks it end to end on real research

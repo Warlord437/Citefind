@@ -1,0 +1,40 @@
+name: claim-check-timing
+
+# Times every way to run the claim checker on one machine, one after another,
+# so the times compare fairly (separate jobs can land on different CPUs).
+# 60 sentences each: the accuracy numbers here are too few to use; the
+# claim-check-eval workflow scores 3,500 claims.
+on:
+  workflow_dispatch:
+  push:
+    branches: ["perf/**"]
+    paths: ["citefind/engine/claimcheck.py", "scripts/eval_claim_check.py", ".github/workflows/claim-check-timing.yml"]
+
+jobs:
+  time:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/huggingface
+            ~/.cache/citefind-eval
+          key: claim-time-all
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -e ".[claim-check]" datasets
+      - name: CPU
+        run: lscpu | grep -E "Model name|^CPU\(s\)|Flags" | cut -c1-200 | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Time each way on this machine
+        run: |
+          for v in large large-32bit large-short base; do
+            python scripts/eval_claim_check.py --variant $v --timing-only --out $v.json
+          done
+          python scripts/eval_claim_check.py --compare large.json large-32bit.json large-short.json base.json | tee -a "$GITHUB_STEP_SUMMARY"
