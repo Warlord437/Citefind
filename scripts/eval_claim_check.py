@@ -4,8 +4,8 @@
     python scripts/eval_claim_check.py --variant large-8bit --n 1500 --out large-8bit.json
     python scripts/eval_claim_check.py --compare large.json large-8bit.json
 
-Variants: large (Citefind's checker today, the one every benchmark result
-used), large-8bit (the same model with 8-bit weights on the CPU), large-32bit
+Variants: large (Citefind's checker as 2.3.1 runs it with newer transformers,
+16-bit weights; the model every benchmark result used), large-8bit (the same model with 8-bit weights on the CPU), large-32bit
 (the same model forced to 32-bit weights), large-short
 (the same model reading only the quoted sentence), and base (the smaller
 DeBERTa-v3-base NLI model). Every variant scores the same claims, so
@@ -143,7 +143,7 @@ def model_size_mb(model: str) -> float:
 LARGE = "MoritzLaurer/DeBERTa-v3-large-mnli-fever-anli-ling-wanli"
 BASE = "MoritzLaurer/DeBERTa-v3-base-mnli-fever-anli"
 VARIANTS = {
-    "large": {"model": LARGE},
+    "large": {"model": LARGE, "sixteen_bit": True},
     "large-8bit": {"model": LARGE, "eight_bit": True},
     "large-32bit": {"model": LARGE, "thirty_two_bit": True},
     "large-short": {"model": LARGE, "sentence_only": True},
@@ -193,6 +193,9 @@ def evaluate(variant: str, items, threshold: float = 0.5, support: float = 0.5):
         _eight_bit(judge)
     elif spec.get("thirty_two_bit"):
         _thirty_two_bit(judge)
+    elif spec.get("sixteen_bit"):  # how 2.3.1 ran it with newer transformers
+        judge._load()
+        judge._model = judge._model.half()
     judge.scores([("warm up", "warm up")])
     load_s = time.perf_counter() - t
     pairs, labels = [], []

@@ -52,3 +52,23 @@ def test_the_cache_is_capped():
     j.CACHE_SIZE = 2
     j.scores([("a", "1"), ("b", "2"), ("c", "3")])
     assert len(j._cache) == 2
+
+
+def test_sixteen_bit_checkpoint_runs_in_32_bit(monkeypatch):
+    import torch
+    import transformers
+
+    from citefind.engine.claimcheck import ClaimJudge
+
+    class Tiny(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.lin = torch.nn.Linear(2, 3)
+            self.config = type("C", (), {"id2label": {0: "entailment", 1: "neutral", 2: "contradiction"}})()
+
+    monkeypatch.setattr(transformers.AutoTokenizer, "from_pretrained", staticmethod(lambda name: object()))
+    monkeypatch.setattr(transformers.AutoModelForSequenceClassification, "from_pretrained",
+                        staticmethod(lambda name: Tiny().half()))
+    judge = ClaimJudge("tiny")
+    judge._load()
+    assert next(judge._model.parameters()).dtype == torch.float32

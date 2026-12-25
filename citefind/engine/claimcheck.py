@@ -213,7 +213,13 @@ class ClaimJudge:
 
         self._torch = torch
         self._tok = AutoTokenizer.from_pretrained(self.model_name)
-        self._model = AutoModelForSequenceClassification.from_pretrained(self.model_name).eval()
+        model = AutoModelForSequenceClassification.from_pretrained(self.model_name).eval()
+        # Newer transformers load the checkpoint's own 16-bit weights. Many CPUs
+        # have no fast 16-bit math, which made a save take seconds, so run in
+        # 32-bit (same model, same answers; about twice the memory).
+        if next(model.parameters()).dtype in (torch.float16, torch.bfloat16):
+            model = model.float()
+        self._model = model
         labels = {i: str(lbl).lower() for i, lbl in self._model.config.id2label.items()}
         self._entail = next(i for i, lbl in labels.items() if "entail" in lbl)
         self._contra = next(i for i, lbl in labels.items() if "contra" in lbl)
