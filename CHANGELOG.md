@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- When the embedding model couldn't be downloaded or loaded, indexing tried
+  to load it again for every file, which could take many minutes and end
+  with nothing indexed and the same error once per file. Indexing now stops
+  at the first failure with one message that says why and what to do, and
+  nothing already indexed is lost. A failed load isn't tried again for five
+  minutes in the same process.
+
+### Changed
+
+- Search builds snippets and quotes only for the results on the page it
+  returns, not for every result found. With the same index, a typical
+  search took about a third of the time in our test (58 ms to 18 ms on
+  2,000 documents). Query word matching inside quotes uses set lookups,
+  with the same matches as before.
+
 ## [2.3.1] - 2026-12-23
 
 ### Fixed
