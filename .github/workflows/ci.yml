@@ -183,6 +183,16 @@ jobs:
           VERSION=$(python -c "import re; print(re.search(r'__version__ = \"(.+?)\"', open('citefind/__init__.py').read())[1])")
           "$RUNNER_TEMP/fresh/bin/python" scripts/check_install.py \
             --papers tests/install/papers.json --pdfs papers --expect-version "$VERSION"
+      - name: Add the claim check with citefind setup and measure the install again
+        env:
+          CITEFIND_HOME: ${{ runner.temp }}/setup-home
+        run: |
+          before=$(du -sm "$RUNNER_TEMP/fresh" | cut -f1)
+          "$RUNNER_TEMP/fresh/bin/citefind" setup --with claim-check
+          after=$(du -sm "$RUNNER_TEMP/fresh" | cut -f1)
+          "$RUNNER_TEMP/fresh/bin/python" -c "from citefind.engine.claimcheck import available; assert available()"
+          grep -q "claim_check: on" "$CITEFIND_HOME/config.yaml"
+          echo "Install on $RUNNER_OS: base ${before} MB, with the claim check ${after} MB (the model downloads 1.7 GB more on first use)" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Upgrade an index made by the latest release
         if: runner.os == 'Linux'
         env:
