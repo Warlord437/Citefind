@@ -169,3 +169,52 @@ def test_check_reports_verdict_and_evidence(setup):
     assert out["verdict"] == "certified" and out["found"] and out["quote_by"] == "citefind"
     assert out["evidence"][0]["quote"] == "It first aired on Cartoon Network in 2001."
     assert out["source_given"] == "Title: Evil Con Carne"
+
+
+# Files under code roots, as agents and the benchmark register them -------------------
+@pytest.fixture
+def code_only(tmp_path):
+    folder = tmp_path / "trusted"
+    folder.mkdir()
+    (folder / "Evil_Con_Carne.txt").write_text(CARNE)
+    (folder / "2016_17_NHL_season.txt").write_text(
+        "The 2016\u201317 NHL season was the 100th season of operation of the National Hockey League.\n")
+    engine = Engine(FactStore(str(tmp_path / "facts.db")), SourceRegistry(code=CodeSource([str(folder)])),
+                    claim_judge=Judge())
+    lib = Library(engine=engine)
+    yield lib, folder
+    lib.close()
+
+
+@pytest.mark.parametrize("name", ["Title: Evil Con Carne", "Evil Con Carne", "evil_con_carne"])
+def test_a_title_finds_a_file_under_a_code_root(code_only, name):
+    lib, folder = code_only
+    fact = lib.save("It first aired on Cartoon Network in 2001", quote="It first aired on Cartoon Network in 2001",
+                    source=name)
+    assert fact.certified and fact.source_path == str(folder / "Evil_Con_Carne.txt"), fact.reason
+
+
+def test_punctuation_in_a_title_matches_the_file_name(code_only):
+    lib, folder = code_only
+    out = lib.engine.check(source="2016\u201317 NHL season", claim="The 2016\u201317 NHL season was the 100th season")
+    assert out["source_path"] == str(folder / "2016_17_NHL_season.txt")
+
+
+def test_a_file_added_after_the_listing_is_found(code_only, monkeypatch):
+    import citefind.engine.sources as sources
+
+    lib, folder = code_only
+    assert lib.engine.check(source="Evil Con Carne", claim="x")["source_path"]  # lists the folder
+    (folder / "Harbor_history.txt").write_text("The harbor bridge opened to traffic in 1932.\n")
+    monkeypatch.setattr(sources, "RELIST_AFTER", 0.0)
+    out = lib.engine.check(source="Harbor history", claim="The harbor bridge opened in 1932.")
+    assert out["source_path"] == str(folder / "Harbor_history.txt")
+
+
+def test_saves_with_a_path_never_list_the_folder(code_only, monkeypatch):
+    lib, folder = code_only
+    code = lib.engine.sources.get("code")
+    monkeypatch.setattr(code, "names", lambda fresh=False: pytest.fail("listed the folder"))
+    fact = lib.save("It first aired on Cartoon Network in 2001", quote="It first aired on Cartoon Network in 2001",
+                    source=str(folder / "Evil_Con_Carne.txt"))
+    assert fact.certified
