@@ -32,15 +32,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `embedding.backend` (`auto`, `onnx` or `torch`) picks one. The older
   `embedding.use_onnx: true` means `onnx`. `embedding.quantize` applies to
   PyTorch only.
+
 - The claim check runs about 4x faster on a CPU. Newer versions of
   transformers load the checker's 16-bit weights as they are, and many CPUs
   have no fast 16-bit math; Citefind now runs the same model in 32-bit there.
   On one GitHub machine a save went from 2.7 s to 0.65 s (9.8 s to 2.1 s with
   a long paragraph), with the same answers on all 3,561 claims of the new
   public test. It uses about 1.7 GB of memory instead of 0.9 GB.
+
 - The claim check remembers its last 4,096 results, so checking the same claim
   against the same passage again doesn't run the model.
-
 
 - Search builds snippets and quotes only for the results on the page it
   returns, not for every result found. With the same index, a typical
