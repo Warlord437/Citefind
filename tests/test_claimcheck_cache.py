@@ -1,5 +1,7 @@
 """The claim checker remembers scores, so the same claim and passage are never run twice."""
 
+import pytest
+
 from citefind.engine.claimcheck import ClaimJudge
 
 
@@ -55,8 +57,8 @@ def test_the_cache_is_capped():
 
 
 def test_sixteen_bit_checkpoint_runs_in_32_bit(monkeypatch):
-    import torch
-    import transformers
+    torch = pytest.importorskip("torch")  # the claim check's own extra
+    transformers = pytest.importorskip("transformers")
 
     from citefind.engine.claimcheck import ClaimJudge
 
