@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import re
-from typing import List, Optional, Sequence, Tuple
+from typing import Any, List, Optional, Sequence, Tuple
 
 from .normalize import Normalized, is_word_char, normalize, readings
-from .sources import CODE, DOCUMENT, SourceText
+from .sources import CODE, DOCUMENT, SourceText, as_source
 
 _QUOTE_MARKS = "\"'"
 
@@ -224,6 +224,70 @@ def best_sentence(source: SourceText, wanted: Sequence[str], min_share: float = 
     for key in ("page", "line_start"):
         if loc.get(key):
             out[key] = loc[key]
+    return out
+
+
+def sentence_spans(text: str) -> List[tuple]:
+    """(start, end) of every sentence in ``text``, with the spaces around it trimmed."""
+    out, pos = [], 0
+    for m in list(_SENTENCE_END.finditer(text or "")) + [None]:
+        end = m.start() if m else len(text or "")
+        start = pos
+        pos = m.end() if m else len(text or "")
+        while start < end and text[start].isspace():
+            start += 1
+        while end > start and text[end - 1].isspace():
+            end -= 1
+        if end > start:
+            out.append((start, end))
+    return out
+
+
+def _sentence_dict(source: SourceText, start: int, end: int) -> dict:
+    text = source.text or ""
+    out = {"text": " ".join(text[start:end].split()), "start": start, "end": end}
+    loc = source.locate(start, end)
+    for key in ("page", "line_start"):
+        if loc.get(key):
+            out[key] = loc[key]
+    return out
+
+
+def sentence_around(source: Any, start: int, end: int, claim: Optional[str] = None) -> Optional[dict]:
+    """The whole sentence holding ``source.text[start:end]``, so a quoted fragment keeps its subject.
+
+    ``source`` is a ``SourceText`` or plain text.
+
+    With ``claim``, the sentence before or after is taken instead when it
+    holds more of the claim's meaningful words (the claim check reads all
+    three), and ``neighbour`` says which was taken. Returns ``text``,
+    ``start``, ``end`` and the page or line, or None for an empty source.
+    """
+    source = as_source(source)
+    spans = sentence_spans(source.text or "")
+    if not spans:
+        return None
+    hold = [i for i, (s, e) in enumerate(spans) if s < max(end, start + 1) and e > start]
+    if not hold:
+        return None
+    lo, hi = hold[0], hold[-1]
+    best = (spans[lo][0], spans[hi][1])
+    which = "same"
+    if claim:
+        want = _meaningful(claim)
+        if want:
+            text = source.text or ""
+
+            def share(span):
+                return len(want & set(re.findall(r"\w+", text[span[0]:span[1]].lower()))) / len(want)
+
+            top = share(best)
+            for label, i in (("before", lo - 1), ("after", hi + 1)):
+                if 0 <= i < len(spans) and len(text[spans[i][0]:spans[i][1]]) <= MAX_SENTENCE_CHARS \
+                        and share(spans[i]) > top:
+                    best, top, which = spans[i], share(spans[i]), label
+    out = _sentence_dict(source, *best)
+    out["neighbour"] = which
     return out
 
 

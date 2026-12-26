@@ -120,6 +120,8 @@ engine:
   claim_check: off
   # claim_check_model: MoritzLaurer/DeBERTa-v3-large-mnli-fever-anli-ling-wanli
   # claim_check_threshold: 0.5   # contradiction probability at which a fact stays a draft
+  # correct: true                 # with the claim check on: keep the source's own line when it contradicts a claim
+  # meaning_search: true          # with the claim check on: find a reworded sentence by meaning (search model)
 
 llm:
   # Optional: name clusters in the visualization with a local Ollama model.

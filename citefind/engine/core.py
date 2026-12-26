@@ -38,7 +38,8 @@ from dataclasses import dataclass
 from typing import Any, Dict, Iterable, List, Optional, Sequence
 
 from .claimcheck import ClaimJudge, describe, differences, mostly_latin, paragraph_around
-from .locate import best_sentence, closest_sentence, find_quote, quote_problem, source_readings
+from .locate import (best_sentence, closest_sentence, find_quote, quote_problem, sentence_around,
+                     source_readings)
 from .sources import CODE, DOCUMENT, SourceRegistry, SourceUnavailable, canonical, changed_at, is_prose
 from .store import FactStore
 
@@ -69,7 +70,21 @@ PICK_SHARE = 0.6
 SUPPORT = 0.5
 
 # Returned with a saved fact but not stored.
-_RETURNED = ("closest_sentence", "source_given", "candidates")
+_RETURNED = ("closest_sentence", "source_given", "candidates", "correction")
+
+# When the claim check says contradicted, the source's own sentence is saved
+# as a Certified fact with this tag, linked to the wrong draft (corrects and
+# corrected_by), so the next agent can read what the file really says.
+CORRECTED_TAG = "corrected"
+
+
+class Timings(dict):
+    """Seconds and calls spent in the meaning step and in corrections: ``engine.timings``."""
+
+    def add(self, step: str, seconds: float) -> None:
+        cur = self.setdefault(step, {"seconds": 0.0, "calls": 0})
+        cur["seconds"] = round(cur["seconds"] + seconds, 4)
+        cur["calls"] += 1
 
 
 class EngineError(ValueError):
@@ -132,6 +147,8 @@ class Fact:
             return []
         item = {"quote": r["quote"], "source": r["source_path"], "location": self.location,
                 "picked_by": r.get("quote_by") or "agent"}
+        if r.get("sentence"):
+            item["sentence"] = r["sentence"]  # the whole sentence around the quote
         for key in ("page", "line_start"):
             if r.get(key):
                 item[key] = r[key]
@@ -180,11 +197,24 @@ class Engine:
     TOUCH_EVERY = 60.0
 
     def __init__(self, store: FactStore, sources: SourceRegistry, min_quote_words: int = 4,
-                 claim_judge: Optional[ClaimJudge] = None):
+                 claim_judge: Optional[ClaimJudge] = None, *, correct: bool = True, meaning: bool = True,
+                 meaning_model: Any = None):
+        """``correct`` and ``meaning`` switch PR A's two steps (both need the claim check):
+        saving the source's own sentence when it contradicts a claim, and finding
+        a reworded sentence by meaning. ``correct=False, meaning=False`` is 2.4.
+        ``meaning_model`` is any object with an ``encode`` method; by default the
+        search model Citefind ships is loaded when it is first needed.
+        """
         self.store = store
         self.sources = sources
         self.min_quote_words = max(1, int(min_quote_words))
         self.claim_judge = claim_judge
+        self.correct = bool(correct)
+        self.meaning = bool(meaning)
+        from .meaning import MeaningFinder
+
+        self.meaning_finder = MeaningFinder(meaning_model)
+        self.timings = Timings()
         self._cache: "OrderedDict[tuple, tuple]" = OrderedDict()
         self._cache_lock = threading.Lock()
 
@@ -262,6 +292,8 @@ class Engine:
             row["seal"] = self.store.seal_for(row)
         self.store.insert(row, parents=parents, event="certified" if row["state"] == CERTIFIED else "drafted",
                           detail={"reason": row.get("reason")} if row.get("reason") else None)
+        if g is not None and g.fields.get("contradicted") and self.correct and self.claim_judge is not None:
+            self._save_correction(row, g.fields, agent=row["agent"], task=task)
         saved = self.store.get(row["id"])
         for key in _RETURNED:
             if g is not None and g.fields.get(key):
@@ -342,6 +374,14 @@ class Engine:
                 spans = [(picked["start"], picked["end"])]
                 fields.update({"quote": picked["text"], "quote_given": quote or None, "quote_by": "citefind"})
                 need_support = True
+        if not spans and can_pick and self.meaning:
+            found = self._by_meaning(text, claim, mk, fields)
+            if found:
+                spans = [(found["start"], found["end"])]
+                fields.update({"quote": found["text"], "quote_given": quote or None, "quote_by": "citefind",
+                               "found_by": "meaning"})
+                fields.pop("closest", None)
+                need_support = True
         if not spans:
             fields.pop("quote_by")
             if self.claim_judge is not None and quote:
@@ -350,6 +390,9 @@ class Engine:
                     fields["closest_sentence"] = near_miss
             if problem and problem != "no quote given":
                 return Grounding(False, problem, fields)
+            if fields.get("closest"):
+                return Grounding(False, ("no sentence in the source holds the claim's words, and the closest by "
+                                         "meaning doesn't clearly support it (see closest, not proven)"), fields)
             if not quote:
                 return Grounding(False, "no quote given, and no sentence in the source holds enough of the "
                                         "claim's words", fields)
@@ -360,6 +403,9 @@ class Engine:
                 return Grounding(False, why, fields)
         start, end = spans[0]
         loc = text.locate(start, end)
+        whole = sentence_around(text, start, end) if mk != CODE else None
+        if whole:
+            fields["sentence"] = whole["text"]
         fields.update({
             "source_version": text.version, "span_start": start, "span_end": end,
             "page": loc.get("page"), "page_end": loc.get("page_end"),
@@ -374,11 +420,113 @@ class Engine:
         else:
             reason = ("Citefind picked this sentence: the quote given is not in the source" if quote and not problem
                       else "Citefind picked this sentence: no usable quote was given")
+        if fields.get("found_by") == "meaning":
+            reason = "Citefind found this sentence by meaning and the claim check says it supports the claim"
         if claim:
             refused = self._check_claim(claim, text.text, start, end, fields, mk, need_support)
+            if fields.get("found_by") and isinstance(fields.get("claim_check"), dict):
+                fields["claim_check"]["found_by"] = fields["found_by"]
             if refused:
                 return Grounding(False, refused, fields)
         return Grounding(True, reason, fields)
+
+    def _by_meaning(self, text, claim: str, kind: str, fields: Dict[str, Any]) -> Optional[dict]:
+        """The first of the source's closest sentences by meaning that the claim check says supports ``claim``.
+
+        A sentence found by meaning never makes a claim contradicted: it may be
+        about something else. When none is supported, the closest is kept in
+        ``fields["closest"]``, marked not proven.
+        """
+        started = time.perf_counter()
+        try:
+            found = self.meaning_finder.closest(text, claim)
+        except Exception as e:  # the search model failed: behave as 2.4 did
+            fields["meaning_skipped"] = f"meaning search failed: {e}"
+            found = []
+        if not found and self.meaning_finder.load_error:
+            fields["meaning_skipped"] = self.meaning_finder.load_error
+        winner = None
+        for cand in found:
+            if quote_problem(kind, cand["text"], self.min_quote_words):
+                continue
+            trial: Dict[str, Any] = {}
+            if self._check_claim(claim, text.text, cand["start"], cand["end"], trial, kind, True) is None:
+                winner = cand
+                break
+        if winner is None and found:
+            best = found[0]
+            loc = text.locate(best["start"], best["end"])
+            view = Fact({"source_path": text.path, "page": loc.get("page"), "page_end": loc.get("page_end"),
+                         "line_start": loc.get("line_start"), "line_end": loc.get("line_end")})
+            fields["closest"] = {"sentence": best["text"], "source": text.path, "version": text.version,
+                                 "location": view.location, "score": best["score"],
+                                 **{k: best[k] for k in ("page", "line_start") if best.get(k)}}
+        self.timings.add("meaning", time.perf_counter() - started)
+        return winner
+
+    def _correction_sentence(self, fields: Dict[str, Any], claim: str) -> Optional[Dict[str, Any]]:
+        """The source sentence to save where the source contradicted ``claim``, with its source, or None."""
+        path, kind = fields.get("source_path"), fields.get("source_kind")
+        if not path or fields.get("span_start") is None or fields.get("found_by") == "meaning":
+            return None
+        try:
+            adapter = self.sources.get(kind)
+            text, _ = self._read(adapter, kind, path)
+        except (KeyError, SourceUnavailable):
+            return None
+        if text.version != fields.get("source_version"):
+            return None
+        s = sentence_around(text, fields["span_start"], fields["span_end"], claim=claim)
+        if not s or quote_problem(DOCUMENT, s["text"], self.min_quote_words):
+            return None
+        return {**s, "source": path, "kind": kind, "version": text.version, "title": self._title(adapter, path)}
+
+    @staticmethod
+    def _title(adapter, path: str) -> str:
+        try:
+            for p, title in adapter.names():
+                if p == path and title:
+                    return " ".join(str(title).split())
+        except Exception:
+            pass
+        from pathlib import Path
+
+        return Path(path).stem.replace("_", " ")
+
+    def _save_correction(self, draft: Dict[str, Any], fields: Dict[str, Any], agent: str,
+                         task: Optional[str]) -> Optional[str]:
+        """Save the source's own sentence as a Certified fact linked to ``draft``, or link one already saved."""
+        started = time.perf_counter()
+        try:
+            s = self._correction_sentence(fields, draft["text"])
+            if s is None:
+                return None
+            same = self.store.select("source_path = ? AND source_version = ? AND state = ? AND quote = ?",
+                                     (s["source"], s["version"], CERTIFIED, s["text"]), limit=1)
+            if same:
+                fid = same[0]["id"]
+                event = {"corrected_by": fid, "reused": True}
+            else:
+                claim = s["text"]  # the file's own words; the hand-off shows the document's title beside it
+                g = self._ground(s["text"], s["source"], s["kind"], claim=claim, allow_pick=False)
+                if not g.ok:
+                    self.store.update(draft["id"], {}, event="correction_refused", detail={"reason": g.reason})
+                    return None
+                now = time.time()
+                row = {"id": self.store.new_id(), "text": claim, "agent": agent or "default", "task": task,
+                       "tags": sorted(set(draft.get("tags") or []) | {CORRECTED_TAG}), "created_at": now,
+                       "updated_at": now, "state": CERTIFIED, "scope": SHARED, "checked_at": now,
+                       "reason": g.reason, "corrects": draft["id"]}
+                row.update({k: v for k, v in g.fields.items() if k not in _RETURNED})
+                row.pop("contradicted", None)
+                row["seal"] = self.store.seal_for(row)
+                self.store.insert(row, event="certified", detail={"corrects": draft["id"]})
+                fid = row["id"]
+                event = {"corrected_by": fid}
+            self.store.update(draft["id"], {"corrected_by": fid}, event="corrected", detail=event)
+            return fid
+        finally:
+            self.timings.add("correct", time.perf_counter() - started)
 
     def _check_claim(self, claim: str, source_text: str, start: int, end: int,
                      fields: Dict[str, Any], kind: Optional[str] = None,
@@ -442,11 +590,16 @@ class Engine:
         out: Dict[str, Any] = {"found": g.ok, "verdict": f["verdict"], "reason": g.reason,
                                "source_kind": f.get("source_kind"), "source_path": f.get("source_path")}
         for key in ("differences", "claim_check", "closest_sentence", "source_given", "candidates", "quote_by",
-                    "quote_given"):
+                    "quote_given", "sentence", "closest", "found_by"):
             if f.get(key):
                 out[key] = f[key]
         if f.get("contradicted"):
             out["contradicted"] = True
+            if self.correct and self.claim_judge is not None and claim:
+                s = self._correction_sentence(f, claim)
+                if s:  # what a save would keep as the corrected line; check() saves nothing
+                    out["correction"] = {"sentence": s["text"], "source": s["source"],
+                                         **{k: s[k] for k in ("page", "line_start") if s.get(k)}}
         view = Fact({**f, "id": "", "state": CERTIFIED if g.ok else DRAFT, "text": ""})
         out["evidence"] = view.evidence
         if out["evidence"]:
@@ -616,19 +769,28 @@ class Engine:
             if row["state"] == CERTIFIED:
                 if row["id"] not in seen:
                     seen.add(row["id"])
-                    groups["corrected" if row.get("corrects") else "proven"].append(record(Fact(row).to_dict()))
+                    groups["corrected" if row.get("corrects") else "proven"].append(self._titled(record(Fact(row).to_dict()), row))
                 continue
             left_out.append({"id": row["id"], "state": row["state"], "verdict": Fact(row).verdict})
             if row.get("corrected_by"):
                 follow.append(row["corrected_by"])
             near = closest_record(row)
             if near:
-                groups["not_proven"].append(near)
+                groups["not_proven"].append(self._titled(near, {"source_kind": row.get("source_kind")}))
         for fid in follow:  # a correction saved earlier, maybe by another task, that this task's draft points to
             if fid in seen:
                 continue
             fact = self.get(fid)
             if fact is not None and fact.state == CERTIFIED:
                 seen.add(fid)
-                groups["corrected"].append(record(fact.to_dict()))
+                groups["corrected"].append(self._titled(record(fact.to_dict()), fact.to_dict()))
         return {**groups, "tasks": ids, "left_out": left_out, "text": format_handoff(groups)}
+
+    def _titled(self, rec: Dict[str, Any], row: Dict[str, Any]) -> Dict[str, Any]:
+        """Add the document's title to a hand-off record, so a sentence keeps its subject."""
+        if rec.get("source") and row.get("source_kind") in (DOCUMENT, None):
+            try:
+                rec["title"] = self._title(self.sources.get(DOCUMENT), rec["source"])
+            except Exception:
+                pass
+        return rec

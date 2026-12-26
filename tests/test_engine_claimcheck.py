@@ -267,7 +267,8 @@ def test_an_older_facts_db_gains_the_new_columns(tmp_path):
     cols = {r[1] for r in c.execute("PRAGMA table_info(facts)")}
     version = c.execute("SELECT value FROM engine_meta WHERE key = 'schema_version'").fetchone()[0]
     c.close()
-    assert {"differences", "claim_check", "verdict", "quote_given", "quote_by"} <= cols and version == "3"
+    assert {"differences", "claim_check", "verdict", "quote_given", "quote_by", "sentence", "corrects", "corrected_by",
+            "closest"} <= cols and version == "4"
 
 
 # MCP tools ----------------------------------------------------------------------------
