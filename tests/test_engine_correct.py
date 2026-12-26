@@ -240,3 +240,21 @@ def test_the_sentence_finders_can_be_used_alone(lab):
     start = src.text.index("defends")
     assert sentence_around(src, start, start + 7)["text"] == near[0]["text"]
     assert "Corrected" in format_handoff({"corrected": [{"sentence": near[0]["text"], "source": str(docs)}]})
+
+
+def test_the_finders_take_plain_text_and_the_layout_takes_your_own_labels():
+    sentences = ["Dragon Ball Z is a Japanese anime.", "Goku defends the Earth against powerful villains",
+                 "The series first aired in 1989."]
+    near = closest_by_meaning(sentences, GOKU, k=1, model=Meaning())
+    assert near[0]["text"] == "Goku defends the Earth against powerful villains"
+    text = " ".join(s if s.endswith(".") else s + "." for s in sentences)
+    start = text.index("defends")
+    assert sentence_around(text, start, start + 7)["text"] == "Goku defends the Earth against powerful villains."
+    out = format_handoff({"proven": [{"id": "n1", "claim": "Goku protects Earth", "sentence": "Goku defends it.",
+                                      "source": "dbz.txt"}],
+                          "corrected": [{"id": "n2", "sentence": "She drinks tea.", "source": "diary.txt"}]},
+                         label=lambda rec: rec["id"])
+    assert out.splitlines() == ["Proven (each quote is in the file named):",
+                                "n1. Goku protects Earth \u201cGoku defends it.\u201d (dbz.txt)",
+                                "Corrected (an earlier note was wrong; this is what the file says):",
+                                "n2. \u201cShe drinks tea.\u201d (diary.txt)"]

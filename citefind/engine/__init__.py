@@ -10,10 +10,11 @@ from .locate import sentence_around
 from .meaning import MeaningFinder, closest_by_meaning
 from .library import Library, Whiteboard, engine_from_config
 from .query import QueryError, QuerySet
-from .sources import CODE, DOCUMENT, CodeSource, DocumentSource, SourceRegistry, SourceText, SourceUnavailable
+from .sources import CODE, DOCUMENT, CodeSource, DocumentSource, SourceRegistry, SourceText, SourceUnavailable, as_source
 from .store import FactStore
 
 __all__ = [
+    "as_source",
     "ARCHIVED", "CERTIFIED", "DRAFT", "STALE", "CODE", "DOCUMENT",
     "Engine", "EngineError", "Fact", "Library", "Whiteboard", "engine_from_config",
     "QueryError", "QuerySet", "CodeSource", "DocumentSource", "SourceRegistry", "SourceText",

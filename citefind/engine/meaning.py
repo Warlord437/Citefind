@@ -19,7 +19,7 @@ from collections import OrderedDict
 from typing import Any, List, Optional
 
 from .locate import MAX_SENTENCE_CHARS, _sentence_dict, sentence_spans
-from .sources import SourceText
+from .sources import SourceText, as_source
 
 MAX_SENTENCES = 5000  # sentences compared per source; a longer source is cut, and says so
 TOP_K = 3
@@ -108,7 +108,10 @@ class MeaningFinder:
 _default = MeaningFinder()
 
 
-def closest_by_meaning(source: SourceText, claim: str, k: int = TOP_K, model: Any = None) -> List[dict]:
-    """The ``k`` sentences of ``source`` closest in meaning to ``claim``. See ``MeaningFinder.closest``."""
+def closest_by_meaning(source: Any, claim: str, k: int = TOP_K, model: Any = None) -> List[dict]:
+    """The ``k`` sentences of ``source`` closest in meaning to ``claim``. See ``MeaningFinder.closest``.
+
+    ``source`` is a ``SourceText``, plain text, or a list of sentences.
+    """
     finder = _default if model is None else MeaningFinder(model)
-    return finder.closest(source, claim, k)
+    return finder.closest(as_source(source), claim, k)

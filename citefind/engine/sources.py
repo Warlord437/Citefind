@@ -530,3 +530,12 @@ class Resolved:
     given: str
     candidates: List[str] = field(default_factory=list)
     reason: Optional[str] = None
+
+
+def as_source(text_or_source: Any, path: str = "") -> "SourceText":
+    """A ``SourceText`` as is, or plain text (or a list of sentences, kept apart) wrapped as a document."""
+    if isinstance(text_or_source, SourceText):
+        return text_or_source
+    if isinstance(text_or_source, (list, tuple)):
+        text_or_source = "\n\n".join(" ".join(str(s).split()) for s in text_or_source)
+    return SourceText(kind=DOCUMENT, path=path, version=None, text=str(text_or_source or ""))

@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import re
-from typing import List, Optional, Sequence, Tuple
+from typing import Any, List, Optional, Sequence, Tuple
 
 from .normalize import Normalized, is_word_char, normalize, readings
-from .sources import CODE, DOCUMENT, SourceText
+from .sources import CODE, DOCUMENT, SourceText, as_source
 
 _QUOTE_MARKS = "\"'"
 
@@ -253,14 +253,17 @@ def _sentence_dict(source: SourceText, start: int, end: int) -> dict:
     return out
 
 
-def sentence_around(source: SourceText, start: int, end: int, claim: Optional[str] = None) -> Optional[dict]:
+def sentence_around(source: Any, start: int, end: int, claim: Optional[str] = None) -> Optional[dict]:
     """The whole sentence holding ``source.text[start:end]``, so a quoted fragment keeps its subject.
+
+    ``source`` is a ``SourceText`` or plain text.
 
     With ``claim``, the sentence before or after is taken instead when it
     holds more of the claim's meaningful words (the claim check reads all
     three), and ``neighbour`` says which was taken. Returns ``text``,
     ``start``, ``end`` and the page or line, or None for an empty source.
     """
+    source = as_source(source)
     spans = sentence_spans(source.text or "")
     if not spans:
         return None
