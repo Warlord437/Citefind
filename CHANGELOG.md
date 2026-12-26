@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-25
+
 ### Added
 
 - `citefind.open()` for code and agents: `cf.search`, `cf.check(claim,
@@ -35,7 +37,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `--with claim-check,gpu,ocr`, `--yes` and `--list` skip the questions.
   `install.sh` offers it too.
 
+- `scripts/eval_claim_check.py` scores ways to run the claim checker on
+  claims built from the public HotpotQA dev set (true sentences, and copies
+  with a number changed or a name swapped), and compares them pair by pair
+  with 95% intervals. The `claim-check-timing` workflow times them on one
+  machine; `claim-check-eval` scores 3,561 claims on demand.
+
 ### Changed
+
+- The claim check runs about 4x faster on a CPU. Newer versions of
+  transformers load the checker's 16-bit weights as they are, and many CPUs
+  have no fast 16-bit math; Citefind now runs the same model in 32-bit there.
+  On one GitHub machine a save went from 2.7 s to 0.65 s (9.8 s to 2.1 s with
+  a long paragraph), with the same answers on all 3,561 claims of the new
+  public test. It uses about 1.7 GB of memory instead of 0.9 GB.
+
+- The claim check remembers its last 4,096 results, so checking the same claim
+  against the same passage again doesn't run the model.
+
+- Indexing saves vectors about 6x faster with the built-in (embedded) vector
+  store, which now writes its SQLite file in WAL mode without waiting for the
+  disk after every point. Indexing 2,000 test files went from 21 s to 8.5 s.
+  A save is still all or nothing; a power cut can lose only the last few,
+  which the next index run writes again. A Qdrant server is unchanged.
 
 - The base install no longer brings PyTorch. The search model runs on ONNX
   Runtime (about 30 MB) with the same vectors, so an index made with PyTorch
