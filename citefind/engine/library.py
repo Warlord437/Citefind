@@ -75,6 +75,10 @@ class Whiteboard:
     def end(self) -> Dict[str, List[str]]:
         return self.library.engine.end_task(self.task)
 
+    def handoff(self) -> Dict[str, Any]:
+        """What the next agent should read from this task: proven facts, corrected lines, closest lines."""
+        return self.library.engine.handoff(self.task)
+
 
 class Library:
     def __init__(self, config: Optional[Dict[str, Any]] = None, *, engine: Optional[Engine] = None):
@@ -129,6 +133,10 @@ class Library:
 
     def archive(self, fact_id: str, reason: str = "archived by request") -> Optional[Fact]:
         return self.engine.archive(fact_id, reason)
+
+    def handoff(self, task) -> Dict[str, Any]:
+        """What the next agent should read from ``task`` (an id or a list of ids). See ``Engine.handoff``."""
+        return self.engine.handoff(task)
 
     def close(self) -> None:
         self.engine.close()

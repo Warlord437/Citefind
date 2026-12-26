@@ -240,7 +240,24 @@ class FactStore:
     def get(self, fact_id: str) -> Optional[Dict[str, Any]]:
         with self._lock:
             row = self._conn.execute("SELECT * FROM facts WHERE id = ?", (fact_id,)).fetchone()
-        return self._row(row) if row else None
+        return self._with_parents([self._row(row)])[0] if row else None
+
+    def _with_parents(self, rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """Add ``built_on``, the ids each fact was built on, with one query for all of them."""
+        if not rows:
+            return rows
+        links: Dict[str, List[str]] = {}
+        ids = [r["id"] for r in rows]
+        with self._lock:
+            for i in range(0, len(ids), 500):
+                part = ids[i:i + 500]
+                for r in self._conn.execute(
+                        f"SELECT child_id, parent_id FROM fact_parents WHERE child_id IN "
+                        f"({', '.join('?' for _ in part)}) ORDER BY rowid", part):
+                    links.setdefault(r["child_id"], []).append(r["parent_id"])
+        for r in rows:
+            r["built_on"] = links.get(r["id"], [])
+        return rows
 
     def select(self, where: str = "", params: Sequence[Any] = (), order: str = "created_at DESC",
                limit: Optional[int] = None, offset: int = 0) -> List[Dict[str, Any]]:
@@ -251,7 +268,7 @@ class FactStore:
             args += [-1 if limit is None else int(limit), int(offset)]
         with self._lock:
             rows = self._conn.execute(sql, args).fetchall()
-        return [self._row(r) for r in rows]
+        return self._with_parents([self._row(r) for r in rows])
 
     def count(self, where: str = "", params: Sequence[Any] = ()) -> int:
         sql = "SELECT COUNT(*) FROM facts" + (f" WHERE {where}" if where else "")

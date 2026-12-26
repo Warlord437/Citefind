@@ -129,6 +129,10 @@ class Task:
     def drafts(self):
         return self.board.drafts
 
+    def handoff(self) -> Dict[str, Any]:
+        """What the next agent should read from this task, as ``text`` for a prompt and as JSON groups."""
+        return self.cf.handoff(self.name)
+
     def end(self) -> Dict[str, List[str]]:
         """Drafts whose proof is now found become certified; the rest are archived with their reason."""
         if self.result is None:
@@ -222,6 +226,18 @@ class Citefind:
     def task(self, name: str, agent: str = "default") -> Task:
         """Start a task: ``with cf.task("pr-128", agent="reviewer") as t: t.save(...)``."""
         return Task(self, name, agent)
+
+    def handoff(self, task) -> Dict[str, Any]:
+        """What the next agent should read from ``task`` (a name or a list of names).
+
+        ``proven`` (Certified facts, checked now), ``corrected`` (the file's own
+        line where the source contradicted a claim) and ``not_proven`` (the
+        closest line Citefind found by meaning but couldn't confirm), each a list
+        of records with claim, quote, sentence, source, version, verdict and
+        built_on; ``text`` is the same, ready for a prompt. Wrong claims and
+        drafts are left out. It works during the task and after it has ended.
+        """
+        return self.library.handoff(task)
 
     @property
     def facts(self):

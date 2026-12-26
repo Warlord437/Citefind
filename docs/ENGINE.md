@@ -154,7 +154,7 @@ A fact is one row in `facts`. The fields fall into six groups.
 
 Three small tables sit beside it:
 
-- **`fact_parents`** links a fact to the facts it was built from. A fact can have many parents and many children. The engine uses these links only to pass a warning down (`needs_review`), never to pass trust down.
+- **`fact_parents`** links a fact to the facts it was built from. A fact can have many parents and many children. The engine uses these links only to pass a warning down (`needs_review`), never to pass trust down. Every fact read from the store carries them as `built_on`.
 - **`fact_events`** records every change of every fact, in order: created as certified or drafted, moved, stale, restored, archived, parent changed. Each row keeps the state before and after and a small JSON detail, such as the reason or the new location. This is the audit trail: you can always ask why a fact is in the state it is.
 - **`tasks`** records when each task started and ended. These windows are what rule 4 below checks against: a file that changed while any task was open can't certify facts.
 
@@ -330,7 +330,7 @@ stateDiagram-v2
 - **draft:** saved without a quote that the gate found. Visible only on its task's whiteboard (scope `task`) or to the agent that wrote it (scope `agent`). Never served as Certified.
 - **certified:** the gate found the quote in a trusted source and stored the fingerprint. Visible to everyone (scope `shared`). Stays Certified as long as its words are in its source, even if they move.
 - **stale:** was Certified, then its words disappeared from its source, or, with the claim check on, the source around them came to contradict the claim. Still visible, clearly marked, with the reason. It comes back to Certified on its own if the words return.
-- **archived:** a draft left over at the end of its task, or any fact archived by request. Kept, with its history, but out of the way.
+- **archived:** a draft left over at the end of its task, or any fact archived by request. Kept, with its history, but out of the way. Archiving a fact by request warns what was built on it: every fact built on it, and on those, is marked `needs_review`, as when a fact turns stale.
 
 ## 7. The whiteboard and the end of a task
 
@@ -377,6 +377,16 @@ A whiteboard is scratch space for one task: an agent's or a person's rough notes
 6. The task's end time is recorded and the lists of certified and archived ids are returned. A note for a task that has ended is refused; start a new task instead.
 
 Nothing is promoted for being repeated or used often. The only way up is a found quote.
+
+### Handing a task on to the next agent
+
+`lib.handoff(task)` (also `cf.handoff(task)`, `board.handoff()`, `Engine.handoff(task)` and the read-only MCP tool `handoff`) is what the next agent should read from a task, in three groups:
+
+- **proven:** the task's Certified facts, each checked against its source first, as on any read.
+- **corrected:** lines Citefind saved from a source where the source contradicted a claim: what the file really says.
+- **not_proven:** the source's closest line to a claim that couldn't be proven, found by meaning, marked to check before using.
+
+Each record has `claim`, `quote`, `sentence`, `source`, `version`, `verdict` and `built_on`, and the call also returns `text`, the same three groups laid out for a prompt. Wrong claims and plain drafts are left out, so a mistake can't reach the next agent's prompt through the hand-off; their ids are in `left_out`. The groups are read from the task's facts in whatever state they are now, so the hand-off is the same during the task and after it has ended. `format_handoff` lays out any records the same way, for code that wants to show its own notes in this form.
 
 ## 8. How a query runs
 
