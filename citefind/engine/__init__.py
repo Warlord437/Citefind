@@ -5,6 +5,7 @@ One engine for people and agents, for documents and code. See
 """
 
 from .core import ARCHIVED, CERTIFIED, DRAFT, STALE, Engine, EngineError, Fact
+from .handoff import format_handoff
 from .library import Library, Whiteboard, engine_from_config
 from .query import QueryError, QuerySet
 from .sources import CODE, DOCUMENT, CodeSource, DocumentSource, SourceRegistry, SourceText, SourceUnavailable
@@ -14,5 +15,5 @@ __all__ = [
     "ARCHIVED", "CERTIFIED", "DRAFT", "STALE", "CODE", "DOCUMENT",
     "Engine", "EngineError", "Fact", "Library", "Whiteboard", "engine_from_config",
     "QueryError", "QuerySet", "CodeSource", "DocumentSource", "SourceRegistry", "SourceText",
-    "SourceUnavailable", "FactStore",
+    "SourceUnavailable", "FactStore", "format_handoff",
 ]

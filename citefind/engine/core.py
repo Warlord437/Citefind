@@ -155,6 +155,7 @@ class Fact:
         d = dict(self._row)
         d.pop("seal", None)
         d["location"] = self.location
+        d.setdefault("built_on", [])
         d["verdict"] = self.verdict
         d["evidence"] = self.evidence
         return d
@@ -582,7 +583,52 @@ class Engine:
                 result["archived"].append(row["id"])
 
     def archive(self, fact_id: str, reason: str = "archived by request") -> Optional[Fact]:
-        if self.store.get(fact_id) is None:
+        """Withdraw a fact. Every fact built on it, and on those, is marked ``needs_review``."""
+        row = self.store.get(fact_id)
+        if row is None:
             return None
         self.store.update(fact_id, {"state": ARCHIVED, "reason": reason}, event="archived")
+        if row["state"] != ARCHIVED:
+            self._flag_children([fact_id])
         return self.get(fact_id, check=False)
+
+    # handing off -----------------------------------------------------------
+    def handoff(self, task) -> Dict[str, Any]:
+        """What the next agent should read from ``task`` (an id or a list of ids): see ``handoff.py``.
+
+        Returns ``proven``, ``corrected`` and ``not_proven`` record lists,
+        ``left_out`` (drafts and wrong claims, by id) and ``text`` for a prompt.
+        Certified facts are checked against their sources first. The same
+        groups come back during the task and after it has ended.
+        """
+        from .handoff import closest_record, format_handoff, record, tasks_of
+
+        ids = tasks_of(task)
+        groups: Dict[str, List[Dict[str, Any]]] = {"proven": [], "corrected": [], "not_proven": []}
+        left_out: List[Dict[str, Any]] = []
+        seen = set()
+        if not ids:
+            return {**groups, "tasks": [], "left_out": [], "text": format_handoff(groups)}
+        rows = self.store.select(f"task IN ({', '.join('?' for _ in ids)})", ids, order="created_at ASC")
+        follow: List[str] = []
+        for row in rows:
+            row = self.check_row(row)
+            if row["state"] == CERTIFIED:
+                if row["id"] not in seen:
+                    seen.add(row["id"])
+                    groups["corrected" if row.get("corrects") else "proven"].append(record(Fact(row).to_dict()))
+                continue
+            left_out.append({"id": row["id"], "state": row["state"], "verdict": Fact(row).verdict})
+            if row.get("corrected_by"):
+                follow.append(row["corrected_by"])
+            near = closest_record(row)
+            if near:
+                groups["not_proven"].append(near)
+        for fid in follow:  # a correction saved earlier, maybe by another task, that this task's draft points to
+            if fid in seen:
+                continue
+            fact = self.get(fid)
+            if fact is not None and fact.state == CERTIFIED:
+                seen.add(fid)
+                groups["corrected"].append(record(fact.to_dict()))
+        return {**groups, "tasks": ids, "left_out": left_out, "text": format_handoff(groups)}
