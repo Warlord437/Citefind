@@ -46,7 +46,8 @@ def engine_from_config(config: Optional[Dict[str, Any]] = None) -> Engine:
     from .claimcheck import judge_from_config
 
     return Engine(FactStore(facts_path), SourceRegistry(document=document, code=code),
-                  min_quote_words=eng.get("min_quote_words", 4), claim_judge=judge_from_config(eng))
+                  min_quote_words=eng.get("min_quote_words", 4), claim_judge=judge_from_config(eng),
+                  correct=bool(eng.get("correct", True)), meaning=bool(eng.get("meaning_search", True)))
 
 
 class Whiteboard:

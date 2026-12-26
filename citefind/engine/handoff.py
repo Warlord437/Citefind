@@ -31,13 +31,16 @@ HEADINGS = {
     "not_proven": "Not proven (closest line found by meaning; check before using):",
 }
 
-RECORD_FIELDS = ("id", "claim", "quote", "sentence", "source", "location", "version", "verdict", "built_on",
-                 "needs_review", "corrects")
+RECORD_FIELDS = ("id", "claim", "quote", "sentence", "source", "title", "location", "version", "verdict",
+                 "built_on", "needs_review", "corrects")
 
 
 def _where(record: Dict[str, Any]) -> str:
     src = record.get("source") or ""
     name = Path(src).name or src
+    title = " ".join(str(record.get("title") or "").split())
+    if title and title.lower() not in (Path(src).stem.lower(), Path(src).stem.replace("_", " ").lower()):
+        name = f"{title}, {name}"
     loc = record.get("location") or ""
     if loc and loc.startswith(src):
         loc = loc[len(src):].lstrip(", :")
