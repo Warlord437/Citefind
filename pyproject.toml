@@ -92,9 +92,11 @@ citefind = "citefind.cli:main"
 local-agent = "citefind.cli:legacy_main"
 
 [project.urls]
-Homepage = "https://github.com/Warlord437/citefind"
-Issues = "https://github.com/Warlord437/citefind/issues"
-Changelog = "https://github.com/Warlord437/citefind/blob/main/CHANGELOG.md"
+Homepage = "https://warlord437.github.io/Citefind/"
+Documentation = "https://warlord437.github.io/Citefind/"
+Source = "https://github.com/Warlord437/Citefind"
+Issues = "https://github.com/Warlord437/Citefind/issues"
+Changelog = "https://github.com/Warlord437/Citefind/blob/main/CHANGELOG.md"
 
 [tool.setuptools]
 # "search" is the old package name, kept for one release so old MCP settings
