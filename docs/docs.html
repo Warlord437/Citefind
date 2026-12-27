@@ -47,19 +47,19 @@ cf.check('The late fee is 50.', source='apartment-lease.md')</pre><button type="
 
 <section class="on-sky band" id="architecture"><div class="wrap mid"><h2>Inside Citefind</h2>
 <div class="wide" tabindex="0"><img src="assets/draw/architecture.svg" alt="Citefind drawn as a house with six rooms. The reader opens your files. Words go into drawers and meanings onto a map. The finder ranks both and picks the line. The checker looks for a claim in the file. Stamped facts go into the safe. People ask questions and get a quote and page. AI agents send claims and get a verdict." width="1400" height="876"></div>
-<p>Everything is kept in <code>~/.citefind</code> on your computer. A connected cloud model sees only the quotes it asks for.</p></div></section>
+<p>Everything is kept in <code>~/.citefind</code> on your computer. A connected cloud model sees only what it asks for, like a quote or the text of a file.</p></div></section>
 
 <section id="gate"><div class="wrap"><h2>A claim walks through four doors</h2>
 <ol class="strip keep" style="--n:4">
 <li><img src="assets/draw/door-1.svg" alt="" width="300" height="300"><h3>Do you trust the file?</h3><p>It has to be in a folder you indexed.</p><div class="no"><img src="assets/draw/seal-maybe.svg" alt="" width="110" height="110"> Source not found</div></li>
-<li><img src="assets/draw/door-2.svg" alt="" width="300" height="300"><h3>Is the line there?</h3><p>Word for word.</p><div class="no"><img src="assets/draw/seal-maybe.svg" alt="" width="110" height="110"> Not enough proof</div></li>
-<li><img src="assets/draw/door-3.svg" alt="" width="300" height="300"><h3>Did the file stay put?</h3><p>An agent can’t write a file and then quote it.</p><div class="no"><img src="assets/draw/seal-maybe.svg" alt="" width="110" height="110"> Not enough proof</div></li>
-<li><img src="assets/draw/door-4.svg" alt="" width="300" height="300"><h3>Does the line agree?</h3><p>This is the claim check you turn on with setup.</p><div class="no"><img src="assets/draw/seal-no.svg" alt="" width="110" height="110"> Contradicted</div></li>
+<li><img src="assets/draw/door-2.svg" alt="" width="300" height="300"><h3>Is there a line for it?</h3><p>The claim can use other words. The line behind it has to be in the file.</p><div class="no"><img src="assets/draw/seal-maybe.svg" alt="" width="110" height="110"> Not enough proof</div></li>
+<li><img src="assets/draw/door-3.svg" alt="" width="300" height="300"><h3>Did the file stay put?</h3><p>An agent can’t change a file during its task and then quote it.</p><div class="no"><img src="assets/draw/seal-maybe.svg" alt="" width="110" height="110"> Not enough proof</div></li>
+<li><img src="assets/draw/door-4.svg" alt="" width="300" height="300"><h3>Does it mean the same?</h3><p>The claim check compares the meaning, not the words. You turn it on with setup.</p><div class="no"><img src="assets/draw/seal-no.svg" alt="" width="110" height="110"> Contradicted</div></li>
 </ol>
 <p style="display:flex;gap:1rem;align-items:center;margin-top:2rem"><img src="assets/draw/seal-ok.svg" alt="" width="70" height="70"><span><b>Through all four?</b> Certified, and the next agent can use it.</span></p>
 </div></section>
 
-<section class="on-mint band" id="life"><div class="wrap"><h2>When the file changes, so does the fact</h2>
+<section class="on-mint band" id="life"><div class="wrap"><h2>When the file changes, the fact is checked again</h2>
 <ul class="strip" style="--n:3">
 <li><img src="assets/draw/fact-same.svg" alt="" width="420" height="280"><h3>Nothing changed</h3><p>The fact is served.</p></li>
 <li><img src="assets/draw/fact-moved.svg" alt="" width="420" height="280"><h3>The line moved</h3><p>Still certified, with its new place.</p></li>
@@ -107,7 +107,8 @@ memory:
 <details><summary>Questions</summary>
 <p><b>Is it an AI model?</b> No. It uses a small search model, and an optional one to compare a claim with a sentence. It doesn’t write answers.</p>
 <p><b>How is it different from RAG?</b> RAG gives a model passages to read. Citefind does that too, then checks what the model says afterwards.</p>
-<p><b>Does certified mean true?</b> It means the line is in a file you trust. The file can still be wrong.</p>
+<p><b>Does certified mean true?</b> It means the line is in a file you trust. With the claim check on, it also means the line doesn’t disagree with the claim. The file can still be wrong.</p>
+<p><b>Does a claim have to use the same words as the file?</b> No, with the claim check on Citefind compares the meaning. The line it shows as proof is always copied from your file word for word. With the claim check off, an agent has to give the exact line itself. A true claim that shares too few words with the file can still be held back.</p>
 <p><b>Which languages?</b> English works best.</p></details>
 <details id="guides"><summary>Longer guides</summary><ul class="links">
 <li><a href="https://github.com/Warlord437/Citefind/blob/main/docs/INSTALL.md">Installing, Docker, OCR, GPU</a></li><li><a href="https://github.com/Warlord437/Citefind/blob/main/docs/USAGE.md">Everyday use and fixes</a></li><li><a href="https://github.com/Warlord437/Citefind/blob/main/docs/AI.md">AI apps, memory, HTTP API</a></li><li><a href="https://github.com/Warlord437/Citefind/blob/main/docs/RESEARCH.md">Papers and Zotero</a></li><li><a href="https://github.com/Warlord437/Citefind/blob/v2.4.1/docs/ENGINE.md">Fact engine, every rule</a></li><li><a href="https://github.com/Warlord437/Citefind/blob/main/docs/ARCHITECTURE.md">Search architecture</a></li><li><a href="https://github.com/Warlord437/Citefind/tree/v2.4.1/examples">Example scripts</a></li><li><a href="https://github.com/Warlord437/Citefind/blob/main/CONTRIBUTING.md">Contributing</a></li></ul></details>
