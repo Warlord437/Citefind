@@ -18,7 +18,7 @@ jobs:
           python-version: "3.12"
       - name: Install from PyPI
         run: |
-          mkdir -p ~/run && cp capture/*.py ~/run/ && cd ~/run
+          mkdir -p ~/run && cp -r capture/*.py capture/examples ~/run/ && cd ~/run
           python -m venv v && . v/bin/activate
           pip install -q torch --index-url https://download.pytorch.org/whl/cpu
           pip install -q "citefind[claim-check]==2.4.0" playwright
