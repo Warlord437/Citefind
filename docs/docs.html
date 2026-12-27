@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Docs, install, MCP server setup and architecture | Citefind</title>
+<meta name="description" content="Install Citefind with pip, connect Claude or Cursor over MCP, and see how local semantic search and claim checks work, drawn as pictures.">
+<link rel="canonical" href="https://warlord437.github.io/Citefind/docs.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Citefind">
+<meta property="og:title" content="Docs, install, MCP server setup and architecture | Citefind">
+<meta property="og:description" content="Install Citefind with pip, connect Claude or Cursor over MCP, and see how local semantic search and claim checks work, drawn as pictures.">
+<meta property="og:url" content="https://warlord437.github.io/Citefind/docs.html">
+<meta property="og:image" content="https://warlord437.github.io/Citefind/social-preview.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="Citefind. Show me where it says that.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#ffd91a">
+<link rel="icon" href="assets/draw/mark.svg" type="image/svg+xml">
+<link rel="preload" href="assets/dela-gothic-one.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="assets/site.css">
+
+</head>
+<body>
+<a class="skip" href="#main">Skip to the page</a>
+<header class="site"><div class="wrap"><a class="brand" href="./"><img src="assets/draw/mark.svg" alt="" width="40" height="40">Citefind</a><nav aria-label="Main"><a href="use-cases.html">Use cases</a><a href="benchmark.html">Benchmark</a><a href="docs.html" aria-current="page">Docs</a><a href="https://github.com/Warlord437/Citefind">GitHub</a></nav></div></header>
+<main id="main">
+<section class="on-sun" style="padding-top:2.5rem"><div class="wrap"><h1>Start here</h1>
+<ol class="steps">
+<li><h2 class="h3">Install</h2><div class="cmd"><pre tabindex="0">pip install citefind</pre><button type="button">Copy</button></div><p class="small">Python 3.10 or newer, on macOS, Linux or Windows.</p></li>
+<li><h2 class="h3">Point it at a folder</h2><div class="cmd"><pre tabindex="0">citefind index ~/Papers</pre><button type="button">Copy</button></div><p class="small">No files handy? Run <code>citefind demo --papers</code>.</p></li>
+<li><h2 class="h3">Ask</h2><div class="cmd"><pre tabindex="0">citefind find 'your question'</pre><button type="button">Copy</button></div><p class="small">Or open the web app with <code>citefind serve</code>.</p></li>
+</ol></div></section>
+
+<section class="on-pink band" id="connect"><div class="wrap"><h2>Connect your AI</h2>
+<div class="tabs" data-for="app"><button type="button" data-tab="t-desktop" aria-pressed="true">Claude Desktop</button><button type="button" data-tab="t-code" aria-pressed="false">Claude Code</button><button type="button" data-tab="t-cursor" aria-pressed="false">Cursor</button><button type="button" data-tab="t-local" aria-pressed="false">Ollama and others</button><button type="button" data-tab="t-python" aria-pressed="false">Python</button></div>
+<div id="t-desktop" data-group="app"><div class="cmd"><pre tabindex="0">citefind connect claude-desktop --write</pre><button type="button">Copy</button></div></div>
+<div id="t-code" data-group="app" hidden><div class="cmd"><pre tabindex="0">claude mcp add citefind -- citefind mcp</pre><button type="button">Copy</button></div></div>
+<div id="t-cursor" data-group="app" hidden><div class="cmd"><pre tabindex="0">citefind connect cursor --write</pre><button type="button">Copy</button></div></div>
+<div id="t-local" data-group="app" hidden><div class="cmd"><pre tabindex="0">citefind connect --list
+citefind connect ollama</pre><button type="button">Copy</button></div></div>
+<div id="t-python" data-group="app" hidden><div class="cmd"><pre tabindex="0">import citefind
+cf = citefind.open(claim_check=True)
+cf.check('The late fee is 50.', source='apartment-lease.md')</pre><button type="button">Copy</button></div></div>
+<p>Apps can only read and check. Add <code>--allow-facts</code> to let one save facts. Run <code>citefind setup</code> to turn on the claim check.</p></div></section>
+
+<section class="on-sky band" id="architecture"><div class="wrap mid"><h2>Inside Citefind</h2>
+<div class="wide" tabindex="0"><img src="assets/draw/architecture.svg" alt="Citefind drawn as a house with six rooms. The reader opens your files. Words go into drawers and meanings onto a map. The finder ranks both and picks the line. The checker looks for a claim in the file. Stamped facts go into the safe. People ask questions and get a quote and page. AI agents send claims and get a verdict." width="1400" height="876"></div>
+<p>Everything is kept in <code>~/.citefind</code> on your computer. A connected cloud model sees only the quotes it asks for.</p></div></section>
+
+<section id="gate"><div class="wrap"><h2>A claim walks through four doors</h2>
+<ol class="strip keep" style="--n:4">
+<li><img src="assets/draw/door-1.svg" alt="" width="300" height="300"><h3>Do you trust the file?</h3><p>It has to be in a folder you indexed.</p><div class="no"><img src="assets/draw/seal-maybe.svg" alt="" width="110" height="110"> Source not found</div></li>
+<li><img src="assets/draw/door-2.svg" alt="" width="300" height="300"><h3>Is the line there?</h3><p>Word for word.</p><div class="no"><img src="assets/draw/seal-maybe.svg" alt="" width="110" height="110"> Not enough proof</div></li>
+<li><img src="assets/draw/door-3.svg" alt="" width="300" height="300"><h3>Did the file stay put?</h3><p>An agent can’t write a file and then quote it.</p><div class="no"><img src="assets/draw/seal-maybe.svg" alt="" width="110" height="110"> Not enough proof</div></li>
+<li><img src="assets/draw/door-4.svg" alt="" width="300" height="300"><h3>Does the line agree?</h3><p>This is the claim check you turn on with setup.</p><div class="no"><img src="assets/draw/seal-no.svg" alt="" width="110" height="110"> Contradicted</div></li>
+</ol>
+<p style="display:flex;gap:1rem;align-items:center;margin-top:2rem"><img src="assets/draw/seal-ok.svg" alt="" width="70" height="70"><span><b>Through all four?</b> Certified, and the next agent can use it.</span></p>
+<details><summary>Known problem in 2.4.0</summary><p>A claim held back as “not enough proof” can turn certified when an agent’s task ends, if Citefind picked the sentence itself. Contradicted claims are not affected. Until this is fixed, look at the verdict when you save.</p></details>
+</div></section>
+
+<section class="on-mint band" id="life"><div class="wrap"><h2>When the file changes, so does the fact</h2>
+<ul class="strip" style="--n:3">
+<li><img src="assets/draw/fact-same.svg" alt="" width="420" height="280"><h3>Nothing changed</h3><p>The fact is served.</p></li>
+<li><img src="assets/draw/fact-moved.svg" alt="" width="420" height="280"><h3>The line moved</h3><p>Still certified, with its new place.</p></li>
+<li><img src="assets/draw/fact-gone.svg" alt="" width="420" height="280"><h3>The line is gone</h3><p>The fact goes stale and nobody gets it.</p></li></ul></div></section>
+
+<section class="on-blue band" id="reference" style="color:var(--ink)"><div class="wrap drawer"><h2 style="color:#fff">Look things up</h2>
+<details id="commands"><summary>Commands</summary><div class="scroll" tabindex="0"><table>
+<tr><th>Command</th><th>What it does</th></tr>
+<tr><td><code>citefind index ~/Papers ~/Notes</code></td><td>Reads folders. Unchanged files are skipped next time</td></tr>
+<tr><td><code>citefind find "your question"</code></td><td>Searches. Add <code>--exact</code> for a phrase or <code>--json</code> for scripts</td></tr>
+<tr><td><code>citefind serve --watch</code></td><td>Opens the web app at 127.0.0.1:8000 and follows file changes</td></tr>
+<tr><td><code>citefind zotero</code></td><td>Indexes the PDFs in your Zotero library with authors and years</td></tr>
+<tr><td><code>citefind mcp</code></td><td>Runs the MCP server for AI apps</td></tr>
+<tr><td><code>citefind connect --list</code></td><td>Shows the AI apps it can set up for you</td></tr>
+<tr><td><code>citefind setup --list</code></td><td>Shows the optional parts and their size</td></tr>
+<tr><td><code>citefind status</code></td><td>Shows where the index is and how big it is</td></tr>
+<tr><td><code>citefind eval</code></td><td>Scores search quality on questions with known answers</td></tr>
+</table></div></details>
+<details id="python"><summary>Python</summary><div class="scroll" tabindex="0"><table>
+<tr><th>Call</th><th>What you get</th></tr>
+<tr><td><code>citefind.open(folders=[...], claim_check=True, code_roots=[...])</code></td><td>One object for everything below. All three arguments are optional</td></tr>
+<tr><td><code>cf.search(query, k=5)</code></td><td>Hits with <code>quote</code>, <code>citation</code>, <code>path</code> and <code>page</code></td></tr>
+<tr><td><code>cf.check(claim, source, quote=None)</code></td><td>A <code>verdict</code>, a <code>reason</code> and the <code>evidence</code>. Saves nothing</td></tr>
+<tr><td><code>cf.check_answer(text, sources=None)</code></td><td>Each sentence checked, with <code>ok</code> and <code>flagged</code>. Needs the claim check</td></tr>
+<tr><td><code>cf.task(name, agent)</code></td><td>A <code>with</code> block for agent work. Use <code>save</code> for claims and <code>note</code> for rough ideas</td></tr>
+<tr><td><code>cf.certified</code>, <code>cf.facts</code></td><td>Saved facts. Filter them, for example <code>cf.certified.filter(agent="researcher")</code></td></tr>
+</table></div><p>A source can be a path, a file name or a document’s title.</p></details>
+<details id="tools"><summary>MCP tools</summary><div class="scroll" tabindex="0"><table>
+<tr><th>Tool</th><th>What it does</th><th>Needs</th></tr>
+<tr><td><code>search_files</code></td><td>Finds passages by meaning and by words</td><td>Nothing</td></tr>
+<tr><td><code>cite_sources</code></td><td>Answers a question with exact quotes, each with its file and page</td><td>Nothing</td></tr>
+<tr><td><code>read_file</code></td><td>Reads the text of a file you indexed</td><td>Nothing</td></tr>
+<tr><td><code>check_claims</code></td><td>Tests up to 50 claims against their files and saves nothing</td><td>Nothing. The claim check adds the contradicted verdict</td></tr>
+<tr><td><code>search_facts</code>, <code>get_fact</code></td><td>Reads saved facts, each checked against its file first</td><td>Nothing</td></tr>
+<tr><td><code>save_fact</code>, <code>note</code></td><td>Saves a fact with its proof, or a rough note only this task sees</td><td><code>--allow-facts</code></td></tr>
+<tr><td><code>read_whiteboard</code>, <code>end_task</code></td><td>Shows this task’s drafts, then sorts them when the task ends</td><td><code>--allow-facts</code></td></tr>
+<tr><td><code>recheck_source</code></td><td>Checks every fact from a file again after it changed</td><td><code>--allow-facts</code></td></tr>
+</table></div></details>
+<details id="settings"><summary>Settings</summary><p>Citefind works without any. To change something, create <code>~/.citefind/config.yaml</code>.</p><pre class="code">engine:
+  claim_check: contradiction       # keep a claim a draft when its file disagrees
+  code_roots: ["~/code/my-repo"]   # let lines of code back facts
+  trusted_roots: ["~/Papers"]      # only these folders can back facts
+memory:
+  allow_notes: true                # let AI apps keep their own notes</pre><p><a href="https://github.com/Warlord437/Citefind/blob/main/config.yaml.example">Every setting with its default</a></p></details>
+<details><summary>Questions</summary>
+<p><b>Is it an AI model?</b> No. It uses a small search model, and an optional one to compare a claim with a sentence. It doesn’t write answers.</p>
+<p><b>How is it different from RAG?</b> RAG gives a model passages to read. Citefind does that too, then checks what the model says afterwards.</p>
+<p><b>Does certified mean true?</b> It means the line is in a file you trust. The file can still be wrong.</p>
+<p><b>Which languages?</b> English works best.</p></details>
+<details id="guides"><summary>Longer guides</summary><ul class="links">
+<li><a href="https://github.com/Warlord437/Citefind/blob/main/docs/INSTALL.md">Installing, Docker, OCR, GPU</a></li><li><a href="https://github.com/Warlord437/Citefind/blob/main/docs/USAGE.md">Everyday use and fixes</a></li><li><a href="https://github.com/Warlord437/Citefind/blob/main/docs/AI.md">AI apps, memory, HTTP API</a></li><li><a href="https://github.com/Warlord437/Citefind/blob/main/docs/RESEARCH.md">Papers and Zotero</a></li><li><a href="https://github.com/Warlord437/Citefind/blob/v2.4.0/docs/ENGINE.md">Fact engine, every rule</a></li><li><a href="https://github.com/Warlord437/Citefind/blob/main/docs/ARCHITECTURE.md">Search architecture</a></li><li><a href="https://github.com/Warlord437/Citefind/tree/v2.4.0/examples">Example scripts</a></li><li><a href="https://github.com/Warlord437/Citefind/blob/main/CONTRIBUTING.md">Contributing</a></li></ul></details>
+</div></section>
+</main>
+<footer class="site on-ink"><div class="wrap"><div><h2>Show me where it says that.</h2><div class="cmd"><pre tabindex="0">pip install citefind</pre><button type="button">Copy</button></div></div><ul><li><a href="https://github.com/Warlord437/Citefind">GitHub</a></li><li><a href="https://pypi.org/project/citefind/">PyPI</a></li><li><a href="docs.html">Docs</a></li><li><a href="https://github.com/Warlord437/Citefind/issues">Report a problem</a></li></ul></div>
+<div class="wrap"><p>Made by <a href="https://github.com/Warlord437">Tathagata Saha</a>. MIT license. The song text is from an older version of the <a href="https://en.wikipedia.org/wiki/My_Sentimental_Friend">Wikipedia article</a>, CC BY-SA.</p></div></footer>
+<script src="assets/site.js" defer></script>
+</body>
+</html>

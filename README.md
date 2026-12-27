@@ -17,6 +17,7 @@
 </p>
 
 <p align="center">
+  <a href="https://warlord437.github.io/Citefind/"><b>Website</b></a> ·
   <a href="#try-it-in-a-minute">Try it</a> ·
   <a href="#see-it">Screenshots</a> ·
   <a href="#use-it-with-ai-assistants-and-agents">AI and agents</a> ·
@@ -129,14 +130,14 @@ with cf.task("review-17", agent="my-agent") as t:      # agent memory: every sav
 report = cf.check_answer(model_answer)                 # each sentence against your files
 print(report.ok, [c.claim for c in report.flagged])
 
-notes = cf.handoff("review-17")                        # what the next agent should read
+notes = cf.handoff("review-17")                        # coming in 2.5.0: what the next agent should read
 next_prompt = "Answer from these notes only.\n" + notes["text"]
 ```
 
 A source can be a path, a file name or a document's title. With the claim
 check on (`citefind setup`), Citefind finds the sentence itself when the quote
 is missing or slightly off, and certifies a claim only when that sentence
-backs it. `cf.handoff(task)` gives the next agent one clean list: the task's
+backs it. From 2.5.0, `cf.handoff(task)` gives the next agent one clean list: the task's
 proven facts, checked against their files now, with each record's claim, quote,
 source, version, verdict and what it was built on. Wrong claims and guesses are
 left out. See [examples/](examples/).
@@ -239,6 +240,8 @@ cite, and you would rather not upload them anywhere.
   for other host names. See [SECURITY.md](https://github.com/Warlord437/citefind/blob/main/SECURITY.md).
 
 ## Documentation
+
+Start at the website: [warlord437.github.io/Citefind](https://warlord437.github.io/Citefind/), with use cases, the architecture and the benchmark.
 
 - [Install](https://github.com/Warlord437/citefind/blob/main/docs/INSTALL.md): platforms, extras, Docker, moving from `local-agent`
 - [Usage](https://github.com/Warlord437/citefind/blob/main/docs/USAGE.md): commands, live updates, web UI, configuration, troubleshooting

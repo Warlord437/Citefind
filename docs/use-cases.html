@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Search PDFs by meaning, check a draft, AI agent memory | Citefind</title>
+<meta name="description" content="Five real examples with code. Find a quote in your PDFs, check a draft, read a lease, and share checked facts between AI agents over MCP or Python.">
+<link rel="canonical" href="https://warlord437.github.io/Citefind/use-cases.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Citefind">
+<meta property="og:title" content="Search PDFs by meaning, check a draft, AI agent memory | Citefind">
+<meta property="og:description" content="Five real examples with code. Find a quote in your PDFs, check a draft, read a lease, and share checked facts between AI agents over MCP or Python.">
+<meta property="og:url" content="https://warlord437.github.io/Citefind/use-cases.html">
+<meta property="og:image" content="https://warlord437.github.io/Citefind/social-preview.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="Citefind. Show me where it says that.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#ffd91a">
+<link rel="icon" href="assets/draw/mark.svg" type="image/svg+xml">
+<link rel="preload" href="assets/dela-gothic-one.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="assets/site.css">
+
+</head>
+<body>
+<a class="skip" href="#main">Skip to the page</a>
+<header class="site"><div class="wrap"><a class="brand" href="./"><img src="assets/draw/mark.svg" alt="" width="40" height="40">Citefind</a><nav aria-label="Main"><a href="use-cases.html" aria-current="page">Use cases</a><a href="benchmark.html">Benchmark</a><a href="docs.html">Docs</a><a href="https://github.com/Warlord437/Citefind">GitHub</a></nav></div></header>
+<main id="main">
+<section class="on-sun" style="padding-top:2.5rem" id="you"><div class="wrap"><h1>Things people and agents do with it</h1><p class="big">Every answer here is real output from version 2.4.0.</p></div></section>
+
+<section class="case on-sky band" id="find"><div class="wrap two"><div class="pic"><img src="assets/draw/use-find.svg" alt="Citefind pulls one page out of a pile and marks a line" width="560" height="400"></div>
+<div><h2>Find the line you half remember</h2><p>You know the idea. You forgot which paper.</p>
+<div class="answer"><p class="q">swap the knowledge source without retraining</p><p>“…the retrieval index can be <mark>hot-swapped to update the model without requiring any retraining.</mark>”</p><p class="where">retrieval-augmented-generation.pdf, page 9</p></div><details><summary>See the code</summary><pre class="code">import citefind
+
+cf = citefind.open(folders=["~/Papers"])
+
+for hit in cf.search("swap the knowledge source without retraining", k=1):
+    print(hit.citation)
+    print(hit.quote)</pre><pre class="code">retrieval-augmented-generation.pdf, p. 9
+We conducted an thorough investigation of the learned retrieval component, validating its effectiveness, and we illustrated how the retrieval index can be hot-swapped to update the model without requiring any retraining.</pre></details></div></div></section>
+
+<section class="case on-pink band" id="draft"><div class="wrap two"><div class="pic"><img src="assets/draw/use-draft.svg" alt="A draft with a cross, a check mark and a question mark beside its lines" width="560" height="400"></div>
+<div><h2>Check a draft before you send it</h2><p>One number is wrong and one line came from nowhere.</p>
+<div class="answer"><ul class="verdicts"><li><img src="assets/draw/seal-no.svg" alt="" width="110" height="110"><span>The Transformer reached 29.4 BLEU.<small>The paper says <mark>28.4</mark>, page 8</small></span></li><li><img src="assets/draw/seal-ok.svg" alt="" width="110" height="110"><span>Models use the start and end of their input best.<small>Backed on page 10</small></span></li><li><img src="assets/draw/seal-maybe.svg" alt="" width="110" height="110"><span>It was the most downloaded model of 2018.<small>Nothing in your files says so</small></span></li></ul></div><details><summary>See the code</summary><pre class="code">import citefind
+
+draft = """The Transformer reached 29.4 BLEU on the WMT 2014 English-to-German task.
+Language models use information best when it sits at the start or the end of the input context.
+The Transformer was the most downloaded model of 2018."""
+
+cf = citefind.open(claim_check=True)
+report = cf.check_answer(draft)
+
+for s in report.sentences:
+    print(s.verdict, "|", s.claim)
+    for proof in s.evidence:
+        print("   ", proof["quote"], "|", proof["location"])</pre><pre class="code">contradicted | The Transformer reached 29.4 BLEU on the WMT 2014 English-to-German task.
+    6 Results 6.1 Machine Translation On the WMT 2014 English-to-German translation task, the big transformer model (Transformer (big) in Table 2) outperforms the best previously reported models (including ensembles) by more than 2.0 BLEU, establishing a new state-of-the-art BLEU score of 28.4. | ~/Papers/attention-is-all-you-need.pdf, p. 8
+certified | Language models use information best when it sits at the start or the end of the input context.
+    These results, coupled with the observation that models are often better at retrieving and using information at the start or end of the input contexts, suggest that effective reranking of retrieved documents (pushing relevant information closer to the start of the input context) or ranked list truncation (retrieving fewer documents when appropriate; Arampatzis et al., 2009) may be promising directions for improving how languagemodel-based readers use retrieved context. | ~/Papers/lost-in-the-middle.pdf, p. 10
+not_enough_proof | The Transformer was the most downloaded model of 2018.</pre></details></div></div></section>
+
+<section class="case on-mint band" id="lease"><div class="wrap two"><div class="pic"><img src="assets/draw/use-lease.svg" alt="A person looks at a lease with one line marked" width="560" height="400"></div>
+<div><h2>Ask your lease a plain question</h2><p>It stays on your computer. This is a sample lease.</p>
+<div class="answer"><ul class="verdicts"><li><img src="assets/draw/seal-ok.svg" alt="" width="110" height="110"><span>Rent is 1,850, due on the first.</span></li><li><img src="assets/draw/seal-no.svg" alt="" width="110" height="110"><span>The late fee is 50.<small>The lease says <mark>75</mark></small></span></li><li><img src="assets/draw/seal-no.svg" alt="" width="110" height="110"><span>I can leave with 30 days notice.<small>The lease says <mark>60 days</mark> and a break fee</small></span></li></ul></div><details><summary>See the code</summary><pre class="code">import citefind
+
+cf = citefind.open(claim_check=True)
+
+for claim in ["Rent is 1,850 a month and due on the first.",
+              "The late fee is 50.",
+              "I can leave early with 30 days written notice.",
+              "Large dogs are allowed."]:
+    r = cf.check(claim, source="apartment-lease.md")
+    print(r.verdict, "|", claim, "|", r.evidence[0]["quote"] if r.evidence else r.reason)</pre><pre class="code">certified | Rent is 1,850 a month and due on the first. | Monthly payment is 1,850 and is owed on the first day of each month.
+contradicted | The late fee is 50. | A late fee of 75 applies after the fifth.
+contradicted | I can leave early with 30 days written notice. | To end the lease early, give 60 days written notice and pay one month as a break fee.
+not_enough_proof | Large dogs are allowed. | no quote given, and no sentence in the source holds enough of the claim's words</pre></details></div></div></section>
+
+<section id="agents"><div class="wrap"><h2>How an agent uses it</h2><p>Four calls from one real session over MCP. The agent reads the paper that introduced the Transformer.</p>
+<ol class="strip" style="--n:4">
+<li><div class="frame on-sky" style="background:var(--sky)"><img src="assets/draw/step-ask.svg" alt="" width="420" height="300"></div><h3>Asks for a source</h3><p>Gets a quote and a page.</p><code>cite_sources</code></li>
+<li><div class="frame" style="background:var(--sun)"><img src="assets/draw/step-check.svg" alt="" width="420" height="300"></div><h3>Checks a sentence</h3><p>It said 29.4. The paper says 28.4.</p><code>check_claims</code></li>
+<li><div class="frame" style="background:var(--pink)"><img src="assets/draw/step-save.svg" alt="" width="420" height="300"></div><h3>Saves a fact</h3><p>The proof is found first.</p><code>save_fact</code></li>
+<li><div class="frame" style="background:var(--mint)"><img src="assets/draw/step-next.svg" alt="" width="420" height="300"></div><h3>The next agent reads it</h3><p>The file is checked again.</p><code>search_facts</code></li>
+</ol>
+<details><summary>See the four calls</summary><pre class="code">cite_sources(question="swap the knowledge source without retraining")
+
+{
+  "quote": "We conducted an thorough investigation of the learned retrieval component, validating its effectiveness, and we illustrated how the retrieval index can be hot-swapped to update the model without requiring any retraining.",
+  "citation": "retrieval-augmented-generation.pdf, p. 9",
+  "page": 9
+}</pre><pre class="code">check_claims(claims=[
+  {"claim": "The Transformer reached 29.4 BLEU on the WMT 2014 English-to-German task.",
+   "source": "attention-is-all-you-need.pdf"}])
+
+{
+  "verdict": "contradicted",
+  "evidence": [{
+    "quote": "6 Results 6.1 Machine Translation On the WMT 2014 English-to-German translation task, the big transformer model (Transformer (big) in Table 2) outperforms the best previously reported models (including ensembles) by more than 2.0 BLEU, establishing a new state-of-the-art BLEU score of 28.4.",
+    "location": "~/Papers/attention-is-all-you-need.pdf, p. 8",
+    "picked_by": "citefind"
+  }]
+}</pre><pre class="code">save_fact(text="The base models were trained for 100,000 steps or 12 hours.",
+          source="attention-is-all-you-need.pdf")
+
+{
+  "state": "certified",
+  "quote": "We trained the base models for a total of 100,000 steps or 12 hours.",
+  "location": "~/Papers/attention-is-all-you-need.pdf, p. 7"
+}</pre><pre class="code">search_facts(text="trained")
+
+{
+  "text": "The base models were trained for 100,000 steps or 12 hours.",
+  "state": "certified",
+  "agent": "researcher",
+  "quote": "We trained the base models for a total of 100,000 steps or 12 hours.",
+  "location": "~/Papers/attention-is-all-you-need.pdf, p. 7"
+}</pre><p class="small">The replies are shortened.</p></details>
+</div></section>
+
+<section class="case on-orange band" id="share"><div class="wrap two"><div class="pic"><img src="assets/draw/use-agents.svg" alt="Citefind drops a wrong note in the bin before the next agent sees it" width="560" height="400"></div>
+<div><h2>Stop a wrong note between agents</h2><p>The first agent saves two notes. The second agent only ever sees one.</p>
+<div class="answer"><ul class="verdicts"><li><img src="assets/draw/seal-no.svg" alt="" width="110" height="110"><span>Performed by The Hollies.<small>Stays a draft</small></span></li><li><img src="assets/draw/seal-ok.svg" alt="" width="110" height="110"><span>Written by Geoff Stephens and John Carter.<small>The next agent reads this one</small></span></li></ul></div><details><summary>See the code</summary><pre class="code">import citefind
+
+cf = citefind.open(claim_check=True)
+
+# Agent 1 reads the files and saves what it learned.
+with cf.task("song-question", agent="researcher") as task:
+    for claim in ["My Sentimental Friend was performed by The Hollies.",
+                  "My Sentimental Friend was written by Geoff Stephens and John Carter."]:
+        fact = task.save(claim, source="My Sentimental Friend")
+        print("saved:", fact.verdict, "|", claim)
+
+# Agent 2 starts later and reads only what is proven.
+for fact in cf.certified.filter(agent="researcher"):
+    print("agent 2 reads:", fact.text)
+    print("   backed by:", fact.quote)</pre><pre class="code">saved: contradicted | My Sentimental Friend was performed by The Hollies.
+saved: certified | My Sentimental Friend was written by Geoff Stephens and John Carter.
+agent 2 reads: My Sentimental Friend was written by Geoff Stephens and John Carter.
+   backed by: "My Sentimental Friend" is a song written by Geoff Stephens and John Carter and performed by the Herman's Hermits.</pre></details></div></div></section>
+
+<section class="case on-sun band" id="code"><div class="wrap two" ><div class="pic"><img src="assets/draw/use-code.svg" alt="A line of code changes from 3 to 5 and the old note goes stale" width="560" height="400"></div>
+<div><h2>Facts that expire when the code changes</h2><p>An agent notes that a call is retried three times. Then somebody edits the file.</p>
+<div class="answer"><ul class="verdicts"><li><img src="assets/draw/seal-ok.svg" alt="" width="110" height="110"><span>Before: retries three times.<small>client.py, line 3</small></span></li><li><img src="assets/draw/seal-maybe.svg" alt="" width="110" height="110"><span>After: no longer served.<small>quote not found in the source</small></span></li></ul></div><details><summary>See the code</summary><pre class="code">from pathlib import Path
+import citefind
+
+repo = Path("~/shop-api").expanduser()
+cf = citefind.open(code_roots=[repo])
+
+cf.save("The client retries a failed call three times.",
+        source=str(repo / "client.py"), quote="MAX_RETRIES = 3", agent="reviewer")
+print("before:", [(f.text, f.location) for f in cf.certified.filter(agent="reviewer")])
+
+# Someone changes the code.
+code = repo / "client.py"
+code.write_text(code.read_text().replace("MAX_RETRIES = 3", "MAX_RETRIES = 5"))
+
+print("after: ", [(f.text, f.location) for f in cf.certified.filter(agent="reviewer")])
+print("stale: ", [(f.text, f.reason) for f in cf.facts.filter(state="stale")])</pre><pre class="code">before: [('The client retries a failed call three times.', '~/shop-api/client.py:3')]
+after:  []
+stale:  [('The client retries a failed call three times.', 'quote not found in the source')]</pre></details></div></div></section>
+
+<section><div class="wrap mid"><h2>Your turn</h2><div class="row"><a class="btn" href="docs.html">Get started</a></div></div></section>
+</main>
+<footer class="site on-ink"><div class="wrap"><div><h2>Show me where it says that.</h2><div class="cmd"><pre tabindex="0">pip install citefind</pre><button type="button">Copy</button></div></div><ul><li><a href="https://github.com/Warlord437/Citefind">GitHub</a></li><li><a href="https://pypi.org/project/citefind/">PyPI</a></li><li><a href="docs.html">Docs</a></li><li><a href="https://github.com/Warlord437/Citefind/issues">Report a problem</a></li></ul></div>
+<div class="wrap"><p>Made by <a href="https://github.com/Warlord437">Tathagata Saha</a>. MIT license. The song text is from an older version of the <a href="https://en.wikipedia.org/wiki/My_Sentimental_Friend">Wikipedia article</a>, CC BY-SA.</p></div></footer>
+<script src="assets/site.js" defer></script>
+</body>
+</html>

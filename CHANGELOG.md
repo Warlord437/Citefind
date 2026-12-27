@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A website at https://warlord437.github.io/Citefind/ with use cases, the architecture drawn as pictures, the
+  benchmark and a short film. The pages are plain HTML in `docs/`, and the
+  benchmark pictures read `docs/assets/benchmark-data.js`. The PyPI page links
+  to it from the next release.
+
 ## [2.4.0] - 2026-12-25
 
 ### Added
