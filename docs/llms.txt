@@ -13,6 +13,6 @@ Install: pip install citefind
 
 ## Reference
 
-- [Python and agent examples](https://github.com/Warlord437/Citefind/tree/v2.4.0/examples)
-- [Fact engine](https://github.com/Warlord437/Citefind/blob/v2.4.0/docs/ENGINE.md)
-- [MCP tools and memory](https://github.com/Warlord437/Citefind/blob/v2.4.0/docs/AI.md)
+- [Python and agent examples](https://github.com/Warlord437/Citefind/tree/v2.4.1/examples)
+- [Fact engine](https://github.com/Warlord437/Citefind/blob/v2.4.1/docs/ENGINE.md)
+- [MCP tools and memory](https://github.com/Warlord437/Citefind/blob/v2.4.1/docs/AI.md)

@@ -134,7 +134,7 @@ details { margin-top: 1rem; } summary { cursor: pointer; font-weight: 800; width
 
 .steps { list-style: none; counter-reset: s; padding: 0; margin: 2.5rem 0 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 2rem; }
 .steps li { counter-increment: s; min-width: 0; } .steps li::before { content: counter(s); font: 400 4.5rem/1 var(--show); color: var(--tomato); display: block; margin-bottom: .6rem; }
-.steps .cmd { font-size: .98rem; } .two .cmd { font-size: clamp(.9rem, 1.35vw, 1.08rem); }
+.steps .cmd { font-size: .9rem; } .steps .cmd pre { padding-inline: .9rem; } .cmd pre { white-space: pre-wrap; } .steps .cmd button { min-width: 0; padding-inline: .9rem; } .two .cmd { font-size: clamp(.9rem, 1.35vw, 1.08rem); }
 
 .tabs { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1.6rem; } .mid .tabs { justify-content: center; }
 .tabs button { background: #fff; color: var(--ink); border: 0; font: 700 1.1rem/1 var(--text); padding: .8rem 1.1rem; cursor: pointer; clip-path: polygon(0 5%, 99% 0, 100% 96%, 1% 100%); }
