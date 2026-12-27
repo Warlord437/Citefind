@@ -721,8 +721,11 @@ class Engine:
         for row in self.store.select("task = ? AND state = ?", (task, DRAFT)):
             g = None
             if row.get("quote") and row.get("source_path"):
+                # Same rules as a recheck: a sentence Citefind picked must still support the claim,
+                # and nothing new is picked, so a draft held as not_enough_proof can't turn certified.
                 g = self._ground(row["quote"], row["source_path"], row.get("source_kind"),
-                                 page=row.get("page"), line=row.get("line_start"), claim=row["text"])
+                                 page=row.get("page"), line=row.get("line_start"), claim=row["text"],
+                                 need_support=row.get("quote_by") == "citefind", allow_pick=False)
             if g is not None and g.ok:
                 changes = {k: v for k, v in g.fields.items() if k not in _RETURNED}
                 changes.update({"state": CERTIFIED, "scope": SHARED, "reason": g.reason, "checked_at": time.time()})

@@ -4,7 +4,7 @@ import time
 
 import pytest
 
-from citefind.engine import CERTIFIED, DRAFT, CodeSource, DocumentSource, Engine, FactStore, Library, SourceRegistry
+from citefind.engine import ARCHIVED, CERTIFIED, DRAFT, CodeSource, DocumentSource, Engine, FactStore, Library, SourceRegistry
 from citefind.engine.claimcheck import differences
 from citefind.indexer import run_complete_index
 
@@ -218,3 +218,26 @@ def test_saves_with_a_path_never_list_the_folder(code_only, monkeypatch):
     fact = lib.save("It first aired on Cartoon Network in 2001", quote="It first aired on Cartoon Network in 2001",
                     source=str(folder / "Evil_Con_Carne.txt"))
     assert fact.certified
+
+
+def test_a_picked_sentence_that_doesnt_support_the_claim_stays_out_when_the_task_ends(setup):
+    """2.4.1: the end of a task checks a picked sentence for support again, so it can't turn certified."""
+    make, docs, _, _ = setup
+    claim = "Every day before work she drinks morning tea"
+    lib = make(Judge(weak={claim}))
+    board = lib.whiteboard("t-end", agent="writer")
+    note = board.note(claim, source=str(docs / "diary.txt"))
+    assert note.state == DRAFT and note.verdict == "not_enough_proof" and note.quote_by == "citefind"
+    result = board.end()
+    assert note.id in result["archived"] and note.id not in result["certified"]
+    assert lib.get(note.id).state == ARCHIVED
+    assert lib.certified.count() == 0
+
+
+def test_the_agents_own_quote_still_certifies_when_the_task_ends(setup):
+    make, docs, _, _ = setup
+    claim = "Every day before work she drinks morning tea"
+    lib = make(Judge(weak={claim}))
+    board = lib.whiteboard("t-end", agent="writer")
+    note = board.note(claim, quote="Every day she drinks morning tea before work", source=str(docs / "diary.txt"))
+    assert note.certified  # the agent's own quote only needs no contradiction, at the end too
