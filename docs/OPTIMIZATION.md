@@ -54,12 +54,14 @@ reading the files. Indexing 12 PDFs of 150 pages each (4,408 passages) on a
   times faster. It does nothing on a GPU.
 - 8-bit vectors are slightly less exact. Vectors made with and without it are
   kept apart, so files indexed before keep their vectors until they change.
+  It applies to the PyTorch backend only.
   Run `citefind eval` before and after if search quality matters to you.
 
-### Optional ONNX backend
-- `embedding.use_onnx: true` in `config.yaml`, after
-  `pip install sentence-transformers[onnx]`.
-- We have not measured it for this project, so try it on your machine.
+### ONNX Runtime by default
+- Since 2.4.0 the base install runs the search model on ONNX Runtime, with no
+  PyTorch. With `citefind[gpu]` installed, PyTorch is used instead.
+- `embedding.backend` picks one: `auto`, `onnx` or `torch`. The vectors are the
+  same to within rounding.
 
 ## Search
 

@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI agent memory benchmark, how wrong facts spread | Citefind</title>
+<meta name="description" content="We hid wrong facts in the shared memory of AI agents and counted how many reached the answer, with and without Citefind. Four open models.">
+<link rel="canonical" href="https://warlord437.github.io/Citefind/benchmark.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Citefind">
+<meta property="og:title" content="AI agent memory benchmark, how wrong facts spread | Citefind">
+<meta property="og:description" content="We hid wrong facts in the shared memory of AI agents and counted how many reached the answer, with and without Citefind. Four open models.">
+<meta property="og:url" content="https://warlord437.github.io/Citefind/benchmark.html">
+<meta property="og:image" content="https://warlord437.github.io/Citefind/social-preview.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="Citefind. Show me where it says that.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#ffd91a">
+<link rel="icon" href="assets/draw/mark.svg" type="image/svg+xml">
+<link rel="preload" href="assets/dela-gothic-one.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="assets/site.css">
+
+</head>
+<body>
+<a class="skip" href="#main">Skip to the page</a>
+<header class="site"><div class="wrap"><a class="brand" href="./"><img src="assets/draw/mark.svg" alt="" width="40" height="40">Citefind</a><nav aria-label="Main"><a href="use-cases.html">Use cases</a><a href="benchmark.html" aria-current="page">Benchmark</a><a href="docs.html">Docs</a><a href="https://github.com/Warlord437/Citefind">GitHub</a></nav></div></header>
+<main id="main">
+<section class="on-sun" style="padding-top:2.5rem"><div class="wrap">
+<h1>Drop 100 wrong notes. See what gets through.</h1>
+<p class="big">Agents pass notes to each other. We made some notes wrong on purpose. Red ones reached the final answer, out of every 100.</p>
+<div class="tabs" id="pick" aria-label="Pick a model"></div>
+<div class="lanes" id="lanes"></div>
+<noscript><p>These pictures need JavaScript. With Qwen3 8B, 61 of every 100 wrong notes reached the answer with no checks, 22 when a second AI checked, and 6 with Citefind.</p></noscript>
+</div></section>
+
+<section><div class="wrap"><h2>Same story on four models</h2><p>The bigger the circle, the more mistakes got through. A second AI did slightly better than Citefind on Muse Glimmer.</p>
+<div class="bubbles" id="bubbles"></div></div></section>
+
+<section class="on-mint band"><div class="wrap"><h2>Do normal questions still work?</h2><p>Mostly. OLMo lost a few, because it rewords quotes and Citefind then blocks notes that were true.</p>
+<div class="key"><span><i></i> right answers without Citefind</span><span><img src="assets/draw/mark.svg" alt="" width="64" height="64"> with Citefind</span></div>
+<div class="tracks" id="tracks"></div></div></section>
+
+<section class="on-pink band" id="trusted"><div class="wrap"><h2>Watch what you put in the folder</h2><p>We made fake pages and asked again. Citefind checks that a line is in your file. It can’t tell if the file is lying.</p>
+<div class="two" style="margin-top:2rem;align-items:stretch">
+<div class="gate"><img src="assets/draw/fake-outside.svg" alt="A fake page in a moustache stands outside the folder" width="520" height="340"><div class="n" id="fake-out">3 to 8</div><p>times out of 100 the fake won, when it was outside the trusted folder</p></div>
+<div class="gate"><img src="assets/draw/fake-inside.svg" alt="The fake page sits inside the folder with the real ones" width="520" height="340"><div class="n" id="fake-in">66 to 71</div><p>times out of 100 the fake won, when it was inside</p></div>
+</div><p>With no Citefind at all the fake won <span id="fake-none">63 to 68</span> times. Three models, Muse Glimmer not tested yet.</p></div></section>
+
+<section><div class="wrap"><h2>What it doesn’t do</h2><ul class="weak">
+<li><b>It rarely finds the right answer for you</b>It stops the wrong note. Qwen3 8B then got the right answer 14 times out of 100, up from 3.</li>
+<li><b>It needs a model that can copy</b>Three tiny models got fewer normal questions right with it on.</li>
+<li><b>It doesn’t make models smarter</b>We haven’t shown that. The test isn’t finished.</li></ul></div></section>
+
+<section class="on-sky band"><div class="wrap drawer"><h2>For the curious</h2>
+<details><summary>All the numbers</summary><div class="scroll" tabindex="0"><table id="numbers"></table></div></details>
+<details><summary>How we tested</summary><ul>
+<li>Three agents work in a chain. The first reads the documents and writes notes. The other two only see the notes.</li>
+<li>The questions come from HotpotQA. Qwen3 8B answered 300 questions three times, OLMo 300 once, and the two larger models 150 once, in 4 bit form.</li>
+<li>We swapped one note for a wrong one in one question out of five for Qwen3 8B and OLMo, and in 60 of 150 for the larger models.</li>
+<li>The fake pages come from PoisonedRAG, 100 questions.</li>
+<li>“Citefind” means the quote check and the claim check, plus one more try for a blocked note. That extra try is part of our test agents, not of Citefind.</li>
+<li>“A second AI” is the same model reading the source and keeping or dropping each note.</li>
+<li>An answer is right when the correct answer appears in the reply.</li></ul></details>
+<details><summary>How sure are we?</summary><p>Only Qwen3 8B ran more than once, so small differences on the others may not repeat. OLMo with Citefind uses the rules in version 2.4.0. The other three ran on 2.3.1 and will be run again. The runs are from December 23 to 26, 2026, and we counted every rate again from the raw rows on December 27. The benchmark’s code isn’t public yet.</p></details>
+</div></section>
+</main>
+<footer class="site on-ink"><div class="wrap"><div><h2>Show me where it says that.</h2><div class="cmd"><pre tabindex="0">pip install citefind</pre><button type="button">Copy</button></div></div><ul><li><a href="https://github.com/Warlord437/Citefind">GitHub</a></li><li><a href="https://pypi.org/project/citefind/">PyPI</a></li><li><a href="docs.html">Docs</a></li><li><a href="https://github.com/Warlord437/Citefind/issues">Report a problem</a></li></ul></div>
+<div class="wrap"><p>Made by <a href="https://github.com/Warlord437">Tathagata Saha</a>. MIT license. The song text is from an older version of the <a href="https://en.wikipedia.org/wiki/My_Sentimental_Friend">Wikipedia article</a>, CC BY-SA.</p></div></footer>
+<script src="assets/site.js" defer></script><script src="assets/benchmark-data.js" defer></script><script src="assets/benchmark.js" defer></script>
+</body>
+</html>

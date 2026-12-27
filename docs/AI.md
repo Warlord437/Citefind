@@ -195,6 +195,12 @@ All agents still search the same file index.
 
 ### From your own code
 
+`citefind.open()` is the shortest way in. It searches, checks claims and keeps an
+agent's facts, with no server running. See the
+[examples](../examples/) and the
+[Python section of the docs](https://warlord437.github.io/Citefind/docs.html#python).
+The client below is for notes, over a running `citefind serve`.
+
 `citefind/memory_client.py` is a small client with no extra dependencies:
 
 ```python

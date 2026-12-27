@@ -3,275 +3,95 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Citefind: private research memory with page citations</title>
-<meta name="description" content="Citefind is a free, open source research memory. It finds the exact quote and page in your own PDFs and documents, and gives any AI model cited answers from them. It runs entirely on your computer.">
-<meta property="og:title" content="Citefind: private research memory with page citations">
-<meta property="og:description" content="Free, open source, private. Find the exact quote and page in your own PDFs, notes and documents, and give any AI model cited answers from them.">
-<meta property="og:image" content="https://warlord437.github.io/citefind/social-preview.png">
+<title>Citefind | Cited search for your files, checked memory for AI agents</title>
+<meta name="description" content="Free, open source Python tool. Find the exact sentence and page in your own PDFs, and check what AI agents claim against your files.">
+<link rel="canonical" href="https://warlord437.github.io/Citefind/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Citefind">
+<meta property="og:title" content="Citefind | Cited search for your files, checked memory for AI agents">
+<meta property="og:description" content="Free, open source Python tool. Find the exact sentence and page in your own PDFs, and check what AI agents claim against your files.">
+<meta property="og:url" content="https://warlord437.github.io/Citefind/">
+<meta property="og:image" content="https://warlord437.github.io/Citefind/social-preview.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="Citefind. Show me where it says that.">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="logo.svg" type="image/svg+xml">
-<link rel="canonical" href="https://warlord437.github.io/citefind/">
-<script type="application/ld+json">
-{
-  "@context": "https://schema.org",
-  "@type": "SoftwareApplication",
-  "name": "Citefind",
-  "description": "Free, open source research memory: local semantic search of your PDFs and documents with the exact quote and page, and an MCP server that gives AI agents cited, checked answers.",
-  "applicationCategory": "DeveloperApplication",
-  "operatingSystem": "macOS, Linux, Windows",
-  "license": "https://opensource.org/licenses/MIT",
-  "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
-  "codeRepository": "https://github.com/Warlord437/citefind",
-  "downloadUrl": "https://pypi.org/project/citefind/",
-  "url": "https://warlord437.github.io/citefind/"
-}
-</script>
-<style>
-  :root {
-    --bg: #0b0d1a; --panel: #13162b; --line: #262b52; --text: #e8e9f5; --muted: #a3a7c7;
-    --dim: #7c80a6; --accent: #6d5efc; --teal: #18b8a6; --mint: #7cf2df;
-  }
-  * { box-sizing: border-box; }
-  html { scroll-behavior: smooth; }
-  body { margin: 0; background: var(--bg); color: var(--text); line-height: 1.6;
-         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
-  a { color: var(--mint); text-decoration: none; }
-  a:hover { text-decoration: underline; }
-  code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
-
-  nav { display: flex; align-items: center; justify-content: space-between; padding: 22px 0; }
-  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; color: var(--text); font-size: 18px; }
-  .brand img { width: 32px; height: 32px; }
-  nav .links a { color: var(--muted); margin-left: 22px; font-size: 15px; }
-
-  .hero { position: relative; padding: 72px 0 56px; text-align: center; }
-  .hero::before { content: ""; position: absolute; inset: -80px 0 auto 0; height: 520px; z-index: -1;
-    background: radial-gradient(600px 300px at 70% 20%, rgba(109,94,252,.35), transparent 70%),
-                radial-gradient(500px 260px at 25% 40%, rgba(24,184,166,.18), transparent 70%); }
-  .pill { display: inline-block; border: 1px solid var(--line); color: var(--muted); border-radius: 999px;
-          padding: 4px 14px; font-size: 14px; margin-bottom: 22px; background: rgba(19,22,43,.6); }
-  h1 { font-size: clamp(36px, 6vw, 64px); line-height: 1.08; margin: 0 0 18px; letter-spacing: -0.02em; }
-  h1 span { background: linear-gradient(90deg, #a79dff, var(--mint)); -webkit-background-clip: text;
-            background-clip: text; color: transparent; }
-  .lead { font-size: 20px; color: var(--muted); max-width: 700px; margin: 0 auto 34px; }
-  .cta { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; }
-  .btn { padding: 12px 22px; border-radius: 10px; font-weight: 600; font-size: 16px; border: 1px solid var(--line); color: var(--text); }
-  .btn.primary { background: linear-gradient(90deg, var(--accent), var(--teal)); border: 0; color: #fff; }
-  .btn:hover { text-decoration: none; filter: brightness(1.1); }
-
-  .term { margin: 48px auto 0; max-width: 760px; text-align: left; background: #070912; border: 1px solid var(--line);
-          border-radius: 14px; box-shadow: 0 30px 80px rgba(0,0,0,.45); overflow: hidden; }
-  .term .bar { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
-  .term .dot { width: 12px; height: 12px; border-radius: 50%; }
-  .term .bar span.t { margin-left: auto; color: var(--dim); font-size: 13px; }
-  .term pre { margin: 0; padding: 18px 20px 20px; font-size: 15px; color: var(--text); overflow-x: auto; }
-  .term .p { color: var(--mint); user-select: none; }
-  .term .c { color: var(--dim); }
-  .copy { background: none; border: 1px solid var(--line); color: var(--muted); border-radius: 6px;
-          font-size: 12px; padding: 3px 10px; cursor: pointer; }
-  .copy:hover { color: var(--text); }
-
-  section { padding: 64px 0; }
-  h2 { font-size: 34px; margin: 0 0 12px; letter-spacing: -0.01em; }
-  .sub { color: var(--muted); margin: 0 0 34px; font-size: 18px; max-width: 720px; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 18px; }
-  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 22px; }
-  .card h3 { margin: 6px 0 8px; font-size: 18px; }
-  .card p { margin: 0; color: var(--muted); font-size: 15px; }
-  .icon { font-size: 22px; width: 42px; height: 42px; border-radius: 10px; display: grid; place-items: center;
-          background: rgba(109,94,252,.18); color: #c6bfff; }
-
-  .asks { display: grid; gap: 10px; }
-  .ask { display: flex; gap: 14px; align-items: center; justify-content: space-between; flex-wrap: wrap;
-         background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 18px; }
-  .ask q { color: var(--text); font-size: 17px; quotes: "\201C" "\201D"; }
-  .ask code { color: var(--mint); font-size: 14px; }
-
-  .steps { counter-reset: s; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 18px; }
-  .step { position: relative; padding: 22px 22px 22px 22px; border-left: 2px solid var(--line); }
-  .step::before { counter-increment: s; content: counter(s); position: absolute; left: -15px; top: 18px; width: 28px; height: 28px;
-                  border-radius: 50%; background: var(--accent); color: #fff; display: grid; place-items: center; font-size: 14px; font-weight: 700; }
-  .step h3 { margin: 0 0 6px; font-size: 17px; }
-  .step p { margin: 0; color: var(--muted); font-size: 15px; }
-
-  table { width: 100%; border-collapse: collapse; font-size: 15px; background: var(--panel); border-radius: 14px; overflow: hidden; }
-  th, td { padding: 12px 14px; border-bottom: 1px solid var(--line); text-align: center; }
-  th:first-child, td:first-child { text-align: left; }
-  th { color: var(--muted); font-weight: 600; font-size: 14px; }
-  tr.us td { background: rgba(109,94,252,.12); font-weight: 600; }
-  .yes { color: var(--mint); } .no { color: #ff8a8a; } .mid { color: #ffd479; }
-  .table-wrap { overflow-x: auto; }
-  .note { color: var(--dim); font-size: 13px; margin-top: 10px; }
-
-  details { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 18px; margin-bottom: 10px; }
-  summary { cursor: pointer; font-weight: 600; }
-  details p { color: var(--muted); margin: 10px 0 0; }
-
-  .shot { width: 100%; border-radius: 14px; border: 1px solid var(--line); }
-  footer { border-top: 1px solid var(--line); padding: 30px 0 50px; color: var(--dim); font-size: 14px; }
-  footer .wrap { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
-  @media (max-width: 640px) { nav .links a:not(.gh) { display: none; } .lead { font-size: 18px; } }
-</style>
+<meta name="theme-color" content="#ffd91a">
+<link rel="icon" href="assets/draw/mark.svg" type="image/svg+xml">
+<link rel="preload" href="assets/dela-gothic-one.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="assets/site.css">
+<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "SoftwareApplication", "name": "Citefind", "description": "Free, open source Python tool. Find the exact sentence and page in your own PDFs, and check what AI agents claim against your files.", "url": "https://warlord437.github.io/Citefind/", "applicationCategory": "DeveloperApplication", "operatingSystem": "macOS, Linux, Windows", "softwareVersion": "2.4.0", "license": "https://opensource.org/licenses/MIT", "isAccessibleForFree": true, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "downloadUrl": "https://pypi.org/project/citefind/", "sameAs": ["https://github.com/Warlord437/Citefind", "https://pypi.org/project/citefind/"], "author": {"@type": "Person", "name": "Tathagata Saha", "url": "https://github.com/Warlord437"}}, {"@type": "VideoObject", "name": "Citefind in 40 seconds", "description": "A cartoon. One wrong note spreads between AI agents, then Citefind checks it against the file and stops it.", "thumbnailUrl": "https://warlord437.github.io/Citefind/assets/citefind-demo.jpg", "contentUrl": "https://warlord437.github.io/Citefind/assets/citefind-demo.mp4", "uploadDate": "2026-12-27", "duration": "PT40S"}]}</script>
 </head>
 <body>
+<a class="skip" href="#main">Skip to the page</a>
+<header class="site"><div class="wrap"><a class="brand" href="./"><img src="assets/draw/mark.svg" alt="" width="40" height="40">Citefind</a><nav aria-label="Main"><a href="use-cases.html">Use cases</a><a href="benchmark.html">Benchmark</a><a href="docs.html">Docs</a><a href="https://github.com/Warlord437/Citefind">GitHub</a></nav></div></header>
+<main id="main">
+<div class="hero">
 <div class="wrap">
-  <nav>
-    <a class="brand" href="#"><img src="logo.svg" alt="">Citefind</a>
-    <div class="links">
-      <a href="#try">Try it</a>
-      <a href="#how">How it works</a>
-      <a href="#faq">FAQ</a>
-      <a class="gh" href="https://github.com/Warlord437/citefind">GitHub</a>
-    </div>
-  </nav>
+<div class="hero-top"><h1>Show me where it says that.</h1>
+<div><p class="big">Citefind finds the exact sentence in your own files. It also checks what your AI agents claim, before the next agent believes it.</p>
+<div class="row"><a class="btn" href="#install">Install it</a><a class="btn alt" href="https://github.com/Warlord437/Citefind">See it on GitHub</a></div></div></div>
+<div class="stage">
+<div class="scene">
+<img src="assets/draw/blue.svg" alt="An AI agent" width="260" height="270">
+<fieldset class="notes"><legend>Who sang it?</legend>
+<button class="sticky" type="button" data-key="who" data-seal="no" data-say="&lt;b&gt;Contradicted.&lt;/b&gt; The file says Herman’s Hermits.">By The Hollies</button>
+<button class="sticky" type="button" data-key="who" data-seal="ok" data-say="&lt;b&gt;Certified.&lt;/b&gt; The line is in the file, so the next agent can use it.">By Herman’s Hermits</button>
+<button class="sticky" type="button" data-key="none" data-seal="maybe" data-say="&lt;b&gt;Not enough proof.&lt;/b&gt; The file doesn’t say that.">It won a Grammy</button>
+</fieldset>
+<img class="lens" src="assets/draw/lens.svg" alt="Citefind, a magnifying glass holding a stamp" width="260" height="270">
+<div class="paper"><b>My Sentimental Friend.txt</b>"My Sentimental Friend" is a song written by Geoff Stephens and John Carter and <span class="lit" data-for="who">performed by the Herman's Hermits.</span></div>
+<div class="last"><img class="pink" src="assets/draw/pink.svg" alt="The next AI agent" width="260" height="270"><img class="bucket" src="assets/draw/bin.svg" alt="A bin for drafts" width="130" height="130"></div>
+</div>
+<p class="say" role="status">Pick a note to see what happens.</p>
+</div>
+</div></div>
 
-  <header class="hero">
-    <div class="pill">Free and open source · MIT licensed</div>
-    <h1>Find the exact quote<br><span>and the page</span></h1>
-    <p class="lead">You remember what you read, not where. Citefind finds the passage in your own papers and files
-      from a plain question, shows the page to cite, and gives any AI model the same cited answers. It runs entirely on your computer.</p>
-    <div class="cta">
-      <a class="btn primary" href="#try">Try it in a minute</a>
-      <a class="btn" href="https://github.com/Warlord437/citefind">View on GitHub</a>
-    </div>
+<section class="on-pink band" id="video"><div class="wrap">
+<h2>Watch one mistake spread, and then get stopped</h2>
+<div class="film" data-film>
+<svg viewBox="0 0 1280 720" role="img" aria-label="A 40 second cartoon. One wrong note spreads between AI agents, then Citefind checks it against the file and stops it."></svg>
+<div class="line"><i></i></div>
+<div class="bar"><button type="button" data-play>Play</button><button type="button" data-sound aria-pressed="false">Turn on sound</button></div>
+<audio preload="none" src="assets/citefind-film.mp3"></audio>
+<noscript><video controls poster="assets/citefind-demo.jpg" width="1920" height="1080"><source src="assets/citefind-demo.mp4" type="video/mp4"></video></noscript>
+</div>
+<details><summary>Read the video as text</summary><p>An agent reads a file and writes one wrong word in a note. Three more agents pass the note on, nobody checks it, and it becomes the answer. Then Citefind stands in the middle. It opens the file, sees a different name and drops the note. A second note is in the file, so it gets a stamp and moves on. Citefind also finds a line for a person who only remembers the idea, on page 9. In the benchmark 61 of every 100 wrong notes reached the answer with no checks, and 6 did with Citefind. The sound is music and effects, with no talking. <a href="assets/citefind-demo.mp4">Open it as a video file</a>.</p></details>
+</div></section>
 
-    <div class="term" id="try">
-      <div class="bar">
-        <span class="dot" style="background:#ff5f57"></span><span class="dot" style="background:#febc2e"></span><span class="dot" style="background:#28c840"></span>
-        <span class="t">Python 3.10 or newer</span>
-        <button class="copy" data-copy="git clone https://github.com/Warlord437/citefind.git
-cd citefind
-python3 -m venv .venv &amp;&amp; source .venv/bin/activate
-pip install -e .
-citefind demo">Copy</button>
-      </div>
-<pre><span class="p">$ </span>git clone https://github.com/Warlord437/citefind.git
-<span class="p">$ </span>cd citefind
-<span class="p">$ </span>python3 -m venv .venv &amp;&amp; source .venv/bin/activate
-<span class="p">$ </span>pip install -e .
-<span class="p">$ </span>citefind demo          <span class="c"># index 8 sample files and ask them questions</span>
-<span class="p">$ </span>citefind index ~/Documents
-<span class="p">$ </span>citefind find "when is my rent due"</pre>
-    </div>
-  </header>
+<section class="on-sky band" id="where"><div class="wrap mid">
+<h2>It sits between your files and your AI</h2>
+<div class="wide" tabindex="0"><img src="assets/draw/where-it-sits.svg" alt="Three layers. You, Claude, Cursor, local LLMs and your own code stand on top and ask. Citefind is in the middle, finds the line and checks the claim. Your files are at the bottom. A quote and its page go back up." width="1240" height="640"></div>
+<div class="row"><a class="btn" href="docs.html#architecture">Look inside</a></div>
+</div></section>
+
+<div class="halves">
+<div class="half on-sun"><h2>For you</h2><p class="big">Search PDFs and notes in your own words. Get the sentence and the page.</p><div class="row"><a class="btn" href="use-cases.html#you">See examples</a></div><img src="assets/draw/for-you.svg" alt="A person, a pile of papers, and Citefind holding up the right page" width="560" height="400"></div>
+<div class="half on-mint"><h2>For your agents</h2><p class="big">Shared memory where every fact has a line behind it.</p><div class="row"><a class="btn" href="use-cases.html#agents">See examples</a></div><img src="assets/draw/for-agents.svg" alt="One agent hands a note to Citefind, which stamps it and passes it to the next agent" width="560" height="400"></div>
 </div>
 
-<section>
-  <div class="wrap">
-    <h2>Ask like a person</h2>
-    <p class="sub">The built-in demo asks questions like these, which mostly avoid the words in the files, and shows you
-      which file comes first and how many it got right.</p>
-    <div class="asks">
-      <div class="ask"><q>when is my rent due and what if I pay late</q><code>apartment-lease.md</code></div>
-      <div class="ask"><q>what did the doctor tell me about my blood pressure</q><code>cardiology-visit.txt</code></div>
-      <div class="ask"><q>are we overspending on ads this quarter</q><code>q3-marketing-budget.txt</code></div>
-      <div class="ask"><q>who is responsible for the database work</q><code>team-offsite-notes.html</code></div>
-    </div>
-  </div>
-</section>
+<section id="proof"><div class="wrap mid">
+<h2>How many wrong notes reached the answer?</h2>
+<div class="score"><div><div class="ball a">61</div><span>No checks</span></div><img src="assets/draw/lens.svg" alt="" width="260" height="270"><div><div class="ball b">6</div><span>With Citefind</span></div></div>
+<p>Out of every 100 we planted, with Qwen3 8B. Three more models show the same drop.</p>
+<div class="row"><a class="btn" href="benchmark.html">Play with the benchmark</a></div>
+</div></section>
 
-<section>
-  <div class="wrap">
-    <h2>Built for your own documents</h2>
-    <p class="sub">Years of PDFs, notes and Word files, searchable by topic, without uploading them anywhere.</p>
-    <div class="grid">
-      <div class="card"><div class="icon">&#10022;</div><h3>Meaning and keywords</h3>
-        <p>Semantic search with sentence embeddings, blended with BM25 keyword search, so names, numbers and exact phrases still match.</p></div>
-      <div class="card"><div class="icon">&#128274;</div><h3>Private by design</h3>
-        <p>Files, text and index stay on your computer. No account, no cloud service, no telemetry. Works offline after the first model download.</p></div>
-      <div class="card"><div class="icon">&#128196;</div><h3>Reads real documents</h3>
-        <p>PDF, Word, HTML, Markdown, text and RTF out of the box, with optional OCR for scans and images.</p></div>
-      <div class="card"><div class="icon">&#8635;</div><h3>Stays up to date</h3>
-        <p>Turn on live updates and the index follows your folders. New, changed, moved and deleted files are indexed within seconds, using your operating system's own file events.</p></div>
-      <div class="card"><div class="icon">&#9881;</div><h3>A tool for AI assistants</h3>
-        <p>Run <code>citefind mcp</code> and Claude Desktop, Claude Code or any MCP client can search, read and browse your files, locally.</p></div>
-      <div class="card"><div class="icon">&#10003;</div><h3>Facts that cite your files</h3>
-        <p>Agents save facts that are Certified only when the quote is in your files. Each fact shows where its claim's words differ from the source, and an optional check keeps a claim the source contradicts from being Certified.</p></div>
-      <div class="card"><div class="icon">&#9638;</div><h3>See your folders</h3>
-        <p>A zoomable map of every indexed folder, sized by file count and colored by file type, with a live feed of what changed.</p></div>
-      <div class="card"><div class="icon">&#9729;</div><h3>No server to run</h3>
-        <p>Vectors are stored on disk by an embedded Qdrant. Point it at a Qdrant server if you want one.</p></div>
-    </div>
-  </div>
-</section>
-
-<section>
-  <div class="wrap">
-    <img class="shot" src="https://raw.githubusercontent.com/Warlord437/citefind/main/assets/demo.gif"
-         alt="Searching sample files by meaning, then the folder map and the 3D map of files" loading="lazy">
-    <img class="shot" src="https://raw.githubusercontent.com/Warlord437/citefind/main/assets/folder-map.png"
-         alt="Folder map: indexed folders as blocks sized by file count, with a live feed of added and updated files" loading="lazy" style="margin-top:1.5rem">
-    <img class="shot" src="https://raw.githubusercontent.com/Warlord437/citefind/main/assets/memory-cli.png"
-         alt="Terminal connecting Claude Desktop, then saving and recalling notes" loading="lazy" style="margin-top:1.5rem">
-  </div>
-</section>
-
-<section id="how">
-  <div class="wrap">
-    <h2>How it works</h2>
-    <p class="sub">Four steps, all on your machine.</p>
-    <div class="steps">
-      <div class="step"><h3>Walk</h3><p>Folders are scanned breadth first. Progress is saved, so a big first run can stop and resume.</p></div>
-      <div class="step"><h3>Read</h3><p>Text is pulled out of each document and split into overlapping chunks.</p></div>
-      <div class="step"><h3>Store</h3><p>Each chunk becomes a vector in Qdrant and a row in an SQLite full text index.</p></div>
-      <div class="step"><h3>Rank</h3><p>Both indexes are searched, scores are merged, and the best passage of each file is shown.</p></div>
-    </div>
-  </div>
-</section>
-
-<section>
-  <div class="wrap">
-    <h2>How it compares</h2>
-    <div class="table-wrap">
-      <table>
-        <tr><th></th><th>Finds by meaning</th><th>Exact words</th><th>Files stay local</th><th>Offline</th><th>Open source</th></tr>
-        <tr class="us"><td>Citefind</td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td></tr>
-        <tr><td>Spotlight / Windows Search</td><td class="mid">limited*</td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td><td class="no">no</td></tr>
-        <tr><td>grep / ripgrep</td><td class="no">no</td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td></tr>
-        <tr><td>Cloud AI assistants with file upload</td><td class="yes">yes</td><td class="mid">partly</td><td class="no">no</td><td class="no">no</td><td class="mid">usually not</td></tr>
-      </table>
-    </div>
-    <p class="note">* Recent macOS versions and Windows on Copilot+ PCs add some natural-language search, tied to that system.</p>
-  </div>
-</section>
-
-<section id="faq">
-  <div class="wrap">
-    <h2>Questions</h2>
-    <details><summary>Does anything leave my computer?</summary>
-      <p>No. Your files and the index stay in <code>~/.citefind</code>. The embedding model is downloaded once from Hugging Face.
-        The web UI loads its fonts and 3D graph library from public CDNs; the command line does not.</p></details>
-    <details><summary>Which systems does it run on?</summary>
-      <p>macOS, Linux and Windows with Python 3.10 or newer. It is tested on Linux and macOS in CI.</p></details>
-    <details><summary>How big a folder can it handle?</summary>
-      <p>Indexing is incremental and resumable, so large folders work; the first pass takes longest. For very large indexes you can run a Qdrant server.</p></details>
-    <details><summary>Can I use another embedding model or language?</summary>
-      <p>Yes. Any sentence-transformers model works, including multilingual ones. Re-index after switching.</p></details>
-    <details><summary>How can I help?</summary>
-      <p>Try it, open an issue with what worked and what didn't, or pick something from the roadmap in CONTRIBUTING.md.
-        See <a href="https://github.com/Warlord437/citefind/blob/main/CONTRIBUTING.md">CONTRIBUTING.md</a>.</p></details>
-  </div>
-</section>
-
-<footer>
-  <div class="wrap">
-    <span>Citefind · MIT licensed</span>
-    <span><a href="https://github.com/Warlord437/citefind">GitHub</a> ·
-      <a href="https://github.com/Warlord437/citefind/issues">Issues</a> ·
-      <a href="https://github.com/Warlord437/citefind/blob/main/CHANGELOG.md">Changelog</a></span>
-  </div>
-</footer>
-
-<script>
-  document.querySelectorAll(".copy").forEach(function (b) {
-    b.addEventListener("click", function () {
-      navigator.clipboard.writeText(b.dataset.copy).then(function () {
-        b.textContent = "Copied";
-        setTimeout(function () { b.textContent = "Copy"; }, 1500);
-      });
-    });
-  });
-</script>
+<section class="on-blue band" id="install"><div class="wrap">
+<h2>Try it in a minute</h2>
+<div class="two" style="align-items:start;margin-top:2rem">
+<div><h3>Search your files</h3><div class="cmd"><pre tabindex="0">pip install citefind
+citefind index ~/Papers
+citefind find 'the idea you remember'</pre><button type="button">Copy</button></div></div>
+<div><h3>Give it to your AI app</h3><div class="cmd"><pre tabindex="0">citefind setup
+citefind connect claude-desktop --write</pre><button type="button">Copy</button></div><p class="small"><code>setup</code> adds the claim check, a 1.7 GB model that runs on your computer.</p></div>
+</div>
+<p>Free and open source. No account and no cloud. Python 3.10 or newer.</p>
+<div class="row"><a class="btn" href="docs.html" style="background:var(--sun);color:var(--ink)">Read the docs</a></div>
+</div></section>
+</main>
+<footer class="site on-ink"><div class="wrap"><div><h2>Show me where it says that.</h2><div class="cmd"><pre tabindex="0">pip install citefind</pre><button type="button">Copy</button></div></div><ul><li><a href="https://github.com/Warlord437/Citefind">GitHub</a></li><li><a href="https://pypi.org/project/citefind/">PyPI</a></li><li><a href="docs.html">Docs</a></li><li><a href="https://github.com/Warlord437/Citefind/issues">Report a problem</a></li></ul></div>
+<div class="wrap"><p>Made by <a href="https://github.com/Warlord437">Tathagata Saha</a>. MIT license. The song text is from an older version of the <a href="https://en.wikipedia.org/wiki/My_Sentimental_Friend">Wikipedia article</a>, CC BY-SA.</p></div></footer>
+<script src="assets/site.js" defer></script><script src="assets/film.js" defer></script>
 </body>
 </html>
