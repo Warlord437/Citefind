@@ -2,6 +2,8 @@
 
 This document gives a technical overview of the Citefind system for developers and AI assistants.
 
+![Citefind drawn as a house. The reader opens your files, words and meanings are stored, the finder picks the line, the checker tests a claim, and stamped facts go into the safe](assets/draw/architecture.svg)
+
 ## System Overview
 
 Citefind is a hybrid document search engine built with Python that combines vector similarity search with lexical (BM25) search. It uses BFS streaming indexing, concurrent processing, and modern database technologies including Qdrant and SQLite FTS5.
@@ -11,11 +13,11 @@ Citefind is a hybrid document search engine built with Python that combines vect
 ### 1. CLI Interface (`citefind/cli.py`)
 - **Purpose**: Main entry point and command-line interface
 - **Key Functions**:
-  - `_find()`: ✅ Hybrid search with vector + lexical retrieval
-  - `_bfs_index()`: ✅ BFS streaming indexer for checkpointable indexing
-  - `_status()`: ✅ System health and capability reporting
-  - `_reset_db()`: ✅ Clear all indexed data and start fresh
-  - `_ask()`: 🚧 LLM-powered question answering (PLACEHOLDER - not implemented yet)
+  - `_cmd_find()`: hybrid search with vector and lexical retrieval
+  - `_cmd_index()`: the BFS indexer, which can stop and resume
+  - `_cmd_setup()`: installs optional parts, such as the claim check
+  - `_cmd_connect()`: sets up AI apps
+  - `_cmd_status()` and `_cmd_reset_db()`: show or clear the index
 
 ### 2. Search Module (`citefind/`)
 The new hybrid search system with clean separation of concerns:
@@ -53,7 +55,8 @@ The new hybrid search system with clean separation of concerns:
 - **Features**:
   - Singleton pattern for model instance
   - Thread-safe with locks
-  - Automatic device detection (MPS/CUDA/CPU)
+  - Two backends: ONNX Runtime (the base install) or PyTorch (`citefind[gpu]`), picked by `embedding.backend`
+  - Automatic device detection with PyTorch (MPS/CUDA/CPU)
   - Lazy loading on first use
   - Loaded once per process (a few seconds); later calls reuse it instead of reloading
 
@@ -175,11 +178,12 @@ save(text, quote, source) ─┐                 check_claims (MCP), Library (CL
 ## Using Citefind as a Component
 
 Citefind is meant to be the file layer that other tools, agents or an "AI
-OS" build on. It offers the same index through four interfaces:
+OS" build on. It offers the same index through five interfaces:
 
 | Interface | Use it for | Entry point |
 | --- | --- | --- |
-| Python | Embedding search in your own app | `search.api.SearchAPI`, `search.indexer.run_complete_index`, `search.watcher.LiveIndexer` |
+| Python | Search, claim checks and agent memory in your own code | `citefind.open()` (`citefind/client.py`) |
+| Python, lower level | Only the search parts | `citefind.api.SearchAPI`, `citefind.indexer.run_complete_index`, `citefind.watcher.LiveIndexer` |
 | CLI with JSON | Scripts and shell pipelines | `citefind find ... --json` |
 | HTTP | Other processes and languages | `citefind serve`: `/api/search`, `/api/folders`, `/api/folder-files`, `/api/file-text`, `/api/watch`, `/graphql` |
 | MCP | AI assistants and agents | `citefind mcp` (`citefind/mcp_server.py`): `search_files`, `cite_sources`, `read_file`, `list_folders`, `index_status` |
@@ -199,7 +203,7 @@ types per folder), which feeds both the web UI's folder map and `list_folders`.
 ```
 File Discovery → Text Extraction → Chunking → Embedding → Storage
      ↓              ↓              ↓          ↓           ↓
-  BFS Walker    PDF/HTML/DOCX   Token Split  MPS Batch   Dual Store
+  BFS Walker    PDF/HTML/DOCX   Token Split  ONNX Batch  Dual Store
      ↓              ↓              ↓          ↓           ↓
   Frontier      Robust Pipeline   Overlap    Vectorize   Qdrant+SQLite
 ```
@@ -487,7 +491,7 @@ def merge_and_score(query: str, vec_cands: dict, lex_cands: dict) -> list:
 docker compose up -d   # optional: only needed for a Qdrant server
 
 # Index documents
-citefind bfs-index ~/Documents
+citefind index ~/Documents
 
 # Search
 citefind find "query"
@@ -525,16 +529,16 @@ SELECT * FROM file_chunk_counts;
 
 ## 🎯 Current Implementation Status
 
-### ✅ Fully Implemented (v1.0)
+### ✅ Working today
 - **BFS Streaming Indexer**: Level-by-level, checkpointable indexing
 - **Hybrid Search**: Vector (Qdrant) + Lexical (SQLite FTS5) search
 - **Dual Storage**: Qdrant for vectors + SQLite for metadata and FTS
 - **Multi-Format Support**: PDF, DOCX, HTML, Markdown, Code, Images (OCR)
 - **Robust PDF Pipeline**: pypdfium2 → pdfminer.six → OCR fallback
-- **Apple Silicon MPS**: GPU acceleration for embeddings
+- **Search model on ONNX Runtime**, or on a GPU through PyTorch with `citefind[gpu]`
 - **Batch Processing**: 32 texts per embedding batch, 2000 vectors per upsert
 - **Smart Cataloging**: SHA256-based change detection
-- **CLI Interface**: `bfs-index`, `find`, `status`, `reset-db` commands
+- **CLI Interface**: `index`, `find`, `serve`, `mcp`, `setup`, `connect` and more
 - **Score Fusion**: BM25 + cosine + exact match + position bonuses
 - **LRU Caching**: Fast repeated searches
 

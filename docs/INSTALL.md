@@ -6,8 +6,10 @@ and optional pieces.
 ## Requirements
 
 - Python 3.10 or newer
-- About 1.5 GB of disk for PyTorch and the embedding model, plus the index
-  (roughly the size of the extracted text, times two)
+- About 330 MB of disk for Citefind and its packages, and 90 MB for the search
+  model, plus the index (roughly the size of the extracted text, times two).
+  PyTorch isn't part of the base install. The claim check adds it, with a
+  1.7 GB model
 - Internet access once, to download the embedding model
 
 Docker and a Qdrant server are optional.
@@ -32,8 +34,8 @@ brew install python@3.12
 brew install tesseract            # only for OCR
 ```
 
-On Apple Silicon, embeddings use the GPU (MPS) automatically when PyTorch
-supports it.
+Search runs on the CPU by default. On Apple Silicon, `pip install "citefind[gpu]"`
+adds PyTorch, and the search model then uses the GPU (MPS).
 
 ### Ubuntu / Debian
 
@@ -50,11 +52,13 @@ Install Python from python.org (tick "Add to PATH"), then follow the install
 steps above in PowerShell using `.venv\Scripts\activate`. For OCR, install
 Tesseract and make sure `tesseract.exe` is on your PATH.
 
-### CPU-only PyTorch (smaller download on Linux)
+### The claim check on Linux without the CUDA libraries
+
+`citefind setup` installs PyTorch's CPU build for you. By hand:
 
 ```bash
 pip install torch --index-url https://download.pytorch.org/whl/cpu
-pip install citefind
+pip install "citefind[claim-check]"
 ```
 
 ## Optional: Qdrant server
@@ -74,7 +78,7 @@ Install [Ollama](https://ollama.com), pull a small model
 
 ## Optional: the claim check for facts
 
-`pip install "citefind[claim-check]"` adds the model that keeps a fact a draft
+`citefind setup` adds it and turns it on. By hand, `pip install "citefind[claim-check]"` adds the model that keeps a fact a draft
 when its source contradicts it (the tokenizer packages the model needs, plus
 about 1.7 GB the first time it runs, cached by Hugging Face). Turn it on with
 `engine.claim_check: contradiction` (or `on`) in your config. See

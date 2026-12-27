@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 340" width="520" height="340"><g transform="translate(130 130)" >
+<path d="M0 20L16.2 0H97.2L116.1 20H270V200H0Z" fill="#1A3DC0"/>
+<g transform="translate(16 -56) rotate(-6)" >
+<path d="M0 0H64L90 26V130L0 132Z" fill="#FFFFFF"/>
+<path d="M64 0L90 26L62 28Z" fill="#C5CEE3"/>
+<path d="M18 28h30" stroke="#C5CEE3" stroke-width="6" stroke-linecap="round"/>
+<path d="M18 45.2h52" stroke="#C5CEE3" stroke-width="6" stroke-linecap="round"/>
+<path d="M18 62.4h52" stroke="#C5CEE3" stroke-width="6" stroke-linecap="round"/>
+<path d="M18 79.6h52" stroke="#C5CEE3" stroke-width="6" stroke-linecap="round"/>
+<path d="M18 96.8h26" stroke="#C5CEE3" stroke-width="6" stroke-linecap="round"/>
+</g>
+<g transform="translate(166 -50) rotate(6)" >
+<path d="M0 0H64L90 26V130L0 132Z" fill="#FFFFFF"/>
+<path d="M64 0L90 26L62 28Z" fill="#C5CEE3"/>
+<path d="M18 28h30" stroke="#C5CEE3" stroke-width="6" stroke-linecap="round"/>
+<path d="M18 45.2h52" stroke="#C5CEE3" stroke-width="6" stroke-linecap="round"/>
+<path d="M18 62.4h52" stroke="#C5CEE3" stroke-width="6" stroke-linecap="round"/>
+<path d="M18 79.6h52" stroke="#C5CEE3" stroke-width="6" stroke-linecap="round"/>
+<path d="M18 96.8h26" stroke="#C5CEE3" stroke-width="6" stroke-linecap="round"/>
+</g>
+<g transform="translate(82 -92)" >
+<g transform="translate(0 0)" >
+<path d="M0 0H84L110 26V146L0 148Z" fill="#FFFFFF"/>
+<path d="M84 0L110 26L82 28Z" fill="#C5CEE3"/>
+<path d="M18 28h50" stroke="#C5CEE3" stroke-width="6" stroke-linecap="round"/>
+<path d="M18 45h72" stroke="#C5CEE3" stroke-width="6" stroke-linecap="round"/>
+<path d="M18 62h72" stroke="#C5CEE3" stroke-width="6" stroke-linecap="round"/>
+<path d="M18 79h72" stroke="#C5CEE3" stroke-width="6" stroke-linecap="round"/>
+<path d="M18 96h72" stroke="#C5CEE3" stroke-width="6" stroke-linecap="round"/>
+<path d="M18 113h36" stroke="#C5CEE3" stroke-width="6" stroke-linecap="round"/>
+<g transform="translate(55 64) scale(0.72)" >
+<path d="M0 0C-10 -14 -30 -14 -40 4C-46 12 -56 8 -58 2C-56 24 -20 28 0 10C20 28 56 24 58 2C56 8 46 12 40 4C30 -14 10 -14 0 0Z" fill="#10162F"/>
+</g>
+<circle cx="35" cy="38" r="11" fill="#fff"/>
+<circle cx="36.848" cy="39.848" r="5.720000000000001" fill="#10162F"/>
+<circle cx="75" cy="38" r="11" fill="#fff"/>
+<circle cx="76.848" cy="39.848" r="5.720000000000001" fill="#10162F"/>
+</g>
+</g>
+<path d="M-6 64L276 56.00000000000001L266 200H4Z" fill="#2350F0"/>
+</g></svg>

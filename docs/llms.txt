@@ -1,0 +1,18 @@
+# Citefind
+
+> Free, open source Python tool. Find the exact sentence and page in your own PDFs, and check what AI agents claim against your files.
+
+Install: pip install citefind
+
+## Pages
+
+- [Citefind](https://warlord437.github.io/Citefind/): Find the exact sentence and page in your own files, and check what AI agents claim against them.
+- [Use cases](https://warlord437.github.io/Citefind/use-cases.html): Five real examples with code. Search PDFs, check a draft, read a lease, share checked facts between agents.
+- [Benchmark](https://warlord437.github.io/Citefind/benchmark.html): How many wrong facts spread between AI agents, with and without Citefind, on four open models.
+- [Docs](https://warlord437.github.io/Citefind/docs.html): Install, connect Claude or Cursor over MCP, and the architecture drawn as pictures.
+
+## Reference
+
+- [Python and agent examples](https://github.com/Warlord437/Citefind/tree/v2.4.0/examples)
+- [Fact engine](https://github.com/Warlord437/Citefind/blob/v2.4.0/docs/ENGINE.md)
+- [MCP tools and memory](https://github.com/Warlord437/Citefind/blob/v2.4.0/docs/AI.md)
