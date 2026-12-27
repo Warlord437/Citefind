@@ -13,6 +13,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   benchmark and a short film. The pages are plain HTML in `docs/`, and the
   benchmark pictures read `docs/assets/benchmark-data.js`.
 
+## [2.4.1] - 2026-12-27
+
+### Fixed
+
+- A note held as a draft because the sentence Citefind picked didn't
+  support it (verdict `not_enough_proof`) could turn Certified when its task
+  ended. Ending a task now checks a picked sentence for support again, as a
+  recheck does, and picks nothing new, so the note is archived. Notes with
+  the agent's own quote end as before.
+
+### Changed
+
+- The package's home page on PyPI is now the Citefind website,
+  https://warlord437.github.io/Citefind/, with the GitHub repository listed
+  as its source.
+
 ## [2.4.0] - 2026-12-25
 
 ### Added
