@@ -60,7 +60,7 @@ certified | Language models use information best when it sits at the start or th
 not_enough_proof | The Transformer was the most downloaded model of 2018.</pre></details></div></div></section>
 
 <section class="case on-mint band" id="lease"><div class="wrap two"><div class="pic"><img src="assets/draw/use-lease.svg" alt="A person looks at a lease with one line marked" width="560" height="400"></div>
-<div><h2>Ask your lease a plain question</h2><p>It stays on your computer. This is a sample lease.</p>
+<div><h2>Check what you remember about your lease</h2><p>It stays on your computer. This is a sample lease.</p>
 <div class="answer"><ul class="verdicts"><li><img src="assets/draw/seal-ok.svg" alt="" width="110" height="110"><span>Rent is 1,850, due on the first.</span></li><li><img src="assets/draw/seal-no.svg" alt="" width="110" height="110"><span>The late fee is 50.<small>The lease says <mark>75</mark></small></span></li><li><img src="assets/draw/seal-no.svg" alt="" width="110" height="110"><span>I can leave with 30 days notice.<small>The lease says <mark>60 days</mark> and a break fee</small></span></li></ul></div><details><summary>See the code</summary><pre class="code">import citefind
 
 cf = citefind.open(claim_check=True)
@@ -79,8 +79,8 @@ not_enough_proof | Large dogs are allowed. | no quote given, and no sentence in 
 <ol class="strip" style="--n:4">
 <li><div class="frame on-sky" style="background:var(--sky)"><img src="assets/draw/step-ask.svg" alt="" width="420" height="300"></div><h3>Asks for a source</h3><p>Gets a quote and a page.</p><code>cite_sources</code></li>
 <li><div class="frame" style="background:var(--sun)"><img src="assets/draw/step-check.svg" alt="" width="420" height="300"></div><h3>Checks a sentence</h3><p>It said 29.4. The paper says 28.4.</p><code>check_claims</code></li>
-<li><div class="frame" style="background:var(--pink)"><img src="assets/draw/step-save.svg" alt="" width="420" height="300"></div><h3>Saves a fact</h3><p>The proof is found first.</p><code>save_fact</code></li>
-<li><div class="frame" style="background:var(--mint)"><img src="assets/draw/step-next.svg" alt="" width="420" height="300"></div><h3>The next agent reads it</h3><p>The file is checked again.</p><code>search_facts</code></li>
+<li><div class="frame" style="background:var(--pink)"><img src="assets/draw/step-save.svg" alt="" width="420" height="300"></div><h3>Saves a fact</h3><p>Citefind finds the proof first.</p><code>save_fact</code></li>
+<li><div class="frame" style="background:var(--mint)"><img src="assets/draw/step-next.svg" alt="" width="420" height="300"></div><h3>The next agent reads it</h3><p>Citefind checks the file again.</p><code>search_facts</code></li>
 </ol>
 <details><summary>See the four calls</summary><pre class="code">cite_sources(question="swap the knowledge source without retraining")
 

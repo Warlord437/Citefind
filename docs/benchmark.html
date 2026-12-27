@@ -28,7 +28,7 @@
 <main id="main">
 <section class="on-sun" style="padding-top:2.5rem"><div class="wrap">
 <h1>Drop 100 wrong notes. See what gets through.</h1>
-<p class="big">Agents pass notes to each other. We made some notes wrong on purpose. Red ones reached the final answer, out of every 100.</p>
+<p class="big">Agents pass notes to each other. We made some notes wrong on purpose. Out of every 100, the red ones reached the final answer.</p>
 <div class="tabs" id="pick" aria-label="Pick a model"></div>
 <div class="lanes" id="lanes"></div>
 <noscript><p>These pictures need JavaScript. With Qwen3 8B, 61 of every 100 wrong notes reached the answer with no checks, 22 when a second AI checked, and 6 with Citefind.</p></noscript>
@@ -45,13 +45,13 @@
 <div class="two" style="margin-top:2rem;align-items:stretch">
 <div class="gate"><img src="assets/draw/fake-outside.svg" alt="A fake page in a moustache stands outside the folder" width="520" height="340"><div class="n" id="fake-out">3 to 8</div><p>times out of 100 the fake won, when it was outside the trusted folder</p></div>
 <div class="gate"><img src="assets/draw/fake-inside.svg" alt="The fake page sits inside the folder with the real ones" width="520" height="340"><div class="n" id="fake-in">66 to 71</div><p>times out of 100 the fake won, when it was inside</p></div>
-</div><p>With no Citefind at all the fake won <span id="fake-none">63 to 68</span> times. Three models, Muse Glimmer not tested yet.</p></div></section>
+</div><p>Without Citefind, the fake won <span id="fake-none">63 to 68</span> times out of 100. Three models, Muse Glimmer not tested yet.</p></div></section>
 
 <section class="on-sun band" id="why"><div class="wrap"><h2>So why use it?</h2>
 <ul class="strip" style="--n:3">
-<li><img src="assets/draw/use-agents.svg" alt="Citefind drops a wrong note in the bin before the next agent sees it" width="560" height="400"><h3>One mistake stops being everyone’s mistake</h3><p>Qwen3 8B passed on 61 of every 100 wrong notes. With Citefind it passed on 6.</p></li>
-<li><img src="assets/draw/for-agents.svg" alt="One agent hands a note to Citefind, which stamps it and passes it to the next agent" width="560" height="400"><h3>Normal answers stay about as good</h3><p>Qwen3 8B got 65 of every 100 right, with Citefind or without it. OLMo went from 37 down to 31.</p></li>
-<li><img src="assets/draw/for-you.svg" alt="A person, a pile of papers, and Citefind holding up the right page" width="560" height="400"><h3>You can check it yourself</h3><p>Every certified fact comes with the line it was found in and where that line is.</p></li>
+<li><img src="assets/draw/use-agents.svg" alt="Citefind drops a wrong note in the bin before the next agent sees it" width="560" height="400"><h3>One mistake stops being everyone’s mistake</h3><p>With Qwen3 8B, 61 of every 100 wrong notes reached the answer. With Citefind, 6 did.</p></li>
+<li><img src="assets/draw/for-agents.svg" alt="One agent hands a note to Citefind, which stamps it and passes it to the next agent" width="560" height="400"><h3>Normal answers stay about as good</h3><p>Qwen3 8B got 65 of every 100 right, with Citefind or without it. OLMo 2 7B dropped from 37 to 31.</p></li>
+<li><img src="assets/draw/for-you.svg" alt="A person, a pile of papers, and Citefind holding up the right page" width="560" height="400"><h3>You can check it yourself</h3><p>Every certified fact shows the line behind it and where to find that line.</p></li>
 </ul></div></section>
 
 <section><div class="wrap"><h2>What it won’t do</h2><ul class="weak">
