@@ -29,17 +29,8 @@ import citefind
 C = H / "shop-api"; C.mkdir(exist_ok=True)
 (C / "client.py").write_text('import time\n\nMAX_RETRIES = 3\nTIMEOUT_SECONDS = 10\n\n\ndef backoff(attempt):\n    """Wait longer after each failed try."""\n    return min(2 ** attempt, 30)\n')
 
-sh("version", "citefind --version")
-sh("setup_list", "citefind setup --list")
-sh("demo_papers", "citefind demo --papers")
 sh("index", "citefind index ~/Papers ~/Wiki ~/Home")
-sh("find_lease", 'citefind find "what happens if I pay rent late"')
-sh("find_json", 'citefind find "what happens if I pay rent late" --json')
-(H / ".citefind").mkdir(exist_ok=True)
-sh("connect_list", "citefind connect --list"); sh("connect_claude_code", "citefind connect claude-code")
-sh("connect_claude_desktop", "citefind connect claude-desktop"); sh("connect_cursor", "citefind connect cursor --allow-facts")
-
-for f in ["search_papers", "check_draft", "check_lease", "two_agents", "code_facts"]:
+for f in ["end_task"]:
     sh("ex_" + f, f"python examples/{f}.py")
 sh("readme_try", "citefind find 'swap the knowledge source without retraining' --per-page 1")
 sh("status", "citefind status")
@@ -55,9 +46,9 @@ async def mcp_run():
             async def call(n, a):
                 t = time.time(); x = await s.call_tool(n, a); calls.append(dict(tool=n, args=a, result=[c.text for c in x.content if hasattr(c, "text")], s=round(time.time() - t, 2)))
             await call("cite_sources", {"question": "swap the knowledge source without retraining"})
-            await call("check_claims", {"claims": [{"claim": "The Transformer reached 29.4 BLEU on the WMT 2014 English-to-German task.", "source": "attention-is-all-you-need.pdf"}, {"claim": "The base model was trained for 100,000 steps or 12 hours.", "source": "attention-is-all-you-need.pdf"}]})
-            await call("save_fact", {"text": "The base Transformer was trained for 100,000 steps or 12 hours.", "source": "attention-is-all-you-need.pdf"})
-            await call("search_facts", {"text": "Transformer"}); await call("end_task", {})
+            await call("check_claims", {"claims": [{"claim": "The Transformer reached 29.4 BLEU on the WMT 2014 English-to-German task.", "source": "attention-is-all-you-need.pdf"}, {"claim": "The base models were trained for 100,000 steps or 12 hours.", "source": "attention-is-all-you-need.pdf"}]})
+            await call("save_fact", {"text": "The base models were trained for 100,000 steps or 12 hours.", "source": "attention-is-all-you-need.pdf"})
+            await call("search_facts", {"text": "trained"}); await call("end_task", {})
             return dict(tools=[[t.name, (t.description or "").split("\n")[0]] for t in tools.tools], calls=calls)
 @step("mcp")
 def _(): return asyncio.run(mcp_run())

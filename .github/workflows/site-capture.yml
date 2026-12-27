@@ -21,15 +21,11 @@ jobs:
           mkdir -p ~/run && cp -r capture/*.py capture/examples ~/run/ && cd ~/run
           python -m venv v && . v/bin/activate
           pip install -q torch --index-url https://download.pytorch.org/whl/cpu
-          pip install -q "citefind[claim-check]==2.4.0" playwright
-          playwright install --with-deps chromium
+          pip install -q "citefind[claim-check]==2.4.0"
           pip show citefind | head -3
           python -c "import citefind; print(citefind.__file__)"
       - name: Capture
         run: cd ~/run && . v/bin/activate && python capture.py
-      - name: Web app
-        if: always()
-        run: cd ~/run && . v/bin/activate && python webapp.py
       - name: Save
         if: always()
         run: |
