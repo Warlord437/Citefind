@@ -92,10 +92,7 @@ citefind = "citefind.cli:main"
 local-agent = "citefind.cli:legacy_main"
 
 [project.urls]
-Homepage = "https://warlord437.github.io/Citefind/"
-Documentation = "https://warlord437.github.io/Citefind/docs.html"
-Benchmark = "https://warlord437.github.io/Citefind/benchmark.html"
-Source = "https://github.com/Warlord437/citefind"
+Homepage = "https://github.com/Warlord437/citefind"
 Issues = "https://github.com/Warlord437/citefind/issues"
 Changelog = "https://github.com/Warlord437/citefind/blob/main/CHANGELOG.md"
 
