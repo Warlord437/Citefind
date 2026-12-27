@@ -66,7 +66,7 @@ function s1(t){ // the mistake spreads
  if(wr>0)w+=`<g transform="translate(${nx} ${ny}) rotate(-5) scale(${back(wr)})">${words(214,['performed by','The Hollies'],C.pink)}${t>2.6?`<path d="M14 82q12-10 24 0t24 0 24 0 24 0 24 0" fill="none" stroke="${C.tomato}" stroke-width="6" stroke-linecap="round" stroke-dasharray="160" stroke-dashoffset="${160*(1-P(t,2.6,3.1))}"/>`:''}</g>`;
  if(t>7.6){const k=back(P(t,7.6,8));w+=`<g transform="translate(1980 330) scale(${k})">${bubble(-20,-120,280,80,'#fff',30,1)}${txt(120,-68,'The Hollies!',30,C.tomato,900,'middle')}</g>`}
  s+=g(`translate(${-pan} 0)`,w);
- return s+cap('An AI agent reads a file',t,.2,2)+cap('It writes one wrong word',t,2.1,4.1)+cap('Nobody checks the note',t,4.3,7.2)+cap('Now the mistake is the answer',t,7.4,9.5)}
+ return s+cap('An AI agent reads a file',t,.2,2)+cap('It writes the wrong band',t,2.1,4.1)+cap('Nobody checks the note',t,4.3,7.2)+cap('Now the mistake is the answer',t,7.4,9.5)}
 function check(t,q){ // t local
  const {lines,col,hl,ok}=q;let s=bg(C.sky)+floor(C.blue);const T=q.t0||0;
  const drop=q.drop?back(P(t,.3,.9)):1,slam=T+3.4,sh=t>slam&&t<slam+.3?Math.sin(t*90)*7*(1-(t-slam)/.3):0;
@@ -89,7 +89,7 @@ function check(t,q){ // t local
  if(t>slam&&t<slam+.35){const e=(t-slam)/.35;for(let i=0;i<10;i++){const a=i*Math.PI/5;w+=`<path d="M${nx+100+Math.cos(a)*L(70,130,e)} ${ny+60+Math.sin(a)*L(60,110,e)}l${Math.cos(a)*24} ${Math.sin(a)*24}" stroke="${ok?C.leaf:C.tomato}" stroke-width="8" stroke-linecap="round" opacity="${1-e}"/>`}}
  return `${s}<g transform="translate(${sh} ${sh*.6})">${w}</g>`}
 const s2=t=>check(t,{drop:1,t0:1,lines:['performed by','The Hollies'],col:C.pink,ok:false,hl:[[2,254,112],[3,0,292]]})+cap('Put Citefind in the middle',t,.2,2.5)+cap('It opens the file',t,2.6,4.3)+cap('The file says Herman\'s Hermits',t,4.45,7.2,C.ink);
-const s3=t=>check(t,{t0:0,lines:['written by Geoff','Stephens and','John Carter'],col:C.sun,ok:true,hl:[[1,60,316],[2,0,190]]})+cap('This one is in the file',t,.9,3.3)+cap('So the next agent can use it',t,3.5,6);
+const s3=t=>check(t,{t0:0,lines:['Herman\'s Hermits','sang it'],col:C.sun,ok:true,hl:[[2,254,112],[3,0,292]]})+cap('Different words, same meaning',t,.9,3.3)+cap('So the next agent can use it',t,3.5,6);
 function s4(t){let s=bg(C.pink)+floor(C.pinkD);const q='swap the knowledge source without retraining',n=Math.floor(P(t,.7,2.3)*q.length);
  s+=at(60,G,[0,1,2,3,4,5,6,7,8].map(i=>{const f=t>2.4&&t<3.4?Math.sin(t*30+i)*6:0;return cut(i%2*10+f,-28-i*25,190,20,[C.white,C.sky,C.white,C.mint,C.sun,C.white,C.orange,C.white,C.sky][i],i+2,3)}).join(''));
  s+=who(370,G,1.2,o=>person(o),{look:t<2.4?[.4,-1]:[1,0],mouth:t>4.2?'talk':'flat',l:[-60,-60],r:[t>4.2?74:58,t>4.2?-150:-60]},t,1);
@@ -98,7 +98,7 @@ function s4(t){let s=bg(C.pink)+floor(C.pinkD);const q='swap the knowledge sourc
  const e=back(P(t,3.5,4));if(e>0){s+=`<g transform="translate(${560} ${262+(1-e)*460}) rotate(${L(6,-1.5,e)})"><path d="M0 0H520L560 40V330H0Z" fill="#fff"/><path d="M520 0L560 40L518 42Z" fill="${C.line}"/>${[0,1].map(i=>`<path d="M30 ${42+i*26}h${[440,470][i]}" stroke="${C.line}" stroke-width="8" stroke-linecap="round"/>`).join('')}${['the retrieval index can be hot-swapped','to update the model without requiring','any retraining.'].map((l,i)=>`<path d="M20 ${92+i*42}h${[500,496,210][i]*io(P(t,4+i*.25,4.3+i*.25))}v37h${-[500,496,210][i]*io(P(t,4+i*.25,4.3+i*.25))}z" fill="${C.sun}"/>`+txt(28,120+i*42,l,26,C.ink,700)).join('')}${[0,1,2].map(i=>`<path d="M30 ${244+i*26}h${[480,440,260][i]}" stroke="${C.line}" stroke-width="8" stroke-linecap="round"/>`).join('')}</g>`;
  const z=back(P(t,4.9,5.2));if(z>0)s+=`<g transform="translate(1010 196) rotate(5) scale(${z})"><path d="M0 0H190V84L4 88Z" fill="${C.blue}"/>${txt(95,58,'page 9',36,'#fff',900,'middle')}</g>`;
  s+=who(1190,G,1,o=>lens(o),{look:[-1,-.2],mouth:'smile',l:[-70,-120],r:[50,-50]},t,4,Math.abs(Math.sin(P(t,4.9,5.4)*Math.PI))*30)}
- return s+cap('It finds lines for you too',t,.1,3.3)+cap('Your words, the exact line',t,3.5,7)}
+ return s+cap('Ask in your own words too',t,.1,3.3)+cap('It finds the line with that meaning',t,3.5,7)}
 const spotMemo={},spots=n=>spotMemo[n]||(spotMemo[n]=(()=>{let r=0,k=0;return Array.from({length:100},(_,i)=>{const hit=(i*37)%100<n;return{hit,rank:hit?r++:0,st:hit?0:k++}})})());
 function s5(t){let s=bg('#fff')+`<path d="M0 0H640V720H0Z" fill="${C.pink}"/><path d="M640 0H1280V720H640Z" fill="${C.sky}"/>`;
  const lane=(x0,n,lab)=>{let o='';for(let i=0;i<100;i++){const{hit,rank,st}=spots(n)[i];const a=.5+(i%20)*.09+Math.floor(i/20)*.14,p=P(t,a,a+.55),x=x0+100+(i%20)*22,W=20;
