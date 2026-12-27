@@ -1,0 +1,245 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Citefind | Search your files, cite the page</title>
+  <link rel="stylesheet" href="/static/css/style.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&amp;family=Sora:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style type="text/css">.graph-info-msg {
+  top: 50%;
+  width: 100%;
+  text-align: center;
+  color: lavender;
+  opacity: 0.7;
+  font-size: 22px;
+  position: absolute;
+  font-family: Sans-serif;
+}
+
+.scene-container .clickable {
+  cursor: pointer;
+}
+
+.scene-container .grabbable {
+  cursor: move;
+  cursor: grab;
+  cursor: -moz-grab;
+  cursor: -webkit-grab;
+}
+
+.scene-container .grabbable:active {
+  cursor: grabbing;
+  cursor: -moz-grabbing;
+  cursor: -webkit-grabbing;
+}</style><style type="text/css">.scene-nav-info {
+  bottom: 5px;
+  width: 100%;
+  text-align: center;
+  color: slategrey;
+  opacity: 0.7;
+  font-size: 10px;
+}
+
+.scene-tooltip {
+  top: 0;
+  color: lavender;
+  font-size: 15px;
+}
+
+.scene-nav-info, .scene-tooltip {
+  position: absolute;
+  font-family: sans-serif;
+  pointer-events: none;
+  user-select: none;
+}
+
+.scene-container canvas:focus {
+  outline: none;
+}</style></head>
+<body>
+  <div class="app">
+    <header class="header">
+      <div class="logo">
+        <span class="logo-icon" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="8"></circle>
+            <path d="m21 21-4.35-4.35"></path>
+          </svg>
+        </span>
+        <h1>Citefind</h1>
+        <span class="tagline">Research memory</span>
+      </div>
+      <div class="status-badge connected" id="statusBadge">
+        <span class="status-dot" aria-hidden="true"></span>
+        <span class="status-text">0 files • 0 vectors</span>
+      </div>
+    </header>
+
+    <main class="main">
+      <section class="search-section">
+        <div class="search-box">
+          <input type="search" id="searchInput" placeholder="Search your documents..." autocomplete="off" autofocus="" aria-label="Search documents" style="">
+          <button type="button" id="searchBtn" class="btn-primary">Search</button>
+        </div>
+
+        <div class="index-progress" id="indexProgress" role="status" aria-live="polite" hidden="">
+          <div class="ip-head">
+            <span class="ip-title" id="ipTitle">Indexing</span>
+            <span class="ip-counts" id="ipCounts"></span>
+          </div>
+          <div class="ip-track"><div class="ip-bar"></div></div>
+          <div class="ip-current" id="ipCurrent"></div>
+          <ul class="ip-recent" id="ipRecent"></ul>
+        </div>
+
+        <div class="index-section">
+          <div class="index-add" id="indexAdd">
+            <label class="index-label" for="indexPath">Add a file or folder to your index</label>
+            <div class="index-form">
+              <input type="text" id="indexPath" placeholder="Type a path, e.g. ~/Papers or ~/Downloads/thesis.pdf" value="" autocomplete="off" spellcheck="false" style="">
+              <button type="button" id="indexBtn" class="btn-secondary">Index</button>
+              <button type="button" id="indexBrowserBtn" class="btn-ghost" title="Index bookmarks and history from Chrome and Firefox">Index browser</button>
+            </div>
+            <p class="index-hint" id="indexHint"></p>
+            <div class="index-earlier" id="indexEarlier" hidden=""></div>
+          </div>
+        </div>
+
+        <div class="filters-card collapsed" id="filtersCard">
+          <div class="filters-header">
+            <button type="button" class="filters-toggle" id="filtersToggle" aria-expanded="false" aria-controls="filtersInner">
+              <svg class="filters-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon>
+              </svg>
+              <span>Search filters</span>
+              <span class="filters-badge" id="filtersBadge" aria-live="polite">0 active</span>
+              <svg class="filters-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <polyline points="6 9 12 15 18 9"></polyline>
+              </svg>
+            </button>
+            <button type="button" class="filters-reset" id="filtersReset" title="Reset all filters">Reset</button>
+          </div>
+          <div class="filters-inner" id="filtersInner">
+            <div class="filters-presets">
+              <span class="filters-presets-label">Quick presets</span>
+              <div class="filters-presets-row">
+                <button type="button" class="filter-preset" data-preset="all" title="Search everything">All files</button>
+                <button type="button" class="filter-preset" data-preset="documents" title="PDF, DOCX, TXT, etc.">Documents</button>
+                <button type="button" class="filter-preset" data-preset="code" title="Code files only">Code</button>
+                <button type="button" class="filter-preset" data-preset="images-off" title="Exclude images for faster search">No images</button>
+              </div>
+            </div>
+            <div class="filters-grid">
+              <div class="filter-group">
+                <label for="fileType">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
+                  File types
+                </label>
+                <input type="text" id="fileType" placeholder="pdf, docx, txt" aria-label="Filter by file extension (comma-separated)" style="">
+              </div>
+              <div class="filter-group">
+                <label for="pathContains">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
+                  Path contains
+                </label>
+                <input type="text" id="pathContains" placeholder="Documents, Projects" aria-label="Filter by path substring" style="">
+              </div>
+            </div>
+            <div class="filters-options">
+              <span class="filters-options-label">Options</span>
+              <div class="filters-checkboxes">
+                <label class="filter-checkbox">
+                  <input type="checkbox" id="expandQuery" checked="" style="">
+                  <span class="filter-checkbox-custom"></span>
+                  <span class="filter-checkbox-text">Query expansion</span>
+                  <span class="filter-checkbox-hint">Add synonyms for broader results</span>
+                </label>
+                <label class="filter-checkbox">
+                  <input type="checkbox" id="excludeImages" title="Exclude image files (faster, documents only)" style="">
+                  <span class="filter-checkbox-custom"></span>
+                  <span class="filter-checkbox-text">Exclude images</span>
+                  <span class="filter-checkbox-hint">Documents only, faster search</span>
+                </label>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="stats-bar" id="statsBar" aria-live="polite">
+        <span id="statsText"></span>
+      </section>
+
+      <section class="results-section">
+        <div class="results" id="results">
+          <div class="empty-state" id="emptyState">
+            <p>Enter a search query to find documents across your indexed files.</p>
+            <p class="hint">Semantic + keyword search • 100% local</p>
+          </div>
+          <div class="results-list" id="resultsList" style="display: none;"></div>
+        </div>
+
+        <nav class="pagination" id="pagination" style="display: none;" aria-label="Results pagination">
+          <button type="button" id="prevBtn" disabled="">← Previous</button>
+          <span id="pageInfo"></span>
+          <button type="button" id="nextBtn" disabled="">Next →</button>
+        </nav>
+      </section>
+
+      <section class="viz-section" id="vizSection">
+        <div class="viz-header">
+          <h2>File Visualization</h2>
+          <div class="viz-legend" style="visibility: hidden;">
+            <span class="legend-dot" style="background:#22d3c7" title="Local files"></span> local
+            <span class="legend-dot" style="background:#0ea5e9" title="Browser links"></span> links
+          </div>
+          <div class="viz-tabs" role="tablist">
+            <button type="button" class="viz-tab active" data-view="folders" role="tab" title="Your folders, sized by number of files">Folders</button>
+            <button type="button" class="viz-tab" data-view="3d" role="tab">3D Graph</button>
+            <button type="button" class="viz-tab" data-view="categories" role="tab" title="AI-categorized by content">Categories</button>
+            <button type="button" class="viz-tab" data-view="analytics" role="tab" title="Metrics &amp; analytics">Analytics</button>
+          </div>
+        </div>
+        <div class="viz-container" id="vizContainer">
+          <div id="foldersView" class="folders-view" style="display: flex;">
+            <div class="folders-top">
+              <nav class="folder-crumbs" id="folderCrumbs" aria-label="Folder path"></nav>
+              <div class="folder-legend" id="folderLegend"></div>
+            </div>
+            <div class="folders-body">
+              <div class="folder-map" id="folderMap"><div class="viz-empty">Index a folder to see its map here.</div></div>
+              <aside class="folder-panel">
+                <div class="watch-bar">
+                  <span class="watch-status" id="watchStatus">Live updates are off. New and changed files are picked up when you index again.</span>
+                  <button type="button" class="watch-toggle" id="watchToggle" data-running="0">Start live updates</button>
+                </div>
+                <div id="watchFeed"></div>
+                <h3 class="panel-title">Files in this folder</h3>
+                <div id="folderFiles"></div>
+              </aside>
+            </div>
+          </div>
+          <div id="graph3d" class="graph-3d" style="display: none;"></div>
+          <div id="categoriesView" class="categories-view" style="display: none;"></div>
+          <div id="analyticsView" class="analytics-view" style="display: none;"></div>
+        </div>
+        <p class="viz-hint" id="vizHint">Each block is a folder, sized by how many files it holds and colored by its most common file type. Click to open it.</p>
+      </section>
+
+    </main>
+
+    <footer class="footer">
+      <span id="appVersion">Citefind v2.4.0</span>
+      <span>·</span>
+      <span>100% local · No cloud · Your data stays on your machine</span>
+    </footer>
+  </div>
+
+  <script src="https://unpkg.com/3d-force-graph@1.73.3/dist/3d-force-graph.min.js" integrity="sha384-SIcVySj+Cd1g+cwoLNCdr/osXU15HLXCxfaSzFNkZICYeKS7I2YxhyggCijT8JHA" crossorigin="anonymous"></script>
+  <script src="/static/js/app.js"></script>
+  <script src="/static/js/folders.js"></script>
+  <script src="/static/js/visualization.js"></script>
+
+
+</body></html>
