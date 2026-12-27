@@ -1,0 +1,38 @@
+name: site-capture
+
+# Runs the published citefind 2.4.0 from PyPI on real files and saves what it
+# prints, so the website shows real output. Temporary branch, never merged.
+on:
+  push:
+    branches: ["site-capture/**"]
+permissions:
+  contents: write
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install from PyPI
+        run: |
+          mkdir -p ~/run && cp capture/*.py ~/run/ && cd ~/run
+          python -m venv v && . v/bin/activate
+          pip install -q torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -q "citefind[claim-check]==2.4.0" playwright
+          playwright install --with-deps chromium
+          pip show citefind | head -3
+          python -c "import citefind; print(citefind.__file__)"
+      - name: Capture
+        run: cd ~/run && . v/bin/activate && python capture.py
+      - name: Web app
+        if: always()
+        run: cd ~/run && . v/bin/activate && python webapp.py
+      - name: Save
+        if: always()
+        run: |
+          mkdir -p capture/out && cp -r ~/run/out/. capture/out/
+          git config user.name site-capture && git config user.email actions@github.com
+          git add capture/out && git commit -qm "Captured output" && git push -q
