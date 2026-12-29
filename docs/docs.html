@@ -86,7 +86,8 @@ cf.check('The late fee is 50.', source='apartment-lease.md')</pre><button type="
 <tr><td><code>cf.check_answer(text, sources=None)</code></td><td>Each sentence checked, with <code>ok</code> and <code>flagged</code>. Needs the claim check</td></tr>
 <tr><td><code>cf.task(name, agent)</code></td><td>A <code>with</code> block for agent work. Use <code>save</code> for claims and <code>note</code> for rough ideas</td></tr>
 <tr><td><code>cf.certified</code>, <code>cf.facts</code></td><td>Saved facts. Filter them, for example <code>cf.certified.filter(agent="researcher")</code></td></tr>
-</table></div><p>A source can be a path, a file name or a document’s title.</p></details>
+<tr><td><code>cf.handoff(task)</code></td><td>What the next agent should read: proven facts, corrected lines, and the closest line for claims that couldn’t be proven. Wrong claims are left out</td></tr>
+</table></div><p>A source can be a path, a file name or a document’s title. A note built on another note can name that note as its source, and Citefind reads its file.</p></details>
 <details id="tools"><summary>MCP tools</summary><div class="scroll" tabindex="0"><table>
 <tr><th>Tool</th><th>What it does</th><th>Needs</th></tr>
 <tr><td><code>search_files</code></td><td>Finds passages by meaning and by words</td><td>Nothing</td></tr>
@@ -97,6 +98,7 @@ cf.check('The late fee is 50.', source='apartment-lease.md')</pre><button type="
 <tr><td><code>save_fact</code>, <code>note</code></td><td>Saves a fact with its proof, or a rough note only this task sees</td><td><code>--allow-facts</code></td></tr>
 <tr><td><code>read_whiteboard</code>, <code>end_task</code></td><td>Shows this task’s drafts, then sorts them when the task ends</td><td><code>--allow-facts</code></td></tr>
 <tr><td><code>recheck_source</code></td><td>Checks every fact from a file again after it changed</td><td><code>--allow-facts</code></td></tr>
+<tr><td><code>handoff</code></td><td>Gives the next agent this task’s proven facts and corrected lines, in one list</td><td>Nothing</td></tr>
 </table></div></details>
 <details id="settings"><summary>Settings</summary><p>Citefind works without any. To change something, create <code>~/.citefind/config.yaml</code>.</p><pre class="code">engine:
   claim_check: contradiction       # keep a claim a draft when its file disagrees
@@ -111,7 +113,7 @@ memory:
 <p><b>Does a claim have to use the same words as the file?</b> No, with the claim check on Citefind compares the meaning. The line it shows as proof is always copied from your file word for word. With the claim check off, an agent has to give the exact line itself. A true claim that shares too few words with the file can still be held back.</p>
 <p><b>Which languages?</b> English works best.</p></details>
 <details id="guides"><summary>Longer guides</summary><ul class="links">
-<li><a href="https://github.com/Warlord437/Citefind/blob/main/docs/INSTALL.md">Installing, Docker, OCR, GPU</a></li><li><a href="https://github.com/Warlord437/Citefind/blob/main/docs/USAGE.md">Everyday use and fixes</a></li><li><a href="https://github.com/Warlord437/Citefind/blob/main/docs/AI.md">AI apps, memory, HTTP API</a></li><li><a href="https://github.com/Warlord437/Citefind/blob/main/docs/RESEARCH.md">Papers and Zotero</a></li><li><a href="https://github.com/Warlord437/Citefind/blob/v2.4.1/docs/ENGINE.md">Fact engine, every rule</a></li><li><a href="https://github.com/Warlord437/Citefind/blob/main/docs/ARCHITECTURE.md">Search architecture</a></li><li><a href="https://github.com/Warlord437/Citefind/tree/v2.4.1/examples">Example scripts</a></li><li><a href="https://github.com/Warlord437/Citefind/blob/main/CONTRIBUTING.md">Contributing</a></li></ul></details>
+<li><a href="https://github.com/Warlord437/Citefind/blob/main/docs/INSTALL.md">Installing, Docker, OCR, GPU</a></li><li><a href="https://github.com/Warlord437/Citefind/blob/main/docs/USAGE.md">Everyday use and fixes</a></li><li><a href="https://github.com/Warlord437/Citefind/blob/main/docs/AI.md">AI apps, memory, HTTP API</a></li><li><a href="https://github.com/Warlord437/Citefind/blob/main/docs/RESEARCH.md">Papers and Zotero</a></li><li><a href="https://github.com/Warlord437/Citefind/blob/v2.5.0/docs/ENGINE.md">Fact engine, every rule</a></li><li><a href="https://github.com/Warlord437/Citefind/blob/main/docs/ARCHITECTURE.md">Search architecture</a></li><li><a href="https://github.com/Warlord437/Citefind/tree/v2.4.1/examples">Example scripts</a></li><li><a href="https://github.com/Warlord437/Citefind/blob/main/CONTRIBUTING.md">Contributing</a></li></ul></details>
 </div></section>
 </main>
 <footer class="site on-ink"><div class="wrap"><div><h2>Show me where it says that.</h2><div class="cmd"><pre tabindex="0">pip install citefind</pre><button type="button">Copy</button></div></div><ul><li><a href="https://github.com/Warlord437/Citefind">GitHub</a></li><li><a href="https://pypi.org/project/citefind/">PyPI</a></li><li><a href="docs.html">Docs</a></li><li><a href="https://github.com/Warlord437/Citefind/issues">Report a problem</a></li></ul></div>
