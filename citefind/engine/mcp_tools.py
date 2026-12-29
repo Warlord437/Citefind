@@ -324,7 +324,8 @@ def register(server, config: Dict[str, Any], agent: str, writes: bool, library=N
             text: the fact in your own words. quote: the exact words from the source, if you have them.
             source: the file's path, file name or document title. page (documents) or line (code): where you saw it, optional.
             tags: comma-separated labels. parents: ids of facts this one was built from (they never lend
-            it their standing; it still needs its own quote).
+            it their standing; it still needs its own quote). When the quote comes from a parent's file, you
+            may leave source empty or give the parent's id: Citefind reads that file.
             Files changed while this session runs can't certify facts, so quote sources as they were
             before you edited them.
             """
