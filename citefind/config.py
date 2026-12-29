@@ -175,10 +175,12 @@ DEFAULT: Dict[str, Any] = {
         "claim_check_model": "MoritzLaurer/DeBERTa-v3-large-mnli-fever-anli-ling-wanli",
         "claim_check_threshold": 0.5,
         # With the claim check on: save the source's own sentence as a Certified
-        # fact when the source contradicts a claim, and find a reworded sentence
-        # by meaning when no sentence holds the claim's words.
+        # fact when the source contradicts a claim.
         "correct": True,
-        "meaning_search": True,
+        # With the claim check on: find a reworded sentence by meaning when no
+        # sentence holds the claim's words. Off by default: it finds more true
+        # claims but also lets more unsupported ones through (docs/ENGINE.md).
+        "meaning_search": False,
     },
     "llm": {
         "use_ollama": False,

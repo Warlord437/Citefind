@@ -197,11 +197,13 @@ class Engine:
     TOUCH_EVERY = 60.0
 
     def __init__(self, store: FactStore, sources: SourceRegistry, min_quote_words: int = 4,
-                 claim_judge: Optional[ClaimJudge] = None, *, correct: bool = True, meaning: bool = True,
+                 claim_judge: Optional[ClaimJudge] = None, *, correct: bool = True, meaning: bool = False,
                  meaning_model: Any = None):
         """``correct`` and ``meaning`` switch PR A's two steps (both need the claim check):
         saving the source's own sentence when it contradicts a claim, and finding
         a reworded sentence by meaning. ``correct=False, meaning=False`` is 2.4.
+        Meaning search is off by default: on WiCE it certified 7.9% of claims
+        people marked unsupported, against 0.4% without it.
         ``meaning_model`` is any object with an ``encode`` method; by default the
         search model Citefind ships is loaded when it is first needed.
         """
