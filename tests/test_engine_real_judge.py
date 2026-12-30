@@ -98,7 +98,7 @@ def test_meaning_search_finds_the_reworded_line(config, tmp_path, judge, search_
     time.sleep(0.05)
     engine = Engine(FactStore(str(tmp_path / "facts2.db")),
                     SourceRegistry(document=DocumentSource(config["paths"]["catalog"])), claim_judge=judge,
-                    meaning_model=search_model)
+                    meaning=True, meaning_model=search_model)
     with Library(engine=engine) as lib2:
         fact = lib2.save("The hero of DBZ protects our planet from enemies", source=str(docs / "dbz.txt"))
         found = fact.quote if fact.certified else (fact.closest or {}).get("sentence")
