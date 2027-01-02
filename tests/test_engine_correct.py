@@ -165,7 +165,7 @@ GOKU = "The hero of DBZ protects our planet from enemies"
 
 def test_a_reworded_claim_is_found_by_meaning_and_proven_when_supported(lab):
     make, docs = lab
-    lib = make(MeaningJudge())
+    lib = make(MeaningJudge(), meaning=True)
     fact = lib.save(GOKU, source=str(docs / "dbz.txt"))
     assert fact.state == CERTIFIED and fact.quote_by == "citefind"
     assert fact.quote == "Goku defends the Earth against powerful villains."
@@ -175,7 +175,7 @@ def test_a_reworded_claim_is_found_by_meaning_and_proven_when_supported(lab):
 
 def test_meaning_never_marks_a_claim_contradicted(lab):
     make, docs = lab
-    lib = make(MeaningJudge())
+    lib = make(MeaningJudge(), meaning=True)
     board = lib.whiteboard("t1", agent="writer")
     fact = board.note("Goku never aired anywhere", source=str(docs / "dbz.txt"))
     assert fact.state == DRAFT and fact.verdict == "not_enough_proof" and not fact.corrected_by
@@ -188,7 +188,7 @@ def test_meaning_never_marks_a_claim_contradicted(lab):
 
 def test_closest_lines_and_corrections_survive_the_end_of_the_task(lab):
     make, docs = lab
-    lib = make(MeaningJudge())
+    lib = make(MeaningJudge(), meaning=True)
     board = lib.whiteboard("t1", agent="writer")
     board.note(COFFEE, quote=TEA, source=str(docs / "diary.txt"))
     board.note("Goku never aired anywhere", source=str(docs / "dbz.txt"))
@@ -258,3 +258,18 @@ def test_the_finders_take_plain_text_and_the_layout_takes_your_own_labels():
                                 "n1. Goku protects Earth \u201cGoku defends it.\u201d (dbz.txt)",
                                 "Corrected (an earlier note was wrong; this is what the file says):",
                                 "n2. \u201cShe drinks tea.\u201d (diary.txt)"]
+
+
+def test_meaning_search_is_off_by_default_and_a_reworded_claim_stays_a_draft(lab, config):
+    """2.5.0 default: no sentence holds the words, so nothing is certified and nothing is shown as closest."""
+    from citefind.config import DEFAULT
+
+    assert DEFAULT["engine"]["meaning_search"] is False and DEFAULT["engine"]["correct"] is True
+    make, docs = lab
+    lib = make(MeaningJudge())
+    assert lib.engine.meaning is False and lib.engine.correct is True
+    goku = lib.save(GOKU, source=str(docs / "dbz.txt"))
+    assert goku.state == DRAFT and goku.verdict == "not_enough_proof" and not goku.closest
+    assert "meaning" not in lib.engine.timings
+    wrong = lib.save(COFFEE, quote=TEA, source=str(docs / "diary.txt"))
+    assert wrong.corrected_by  # corrected lines stay on

@@ -7,7 +7,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.5.0] - 2026-12-31
+
 ### Added
+
+- `handoff(task)` on the engine, `Library`, the client and the MCP tools: what
+  the next agent should read, in three groups (proven, corrected, not proven),
+  as JSON and as prompt text. Wrong claims and drafts are left out, and the
+  groups are the same after the task ends. `format_handoff` prints any records
+  in the same layout. Facts list `built_on`; archiving a fact marks the facts
+  built on it for review.
+- Corrected lines: with the claim check on, when the source contradicts a
+  claim, the source's own sentence is saved as a Certified fact through the
+  same gate, tagged `corrected` and linked to the wrong draft (`corrects`,
+  `corrected_by`). The same sentence from the same file version is linked, not
+  saved twice. `engine.correct`, on by default.
+- Every found quote keeps its whole sentence (`sentence`, and in `evidence`).
+- Meaning search (`engine.meaning_search`, off by default): when no sentence
+  holds the claim's words, the search model finds the closest sentences and one
+  is certified only if the claim check says it supports the claim. A sentence
+  found by meaning never makes a claim contradicted. Off by default because on
+  WiCE it raised unsupported claims certified from 0.4% to 7.9%.
+- A note whose source names another note (a fact id or a label like "n4"), or
+  gives none, is checked against the file of the fact it names or is built on.
+  The agent's own quote must be in that file.
+- A file name with a place after it ("notes.txt, line 12", "(p. 3)", ":12") is
+  found.
+- `Engine.timings` for the meaning and correction steps.
+
+### Changed
+
+- facts.db schema 4 (new columns `sentence`, `corrects`, `corrected_by`,
+  `closest`); older databases gain them on open.
+
+### Known limits
+
+- A poisoned file in a trusted folder can rewrite a true claim into a corrected
+  line with its false sentence: in the Dec 27 benchmark run it did so for 55 of
+  97 true notes. A check between trusted files that disagree is planned.
+
+### Website
 
 - A website at https://warlord437.github.io/Citefind/ with use cases, the architecture drawn as pictures, the
   benchmark and a short film. The pages are plain HTML in `docs/`, and the

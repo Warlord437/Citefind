@@ -197,11 +197,13 @@ class Engine:
     TOUCH_EVERY = 60.0
 
     def __init__(self, store: FactStore, sources: SourceRegistry, min_quote_words: int = 4,
-                 claim_judge: Optional[ClaimJudge] = None, *, correct: bool = True, meaning: bool = True,
+                 claim_judge: Optional[ClaimJudge] = None, *, correct: bool = True, meaning: bool = False,
                  meaning_model: Any = None):
         """``correct`` and ``meaning`` switch PR A's two steps (both need the claim check):
         saving the source's own sentence when it contradicts a claim, and finding
         a reworded sentence by meaning. ``correct=False, meaning=False`` is 2.4.
+        Meaning search is off by default: on WiCE it certified 7.9% of claims
+        people marked unsupported, against 0.4% without it.
         ``meaning_model`` is any object with an ``encode`` method; by default the
         search model Citefind ships is loaded when it is first needed.
         """
@@ -273,8 +275,12 @@ class Engine:
             "created_at": now, "updated_at": now,
         }
         g = None
-        if source:
+        via = None
+        if quote and (parents or (source and self.store.get(str(source).strip()) is not None)):
+            g, via = self._ground_via_parents(quote, source, kind, page, line, text, parents)
+        if g is None and source:
             g = self._ground(quote, source, kind, page=page, line=line, claim=text)
+        if g is not None:
             row.update(g.fields)
             row["state"] = CERTIFIED if g.ok else DRAFT
             row["reason"] = g.reason
@@ -290,8 +296,11 @@ class Engine:
         row["scope"] = SHARED if row["state"] == CERTIFIED else (TASK if task else AGENT)
         if row["state"] == CERTIFIED:
             row["seal"] = self.store.seal_for(row)
+        detail = {"reason": row.get("reason")} if row.get("reason") else {}
+        if via:
+            detail["source_from_fact"] = via  # the agent named a fact, or no file; its file was read
         self.store.insert(row, parents=parents, event="certified" if row["state"] == CERTIFIED else "drafted",
-                          detail={"reason": row.get("reason")} if row.get("reason") else None)
+                          detail=detail or None)
         if g is not None and g.fields.get("contradicted") and self.correct and self.claim_judge is not None:
             self._save_correction(row, g.fields, agent=row["agent"], task=task)
         saved = self.store.get(row["id"])
@@ -299,6 +308,40 @@ class Engine:
             if g is not None and g.fields.get(key):
                 saved[key] = g.fields[key]  # returned, not stored
         return Fact(saved)
+
+    def _ground_via_parents(self, quote, source, kind, page, line, claim, parents):
+        """When the source names a fact, or isn't a file, read the files of the facts the claim is built on.
+
+        Agents that build on earlier notes often name the note ("n4", a fact id)
+        as the source, or give none. If the named source resolves to a file,
+        nothing changes. Otherwise the quote is looked up in the file of the
+        named fact, then of each parent, in that order, with every rule of the
+        gate as if the agent had named that file, except that Citefind picks no
+        sentence: the agent's own quote must be in the file. Returns (grounding, fact id)
+        for the first file that holds the quote, or (None, None).
+        """
+        name = str(source or "").strip()
+        if name and self.sources.resolve(name).path is not None:
+            return None, None
+        order = ([name] if name and self.store.get(name) is not None else []) + list(parents or ())
+        tried, first = set(), None
+        for fid in order:
+            fact = self.store.get(fid)
+            path = fact.get("source_path") if fact else None
+            if not path or path in tried:
+                continue
+            tried.add(path)
+            # The agent didn't name this file, so its own quote must be in it: Citefind picks no sentence here.
+            g = self._ground(quote, path, fact.get("source_kind") or kind, page=page, line=line, claim=claim,
+                             allow_pick=False)
+            if g.ok or g.fields.get("contradicted"):
+                g.fields["source_given"] = name or None
+                return g, fid
+            first = first or (g, fid)
+        if first is not None and not name:
+            first[0].fields["source_given"] = None
+            return first
+        return None, None
 
     def _agent_work(self, text) -> Optional[str]:
         """Why ``text`` can't certify anything because an agent may have written it, or None."""

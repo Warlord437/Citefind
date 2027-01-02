@@ -424,7 +424,7 @@ class SourceRegistry:
     def get(self, kind: str):
         return self.adapters[kind]
 
-    def resolve(self, name: str, _relisted: bool = False) -> "Resolved":
+    def resolve(self, name: str, _relisted: bool = False, _whole: bool = False) -> "Resolved":
         """The trusted source that ``name`` means: a path, a file name, or a document's title.
 
         Models name sources the way people do ("Title: Evil Con Carne",
@@ -436,6 +436,14 @@ class SourceRegistry:
         raw = str(name or "").strip()
         if not raw:
             return Resolved(None, raw, [], "no source given")
+        bare = _LOCATION_SUFFIX.sub("", raw).strip()
+        if bare and bare != raw and not _whole:
+            # "notes.txt, line 12" or "report.pdf (p. 3)": the file is the part before the place
+            got = self.resolve(raw, _relisted, _whole=True)
+            if got.path is not None:
+                return got
+            got = self.resolve(bare, _relisted)
+            return Resolved(got.path, raw, got.candidates, got.reason) if got.path is not None else got
         path = canonical(raw)
         code = self.adapters.get(CODE)
         if code is not None and code.handles(path):
@@ -520,6 +528,12 @@ def name_key(name: str) -> str:
     s = _NAME_PREFIX.sub("", str(name or "")).strip().strip("\"'[]()<>")
     s = re.sub(r"\.(pdf|txt|md|markdown|docx?|html?|rtf|epub|odt)$", "", s, flags=re.I)
     return " ".join(re.findall(r"[^\W_]+", s.lower()))  # "Evil_Con_Carne.txt" and "Evil Con Carne" match
+
+
+# A place written after a file name: ", line 12", ", lines 3-5", " (p. 3)", ", page 4", ":12".
+_LOCATION_SUFFIX = re.compile(
+    r"(?:\s*[,;(]\s*(?:lines?|l\.|pages?|pp?\.)\s*\d+(?:\s*[-\u2013]\s*\d+)?\s*\)?|:\d+(?:-\d+)?)\s*$",
+    re.IGNORECASE)
 
 
 @dataclass
